@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter
 
-from . import kana, lessons, listening, reading
+from . import kana, lessons, listening, llm, reading, story
 from .db import connect, get_setting, set_setting
 from .missed_api import missed
 
@@ -139,7 +139,18 @@ def plan(conn) -> dict:
                           "detail": f"{level} · {en}" + (" · listen again" if item["id"] in heard_at else ""),
                           "href": f"#listening/{item['id']}", "done": "listening" in attempted, "minutes": 3})
 
-    # 7. Missed reading and listening questions.
+        # 7. Today's story, once there are enough saved words to write one and an AI to write it.
+        provider = llm.PROVIDERS.get(get_setting(conn, "llm.provider", "gemini"), llm.PROVIDERS["gemini"])
+        if ((llm.is_configured(llm.PROVIDERS["gemini"]) or llm.is_configured(provider))
+                and story.known(conn).count >= story.MIN_KNOWN):
+            read = conn.execute("SELECT COUNT(*) FROM stories WHERE read_at >= ?", (today,)).fetchone()[0]
+            written = conn.execute("SELECT COUNT(*) FROM stories WHERE created_at >= ?", (today,)).fetchone()[0]
+            steps.append({"id": "story", "title": "Read today's story",
+                          "detail": ("Read today ✓" if read else "Waiting for you" if written
+                                     else "Sensei writes it from the words you know"),
+                          "href": "#story", "done": read > 0, "minutes": 5})
+
+    # 8. Missed reading and listening questions.
     questions, _cleared = missed(conn)
     retried = conn.execute(
         "SELECT COUNT(*) FROM question_attempts WHERE source = 'retry' AND created_at >= ?", (today,)).fetchone()[0]

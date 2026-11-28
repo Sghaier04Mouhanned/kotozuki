@@ -264,6 +264,7 @@ const views = {
   reading: renderReading,
   listening: renderListening,
   missed: renderMissed,
+  story: renderStory,
 };
 
 function route() {
@@ -276,8 +277,8 @@ function route() {
   for (const section of document.querySelectorAll(".view")) {
     section.hidden = section.id !== `view-${name}`;
   }
-  // Practice lives under Kana, Listening and Mistakes under Reading, mock tests under Quiz.
-  const navName = { practice: "learn", listening: "reading", missed: "reading", mock: "quiz" }[name] || name;
+  // Practice lives under Kana, Listening, Stories and Mistakes under Reading, mock tests under Quiz.
+  const navName = { practice: "learn", listening: "reading", missed: "reading", story: "reading", mock: "quiz" }[name] || name;
   for (const link of document.querySelectorAll(".nav a, .topbar-end a")) {
     link.classList.toggle("active", link.dataset.view === navName);
   }
@@ -1849,7 +1850,7 @@ const LISTENING_HOWTO = {
   integrated: "Listen to the explanation of the options, then to the conversation. Keep track of each person's conditions.",
 };
 
-// The Reading / Listening / Mistakes switch at the top of the three lists.
+// The Reading / Listening / Story / Mistakes switch at the top of the lists.
 function practiceTabs(active) {
   const mistakes = el("a", { class: active === "missed" ? "active" : "", href: "#missed" }, "Mistakes");
   api.get("/api/missed").then(d => {
@@ -1858,6 +1859,7 @@ function practiceTabs(active) {
   return el("div", { class: "segmented" },
     el("a", { class: active === "reading" ? "active" : "", href: "#reading" }, "Reading"),
     el("a", { class: active === "listening" ? "active" : "", href: "#listening" }, "Listening"),
+    el("a", { class: active === "story" ? "active" : "", href: "#story" }, "Story"),
     mistakes);
 }
 
@@ -2090,6 +2092,251 @@ function nextSlot(promise) {
   const slot = el("span");
   promise.then(link => slot.replaceWith(link)).catch(() => slot.remove());
   return slot;
+}
+
+/* ================= daily stories ================= */
+
+// "Written by" switch: Gemini writes far better Japanese than small local models.
+function storyWriterRow(info) {
+  const select = el("select", { "aria-label": "Story writer", onchange: e => {
+    api.post("/api/story/writer", { writer: e.target.value }).catch(showError);
+  } },
+    el("option", { value: "gemini", disabled: !info.gemini_ready, selected: info.writer === "gemini" },
+      info.gemini_ready ? "Gemini (recommended)" : "Gemini (add GEMINI_API_KEY to .env)"),
+    el("option", { value: "chat", selected: info.writer === "chat" }, `Same as chat · ${info.chat_model}`));
+  return el("label", { class: "story-writer muted" }, "Written by ", select);
+}
+
+function storyDate(ts, opts = { month: "short", day: "numeric" }) {
+  return new Date(ts * 1000).toLocaleDateString(undefined, opts);
+}
+
+function storyCard(s) {
+  return el("a", { class: "lesson-card", href: `#story/${s.id}` },
+    el("div", { class: "num" }, `${s.level} · ${storyDate(s.created_at)}`,
+      s.read_at && el("span", { class: "status-pill done" }, s.total ? `${s.correct} / ${s.total}` : "Read ✓")),
+    s.title_jp && el("div", { class: "jp", lang: "ja" }, s.title_jp),
+    el("div", { class: "title" }, s.title),
+    el("div", { class: "goal" },
+      `You knew ${Math.round(s.coverage * 100)}% · ${s.new_words} new word${s.new_words === 1 ? "" : "s"}`));
+}
+
+async function renderStory() {
+  const body = $("#story-body");
+  if (routeArg) return renderStoryPage(body, Number(routeArg));
+  const info = await api.get("/api/story");
+  const head = el("div", { class: "panel-head" }, practiceTabs("story"),
+    el("span", { class: "muted" }, "Written by Sensei from the words you know"));
+  const main = el("div", { class: "story-start" });
+
+  if (!info.ready) {
+    main.append(
+      el("h2", {}, "Your daily story"),
+      el("p", {}, "Every day Sensei writes a short story using only words you've studied, plus 3 new ones. " +
+        "The app checks every word, so you can understand almost all of it."),
+      el("div", { class: "meter" },
+        el("div", { class: "meter-label" }, el("span", {}, "Words saved"),
+          el("span", { class: "value" }, `${info.known} / ${info.needed}`)),
+        el("div", { class: "meter-track" },
+          el("div", { class: "meter-fill", style: `width:${Math.min(100, info.known / info.needed * 100)}%` }))),
+      el("p", { class: "muted" },
+        `Stories unlock at ${info.needed} saved words. Finish lessons or add words from the word lists to get there.`),
+      el("div", { class: "btn-row" },
+        el("a", { class: "btn btn-primary", href: "#words" }, "Add words"),
+        el("a", { class: "btn", href: "#lessons" }, "Lessons")));
+  } else if (!info.ai) {
+    main.append(el("h2", {}, "Your daily story"),
+      el("p", {}, "Sensei needs an AI model to write stories. Add GEMINI_API_KEY to your .env file, or start Ollama, then reload."));
+  } else {
+    const topic = el("input", { type: "text", maxlength: 120, placeholder: "Or type your own topic…", class: "story-topic" });
+    const write = el("button", { class: "btn btn-primary", type: "button" },
+      info.today ? "Write another story" : "Write today's story");
+    const status = el("div", { class: "story-status", role: "status" });
+    const chips = el("div", { class: "topic-chips" }, info.topics.map(t =>
+      el("button", { class: "chip", type: "button", onclick: e => {
+        const on = !e.target.classList.contains("active");
+        chips.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+        e.target.classList.toggle("active", on);
+        topic.value = on ? t : "";
+      } }, t)));
+    topic.addEventListener("input", () => chips.querySelectorAll(".chip").forEach(c => c.classList.remove("active")));
+    write.addEventListener("click", async () => {
+      write.disabled = true;
+      topic.disabled = true;
+      status.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }),
+        el("span", {}, `Sensei is writing, then the app checks every word against the ${info.known} you know. ` +
+          "This takes about a minute (a few with a local model)."));
+      try {
+        const res = await api.post("/api/story", { topic: topic.value.trim() || null });
+        location.hash = `#story/${res.id}`;
+      } catch (err) {
+        status.replaceChildren(el("p", { class: "feedback bad" }, err.message));
+        write.disabled = false;
+        topic.disabled = false;
+      }
+    });
+    main.append(
+      el("h2", {}, info.today ? "Today's story is ready" : "Your daily story"),
+      info.today
+        ? el("div", { class: "lesson-grid" }, storyCard(info.today))
+        : el("p", {}, `A short story using only the ${info.known} words you've studied, plus 3 new ones. ` +
+            "Pick a topic or let Sensei choose."),
+      chips, topic,
+      el("div", { class: "btn-row" }, write, storyWriterRow(info)),
+      status);
+  }
+
+  const past = info.stories.filter(s => !info.today || s.id !== info.today.id);
+  body.replaceChildren(head, main,
+    past.length ? el("section", { class: "level-block" },
+      el("div", { class: "level-head" }, el("h3", {}, "Earlier stories"), el("span", { class: "muted" }, `${past.length}`)),
+      el("div", { class: "lesson-grid" }, past.map(storyCard))) : "");
+}
+
+async function renderStoryPage(body, id) {
+  await ttsChecked;
+  const s = await api.get(`/api/story/${id}`);
+  const opt = (key, def) => prefs.get(key, def);
+  const page = el("div", { class: ["reading-page", "story-page",
+    opt("reading.furigana", true) ? "" : "no-furigana",
+    opt("story.romaji", false) ? "" : "no-romaji",
+    opt("story.english", false) ? "" : "no-english"].filter(Boolean).join(" ") });
+  const toggle = (label, key, def, cls) => el("label", { class: "toggle" },
+    el("input", { type: "checkbox", checked: opt(key, def), onchange: e => {
+      prefs.set(key, e.target.checked);
+      page.classList.toggle(cls, !e.target.checked);
+    } }), label);
+
+  const script = s.lines.map(l => ({ who: l.who, text: l.jp }));
+  const lineNodes = s.lines.map((l, i) => el("div", { class: `listen-line story-line role-${l.who}` },
+    el("div", { class: "listen-who", lang: "ja" }, l.name || ""),
+    el("div", { class: "listen-text" },
+      richEl("div", { class: "jp-line", lang: "ja" }, l.segments),
+      el("div", { class: "story-romaji" }, l.romaji),
+      el("div", { class: "en story-en" }, l.en)),
+    el("button", { class: "btn btn-ghost story-say", type: "button", "aria-label": "Play this line",
+      title: "Play this line", onclick: () => playOne(i) }, "🔊")));
+
+  const player = dialoguePlayer(script, s.voices, {
+    onLine: i => lineNodes.forEach((n, k) => n.classList.toggle("speaking", k === i)),
+  });
+  onCleanup(() => player.stop());
+  let playing = false;
+  const playBtn = el("button", { class: "btn", type: "button" }, "▶ Play story");
+  playBtn.addEventListener("click", async () => {
+    if (playing) { player.stop(); return; }
+    playing = true;
+    playBtn.textContent = "■ Stop";
+    await player.play();
+    playing = false;
+    playBtn.textContent = "▶ Play story";
+  });
+  function playOne(i) {
+    player.stop();
+    if (!s.voices) return speak(script[i].text);
+    currentAudio?.pause();
+    currentAudio = new Audio(dialogueUrl(script[i], s.voices));
+    currentAudio.play().catch(() => speak(script[i].text));
+  }
+
+  // New words: the ones Sensei was asked to use, then other list words the story needed.
+  const allNew = [...s.new_words, ...s.extra_words];
+  const unsaved = allNew.filter(w => !w.saved).length;
+  const addWords = el("button", { class: "btn", type: "button", disabled: !unsaved },
+    unsaved ? `＋ Add ${unsaved} new word${unsaved > 1 ? "s" : ""} to reviews` : "New words are in your reviews ✓");
+  addWords.addEventListener("click", async () => {
+    addWords.disabled = true;
+    const r = await api.post(`/api/story/${id}/words`, {});
+    addWords.textContent = `${r.words_added} word${r.words_added === 1 ? "" : "s"} added ✓`;
+    refreshBadge();
+  });
+  const wordsSection = allNew.length ? el("div", { class: "lesson-section" },
+    el("h3", {}, "New words"),
+    el("p", { class: "muted" }, "Highlighted in the story. Tap any word for its meaning."),
+    el("table", { class: "vocab-table" }, el("tbody", {}, allNew.map(w =>
+      el("tr", {},
+        el("td", {}, el("div", { class: "vw", lang: "ja" }, w.parts ? wordRuby(w.word, w.parts) : w.word)),
+        el("td", { class: "vr", lang: "ja" }, w.reading !== w.word ? w.reading : ""),
+        el("td", { class: "vm" }, w.meaning),
+        el("td", {}, speakButton(w.reading)))))),
+    el("div", { class: "lesson-actions" }, addWords)) : "";
+
+  // Questions are in English: they test understanding of the Japanese, not more reading.
+  const chosen = s.questions.map(() => null);
+  let checked = !!s.read_at && !s.questions.length;
+  const check = el("button", { class: "btn btn-primary", type: "button", disabled: s.questions.length > 0 || checked },
+    s.questions.length ? "Check answers" : (checked ? "Read ✓" : "Mark as read"));
+  const summary = el("div", { role: "status" });
+  const qNodes = s.questions.map((q, qi) => {
+    const explain = el("div");
+    const buttons = q.choices.map((c, ci) => el("button", { class: "quiz-choice reading-choice", type: "button",
+      "aria-pressed": "false", onclick: () => {
+        if (checked) return;
+        chosen[qi] = ci;
+        buttons.forEach((b, i) => { b.classList.toggle("picked", i === ci); b.setAttribute("aria-pressed", String(i === ci)); });
+        check.disabled = chosen.includes(null);
+      } }, el("span", { class: "key" }, ci + 1), el("span", {}, c)));
+    return { buttons, explain, node: el("div", { class: "reading-q" },
+      el("div", { class: "reading-q-head" }, el("span", { class: "reading-q-num" }, `Q${qi + 1}`), el("div", {}, q.q)),
+      el("div", { class: "quiz-choices reading-choices" }, buttons), explain) };
+  });
+  check.addEventListener("click", async () => {
+    if (checked || chosen.includes(null)) return;
+    checked = true;
+    check.disabled = true;
+    const res = await api.post(`/api/story/${id}/answers`, { answers: chosen });
+    res.results.forEach((r, qi) => {
+      const q = qNodes[qi];
+      q.buttons.forEach((b, i) => {
+        b.disabled = true;
+        b.classList.remove("picked");
+        if (i === r.answer) b.classList.add("ok");
+        else if (i === r.chosen) b.classList.add("bad");
+      });
+      q.explain.replaceChildren(
+        el("p", { class: `feedback ${r.correct ? "ok" : "bad"}` }, r.correct ? "✓ Correct" : `✗ The answer is ${r.answer + 1}`),
+        r.why ? el("div", { class: "quiz-explain" }, r.why) : "");
+    });
+    summary.replaceChildren(res.total
+      ? el("p", { class: "reading-score" }, el("strong", {}, `${res.correct} / ${res.total} correct`))
+      : el("p", { class: "feedback ok" }, "Marked as read ✓"));
+    if (!res.total) check.textContent = "Read ✓";
+  });
+
+  const remove = el("button", { class: "btn btn-ghost", type: "button" }, "Delete this story");
+  remove.addEventListener("click", async () => {
+    if (!confirm("Delete this story? You can write a new one any time.")) return;
+    await api.delete(`/api/story/${id}`);
+    location.hash = "#story";
+  });
+
+  page.append(
+    el("div", { class: "lesson-head" },
+      el("a", { class: "back", href: "#story" }, "← Stories"),
+      el("div", { class: "lesson-level" }, `Daily story · JLPT ${s.level} · ${storyDate(s.created_at, {})}`),
+      el("h2", {}, s.title),
+      s.title_jp && el("div", { class: "jp", lang: "ja" }, s.title_jp),
+      el("p", { class: "goal" }, `You know ${Math.round(s.coverage * 100)}% of the words (${s.known} of ${s.total})` +
+        (allNew.length ? ` · ${allNew.length} new word${allNew.length > 1 ? "s" : ""}, highlighted` : ""))),
+    el("div", { class: "reading-toolbar" },
+      playBtn,
+      toggle("Furigana", "reading.furigana", true, "no-furigana"),
+      toggle("Romaji", "story.romaji", false, "no-romaji"),
+      toggle("English", "story.english", false, "no-english"),
+      !s.voices && hasVoice() && el("span", { class: "muted" }, "Browser voice (VOICEVOX isn't running)")),
+    el("div", { class: "reading-text listen-transcript" }, lineNodes),
+    wordsSection,
+    el("div", { class: "lesson-section" },
+      el("h3", {}, s.questions.length ? "Questions" : "Done reading?"),
+      qNodes.map(q => q.node),
+      el("div", { class: "lesson-actions" }, check),
+      summary),
+    el("div", { class: "lesson-actions" },
+      el("a", { class: "btn btn-primary", href: "#story" }, "Write another story"),
+      remove),
+    el("p", { class: "hint" }, `Story and translation by ${s.model} (AI). The app checked every word against your list.`));
+  body.replaceChildren(page);
+  window.scrollTo(0, 0);
 }
 
 async function renderMissed() {
@@ -3418,12 +3665,12 @@ async function renderNotebook() {
 
   if (tab === "words") {
     const { words } = await api.get("/api/vocab");
-    $("#notebook-hint").textContent = `${words.length} saved · click words in the Tutor chat to add more`;
+    $("#notebook-hint").textContent = `${words.length} saved · click words in your chats with Sensei to add more`;
     if (!words.length) {
       body.replaceChildren(el("div", { class: "empty" },
         el("div", { class: "big" }, "📖"),
-        el("p", {}, "No saved words yet. In the Tutor chat, click any Japanese word to look it up and save it."),
-        el("div", { class: "btn-row" }, el("a", { class: "btn btn-primary", href: "#tutor" }, "Open the tutor"))));
+        el("p", {}, "No saved words yet. In a chat with Sensei, click any Japanese word to look it up and save it."),
+        el("div", { class: "btn-row" }, el("a", { class: "btn btn-primary", href: "#tutor" }, "Talk to Sensei"))));
       return;
     }
     body.replaceChildren(el("div", { class: "list" }, words.map(w =>
@@ -3492,7 +3739,7 @@ function renderRich(segments) {
     ? `<ruby>${escapeHtml(p.t)}<rt>${escapeHtml(p.r)}</rt></ruby>`
     : escapeHtml(p.t)).join("");
   const html = segments.map((s, i) => s.b
-    ? `<span class="w${s.rare ? " rare" : ""}" data-i="${i}">${s.parts ? ruby(s.parts) : escapeHtml(s.t)}</span>`
+    ? `<span class="w${s.rare ? " rare" : ""}${s.new ? " new" : ""}" data-i="${i}">${s.parts ? ruby(s.parts) : escapeHtml(s.t)}</span>`
     : escapeHtml(s.t)).join("");
   return markdown(html);
 }
@@ -3793,7 +4040,7 @@ function showChatEmpty() {
   $("#chat-lesson-link").hidden = true;
   $("#messages").replaceChildren(el("div", { class: "chat-empty" },
     el("div", { class: "avatar", lang: "ja" }, "先"),
-    el("h2", {}, "こんにちは! I'm your Japanese tutor."),
+    el("h2", {}, "こんにちは! I'm Sensei, your Japanese teacher."),
     el("p", {}, "Ask me anything about Japanese, or try writing a sentence and I'll correct it. " +
       "I know which kana you've learned, so I'll keep things at your level."),
     el("div", { class: "starters" }, STARTERS.map(([title, sub, prompt]) =>
@@ -3888,7 +4135,7 @@ async function sendMessage(text) {
     }
   } catch (err) {
     box.querySelector(".msg-assistant:last-child .typing")?.closest(".msg")?.remove();
-    box.append(errorEl(`Couldn't reach the tutor: ${err.message}`));
+    box.append(errorEl(`Couldn't reach Sensei: ${err.message}`));
   } finally {
     tutor.busy = false;
     $("#composer-send").disabled = false;

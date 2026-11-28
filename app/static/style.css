@@ -737,6 +737,29 @@ kbd {
 .backup-status.bad { color: var(--bad); }
 .backup-folder { font-family: var(--mono); font-size: .78rem; overflow-wrap: anywhere; }
 
+/* daily story */
+.story-start { max-width: 46rem; }
+.story-start h2 { margin: .25rem 0 .5rem; }
+.topic-chips { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: 1rem; }
+.chip.active { border-color: var(--accent); background: var(--accent-soft); }
+.story-topic { display: block; width: 100%; margin-top: .75rem; padding: .55rem .75rem; border-radius: 9px; font: inherit;
+  font-size: .92rem; background: var(--deep); color: var(--text); border: 1px solid var(--border); }
+.story-topic:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.story-start .btn-row { justify-content: flex-start; align-items: center; }
+.story-writer { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; max-width: 100%; min-width: 0; }
+.story-writer select { font: inherit; font-size: .85rem; padding: .3rem .5rem; border-radius: 8px; min-width: 0; flex: 1;
+  border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); }
+.story-status { margin-top: 1rem; display: flex; align-items: center; gap: .6rem; color: var(--muted); }
+.spinner { flex: none; width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 2px solid var(--border-strong);
+  border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+.story-page .rich .w.new { background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 0 -2px 0 var(--accent); }
+.story-romaji { font-family: var(--mono); font-size: .8rem; color: var(--muted); }
+.story-page.no-romaji .story-romaji, .story-page.no-english .story-en { display: none; }
+.story-say { padding: .25rem .5rem; }
+
 /* mock tests */
 .mock-grid { margin-top: 1rem; }
 .mock-card { display: flex; flex-direction: column; gap: .45rem; cursor: default; }

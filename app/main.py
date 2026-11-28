@@ -6,7 +6,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import (backup_api, chat_api, deck_api, furigana, kana_api, kanji_api, lessons_api, listening_api, missed_api,
-               mock_api, plan_api, progress_api, quiz_api, reading_api, speech_api, tts, tts_api, words_api)
+               mock_api, plan_api, progress_api, quiz_api, reading_api, speech_api, story_api, tts, tts_api,
+               words_api)
 from .config import STATIC_DIR
 from .db import init_db
 
@@ -50,6 +51,7 @@ app.include_router(mock_api.router)
 app.include_router(missed_api.router)
 app.include_router(plan_api.router)
 app.include_router(backup_api.router)
+app.include_router(story_api.router)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 

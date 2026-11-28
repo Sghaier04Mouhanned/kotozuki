@@ -170,6 +170,18 @@ CREATE TABLE IF NOT EXISTS question_attempts (
 );
 CREATE INDEX IF NOT EXISTS question_attempts_ref ON question_attempts (kind, ref, question);
 
+-- Daily stories Sensei wrote from the learner's words (app/story.py); data is the JSON story.
+CREATE TABLE IF NOT EXISTS stories (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    level       TEXT    NOT NULL,
+    data        TEXT    NOT NULL,
+    coverage    REAL    NOT NULL,   -- share of the story's words the learner knew
+    created_at  REAL    NOT NULL,
+    read_at     REAL,               -- when the questions were answered (or the story marked read)
+    correct     INTEGER,
+    total       INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS deck_reviews (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     card_id     INTEGER NOT NULL REFERENCES deck_cards (id) ON DELETE CASCADE,
