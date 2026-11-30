@@ -43,7 +43,7 @@
             <div class="cloud-layer layer-front" data-layer="front"></div>
           </div>
           <div class="hero-copy">
-            <p class="hero-title">Your quiet path to JLPT&nbsp;N5</p>
+            <p class="hero-title">Your quiet path to JLPT&nbsp;<span id="hero-level">N5</span></p>
             <p class="hero-text">Lessons, reviews and a <span class="underline">patient</span> sensei, all running on your own computer.</p>
             <div class="hero-actions">
               <a class="btn btn-primary" href="#review" id="hero-primary"><span class="arrow" id="hero-primary-label">Start review</span></a>
@@ -93,9 +93,17 @@
           <h2>Your progress</h2>
           <span class="muted" id="progress-totals"></span>
         </div>
-        <h3 class="sub-head">JLPT building blocks</h3>
+        <div class="chart-head">
+          <h3 class="sub-head">JLPT building blocks</h3>
+          <div id="progress-level-tabs"></div>
+        </div>
         <div class="meters" id="progress-meters"></div>
-        <p class="hint">Rough guide, not an official score: the real N5 also needs more vocabulary, reading and listening than these lessons cover.</p>
+        <p class="hint" id="progress-note"></p>
+
+        <div class="chart-block">
+          <h3 class="sub-head">Quiz skills</h3>
+          <div class="meters" id="quiz-meters"></div>
+        </div>
 
         <div class="chart-block">
           <div class="chart-head">

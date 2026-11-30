@@ -71,8 +71,10 @@ passing the JLPT (N5, then N4, N3, N2 and N1), powered by a free AI API or a loc
 - Runs on your own machine (faster-whisper, CPU); compares by sound, so 学校 = がっこう
 
 **Progress dashboard (Home)**
-- JLPT building blocks: kana, lessons, words and kanji per level list, reading and listening, quiz
-  accuracy per section
+- JLPT building blocks for one level at a time (your level first): lessons, words, kanji, reading
+  and listening, plus kana at N5; quiz accuracy per section below
+- Lessons, reading, listening and the quiz's lesson picker also show one level at a time, with
+  N5–N1 tabs, starting at your level
 - Last 30 days of study (kana, words & mistakes, quizzes) with hover details and a table view
 - Quiz score trend; study days, total reviews and quizzes
 

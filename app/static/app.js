@@ -267,6 +267,8 @@ const views = {
   story: renderStory,
 };
 
+let lastHash = null;
+
 function route() {
   cleanups.forEach(fn => fn());
   cleanups = [];
@@ -274,6 +276,9 @@ function route() {
   const [hashName, ...rest] = location.hash.slice(1).split("/");
   const name = views[hashName] ? hashName : "home";
   routeArg = rest.join("/") || null;
+  // A new page starts at the top; re-rendering the same page (a script toggle) keeps its place.
+  if (location.hash !== lastHash) window.scrollTo(0, 0);
+  lastHash = location.hash;
   for (const section of document.querySelectorAll(".view")) {
     section.hidden = section.id !== `view-${name}`;
   }
@@ -486,6 +491,7 @@ async function renderPlan() {
   const done = steps.filter(s => s.done).length;
   const next = steps.find(s => !s.done);
 
+  $("#hero-level").textContent = plan.level;
   if (next) {
     $("#hero-primary").href = next.href;
     $("#hero-primary").onclick = () => PLAN_PREFS[next.id]?.(next);
@@ -758,7 +764,7 @@ async function renderProgress() {
   $("#progress-totals").textContent =
     `${t.study_days} study day${t.study_days === 1 ? "" : "s"} · ${t.reviews} reviews · ${t.quizzes} quiz${t.quizzes === 1 ? "" : "zes"}`;
 
-  const meter = (label, value, total, text) => el("div", { class: `meter${total ? "" : " empty"}` },
+  const meter = (label, value, total, text) => el("div", { class: `meter${total ? "" : " no-data"}` },
     el("div", { class: "meter-label" }, el("span", {}, label), el("span", { class: "value" }, text)),
     el("div", { class: "meter-track", role: "progressbar", "aria-label": label,
       "aria-valuenow": total ? Math.round(value / total * 100) : 0, "aria-valuemin": 0, "aria-valuemax": 100 },
@@ -769,19 +775,26 @@ async function renderProgress() {
     return meter(`${jp} ${en}`, s?.correct || 0, s?.total || 0,
       s ? `${Math.round(s.correct / s.total * 100)}% of last ${s.total}` : "no quizzes yet");
   });
-  $("#progress-meters").replaceChildren(
-    meter("Hiragana", known(data.kana.hiragana), data.kana.hiragana.total, `${known(data.kana.hiragana)} / ${data.kana.hiragana.total}`),
-    meter("Katakana", known(data.kana.katakana), data.kana.katakana.total, `${known(data.kana.katakana)} / ${data.kana.katakana.total}`),
-    ...Object.entries(data.lessons).map(([lvl, l]) => meter(`${lvl} lessons`, l.done, l.total, `${l.done} / ${l.total} complete`)),
-    ...["N5", "N4", "N3", "N2", "N1"].filter(lvl => data.kanji?.[lvl]).map(lvl =>
-      meter(`Kanji (${lvl} list)`, known(data.kanji[lvl]), data.kanji[lvl].total,
-        `${known(data.kanji[lvl])} known · ${data.kanji[lvl].total} total`)),
-    ...Object.entries(data.reading || {}).map(([lvl, r]) => meter(`${lvl} reading passages`, r.done, r.total, `${r.done} / ${r.total} read`)),
-    ...Object.entries(data.listening || {}).map(([lvl, r]) => meter(`${lvl} listening items`, r.done, r.total, `${r.done} / ${r.total} done`)),
-    ...Object.keys(data.words || {}).map(lvl =>
-      meter(`Words (${lvl} list)`, known(data.words[lvl]), data.words[lvl].total,
-        `${known(data.words[lvl])} known · ${data.words[lvl].total} total`)),
-    ...quizMeters);
+  // One level at a time, starting at the level of the first unfinished lesson; kana sit with N5.
+  const levels = Object.keys(data.lessons);
+  const showLevel = level => {
+    shownLevel.progress = level;
+    const lessons = data.lessons[level], kanji = data.kanji?.[level], words = data.words?.[level];
+    const reading = data.reading?.[level], listening = data.listening?.[level];
+    $("#progress-level-tabs").replaceChildren(levelTabs(levels, level, showLevel));
+    $("#progress-meters").replaceChildren(...[
+      level === "N5" && meter("Hiragana", known(data.kana.hiragana), data.kana.hiragana.total, `${known(data.kana.hiragana)} / ${data.kana.hiragana.total}`),
+      level === "N5" && meter("Katakana", known(data.kana.katakana), data.kana.katakana.total, `${known(data.kana.katakana)} / ${data.kana.katakana.total}`),
+      meter("Lessons", lessons.done, lessons.total, `${lessons.done} / ${lessons.total} complete`),
+      words && meter("Words", known(words), words.total, `${known(words)} / ${words.total} known`),
+      kanji && meter("Kanji", known(kanji), kanji.total, `${known(kanji)} / ${kanji.total} known`),
+      reading && meter("Reading passages", reading.done, reading.total, `${reading.done} / ${reading.total} read`),
+      listening && meter("Listening items", listening.done, listening.total, `${listening.done} / ${listening.total} done`),
+    ].filter(Boolean));
+    $("#progress-note").textContent = `Rough guide, not an official score: the real ${level} also tests more vocabulary, reading and listening than these lessons cover.`;
+  };
+  showLevel(shownLevel.progress || levels.find(lvl => data.lessons[lvl].done < data.lessons[lvl].total) || levels.at(-1));
+  $("#quiz-meters").replaceChildren(...quizMeters);
 
   const draw = () => {
     drawActivity($("#activity-chart"), data.activity);
@@ -789,7 +802,8 @@ async function renderProgress() {
   };
   draw();
   const last = data.quiz_history.at(-1);
-  $("#quiz-trend-note").textContent = last ? `Last ${data.quiz_history.length} quizzes` : "";
+  const n = data.quiz_history.length;
+  $("#quiz-trend-note").textContent = !last ? "" : n === 1 ? "Your first quiz" : `Last ${n} quizzes`;
 
   const tableBtn = $("#activity-table-btn");
   const table = $("#activity-table");
@@ -869,7 +883,7 @@ function studyStep(body, script, group, position) {
       el("div", { class: "card-meta" }, `${i + 1} / ${group.items.length}`, speakButton(item.kana)),
       el("div", { class: "big-kana", lang: "ja" }, item.kana),
       el("div", { class: "big-romaji" }, item.romaji),
-      item.note && el("div", { class: "note" }, item.note),
+      item.note ? el("div", { class: "note" }, item.note) : "",
     );
     dots.replaceChildren(...group.items.map((it, n2) =>
       el("button", { class: n2 === i ? "active" : "", lang: "ja", onclick: () => show(n2) }, it.kana)));
@@ -1161,8 +1175,8 @@ async function renderReview() {
             el("span", { class: "word-reading", lang: "ja", style: "font-size:1.3rem" }, card.reading),
             speakButton(card.reading)),
           el("div", { class: "meaning" }, card.meaning),
-          card.level && el("div", { class: "muted word-level" }, `JLPT ${card.level} word`),
-          card.example && el("div", { class: "review-example" },
+          card.level ? el("div", { class: "muted word-level" }, `JLPT ${card.level} word`) : "",
+          !card.example ? "" : el("div", { class: "review-example" },
             richEl("div", { class: "jp-line", lang: "ja" }, card.example.segments),
             el("div", { class: "muted" }, card.example.en)),
           readingOk === false
@@ -1211,7 +1225,7 @@ async function renderReview() {
         attempt.blur(); // so the 1–4 grading keys work
         reveal.replaceChildren(
           el("div", { class: "fix", style: "font-size:1.3rem" }, el("span", { class: "new" }, card.correct)),
-          card.note && el("div", { class: "note" }, card.note),
+          card.note ? el("div", { class: "note" }, card.note) : "",
           gradeButtons());
         speak(card.correct);
         setKeys(gradeKeys);
@@ -1525,6 +1539,32 @@ function runPractice(body, pool, mode) {
 
 /* ================= lessons ================= */
 
+/* Pages that list every level show one at a time, starting at the learner's level (that of
+   their first unfinished lesson). A picked level holds until the app is reloaded. */
+const LEVELS = ["N5", "N4", "N3", "N2", "N1"];
+const shownLevel = {};
+
+function learnerLevel(lessons) {
+  return lessons.find(l => l.status !== "done")?.level || LEVELS.at(-1);
+}
+
+function levelTabs(levels, active, onPick) {
+  return el("div", { class: "segmented level-tabs", role: "group", "aria-label": "JLPT level" }, levels.map(lvl =>
+    el("button", { type: "button", class: lvl === active ? "active" : "", "aria-pressed": String(lvl === active),
+      onclick: () => onPick(lvl) }, lvl)));
+}
+
+// One level's cards under a heading with its progress and the level tabs.
+function levelBlock({ page, levels, level, done, total, doneWord, intro, cards, rerender }) {
+  return el("section", { class: "level-block", "aria-labelledby": `${page}-${level}` },
+    el("div", { class: "level-head" },
+      el("h3", { id: `${page}-${level}` }, `JLPT ${level}`,
+        el("span", { class: "muted level-count" }, `${done} / ${total} ${doneWord}`)),
+      levelTabs(levels, level, lvl => { shownLevel[page] = lvl; rerender(); })),
+    intro ? el("p", { class: "muted level-intro" }, intro) : "",
+    el("div", { class: "lesson-grid" }, cards));
+}
+
 async function renderLessons() {
   const body = $("#lessons-body");
   if (routeArg) return renderLesson(body, routeArg);
@@ -1539,25 +1579,22 @@ async function renderLessons() {
     N2: "Upper-intermediate grammar for news, notices and essays: formal contrasts, reasons, trends and certainty.",
     N1: "Advanced, mostly written grammar for speeches, editorials and literature: emphasis, formal purpose, strong feeling.",
   };
+  const level = shownLevel.lessons ||= learnerLevel(lessons);
+  const ofLevel = lessons.filter(l => l.level === level);
   body.replaceChildren(
     el("div", { class: "panel-head" },
       el("h2", {}, "JLPT lessons"),
       el("span", { class: "muted" }, "Read, practice with Sensei, then mark complete to add the words to your reviews")),
-    ...levels.map(level => {
-      const ofLevel = lessons.filter(l => l.level === level);
-      const done = ofLevel.filter(l => l.status === "done").length;
-      return el("section", { class: "level-block", "aria-labelledby": `level-${level}` },
-        el("div", { class: "level-head" },
-          el("h3", { id: `level-${level}` }, `JLPT ${level}`),
-          el("span", { class: "muted" }, `${done} / ${ofLevel.length} complete`)),
-        intro[level] && el("p", { class: "muted level-intro" }, intro[level]),
-        el("div", { class: "lesson-grid" }, ofLevel.map(l =>
-          el("a", { class: `lesson-card${l === next ? " next" : ""}`, href: `#lessons/${l.id}` },
-            el("div", { class: "num" }, `${l.level} · Lesson ${l.number}`,
-              l.status !== "new" && el("span", { class: `status-pill ${l.status}` }, l.status === "done" ? "Done ✓" : "In progress")),
-            el("div", { class: "jp", lang: "ja" }, l.jp_title),
-            el("div", { class: "title" }, l.title),
-            el("div", { class: "goal" }, l.goal)))));
+    levelBlock({
+      page: "lessons", levels, level, total: ofLevel.length, doneWord: "complete", intro: intro[level],
+      done: ofLevel.filter(l => l.status === "done").length, rerender: renderLessons,
+      cards: ofLevel.map(l =>
+        el("a", { class: `lesson-card${l === next ? " next" : ""}`, href: `#lessons/${l.id}` },
+          el("div", { class: "num" }, `${l.level} · Lesson ${l.number}`,
+            l.status !== "new" && el("span", { class: `status-pill ${l.status}` }, l.status === "done" ? "Done ✓" : "In progress")),
+          el("div", { class: "jp", lang: "ja" }, l.jp_title),
+          el("div", { class: "title" }, l.title),
+          el("div", { class: "goal" }, l.goal))),
     }));
 }
 
@@ -1667,28 +1704,25 @@ async function renderReading() {
   const body = $("#reading-body");
   if (routeArg) return renderPassage(body, routeArg);
 
-  const { passages } = await api.get("/api/reading");
-  const next = passages.find(p => !p.result);
+  const [{ passages }, { lessons }] = await Promise.all([api.get("/api/reading"), api.get("/api/lessons")]);
   const levels = [...new Set(passages.map(p => p.level))];
+  const level = shownLevel.reading ||= learnerLevel(lessons);
+  const ofLevel = passages.filter(p => p.level === level);
+  const next = ofLevel.find(p => !p.result);
   body.replaceChildren(
     el("div", { class: "panel-head" }, practiceTabs("reading"),
       el("span", { class: "muted" }, "Tap any word to look it up")),
-    ...levels.map(level => {
-      const ofLevel = passages.filter(p => p.level === level);
-      const done = ofLevel.filter(p => p.result).length;
-      return el("section", { class: "level-block", "aria-labelledby": `reading-${level}` },
-        el("div", { class: "level-head" },
-          el("h3", { id: `reading-${level}` }, `JLPT ${level}`),
-          el("span", { class: "muted" }, `${done} / ${ofLevel.length} read`)),
-        READING_INTRO[level] && el("p", { class: "muted level-intro" }, READING_INTRO[level]),
-        el("div", { class: "lesson-grid" }, ofLevel.map(p =>
-          el("a", { class: `lesson-card${p === next ? " next" : ""}`, href: `#reading/${p.id}` },
-            el("div", { class: "num" }, `${p.level} · Passage ${p.number}`,
-              p.result && el("span", { class: `status-pill ${p.result.best === p.result.total ? "done" : "started"}` },
-                `Best ${p.result.best} / ${p.result.total}`)),
-            el("div", { class: "jp", lang: "ja" }, p.jp_title),
-            el("div", { class: "title" }, p.title),
-            el("div", { class: "goal" }, `${p.kind} · ${p.questions} question${p.questions > 1 ? "s" : ""} · about ${p.minutes} min`)))));
+    levelBlock({
+      page: "reading", levels, level, total: ofLevel.length, doneWord: "read", intro: READING_INTRO[level],
+      done: ofLevel.filter(p => p.result).length, rerender: renderReading,
+      cards: ofLevel.map(p =>
+        el("a", { class: `lesson-card${p === next ? " next" : ""}`, href: `#reading/${p.id}` },
+          el("div", { class: "num" }, `${p.level} · Passage ${p.number}`,
+            p.result && el("span", { class: `status-pill ${p.result.best === p.result.total ? "done" : "started"}` },
+              `Best ${p.result.best} / ${p.result.total}`)),
+          el("div", { class: "jp", lang: "ja" }, p.jp_title),
+          el("div", { class: "title" }, p.title),
+          el("div", { class: "goal" }, `${p.kind} · ${p.questions} question${p.questions > 1 ? "s" : ""} · about ${p.minutes} min`))),
     }));
 }
 
@@ -1926,27 +1960,24 @@ async function renderListening() {
   const body = $("#listening-body");
   if (routeArg) return renderListeningItem(body, routeArg);
 
-  const { items } = await api.get("/api/listening");
-  const next = items.find(i => !i.result);
+  const [{ items }, { lessons }] = await Promise.all([api.get("/api/listening"), api.get("/api/lessons")]);
   const levels = [...new Set(items.map(i => i.level))];
+  const level = shownLevel.listening ||= learnerLevel(lessons);
+  const ofLevel = items.filter(i => i.level === level);
+  const next = ofLevel.find(i => !i.result);
   body.replaceChildren(
     el("div", { class: "panel-head" }, practiceTabs("listening"),
       el("span", { class: "muted" }, hasVoice() ? "Headphones recommended" : "No Japanese voice found: install VOICEVOX or a system voice")),
-    ...levels.map(level => {
-      const ofLevel = items.filter(i => i.level === level);
-      const done = ofLevel.filter(i => i.result).length;
-      return el("section", { class: "level-block", "aria-labelledby": `listening-${level}` },
-        el("div", { class: "level-head" },
-          el("h3", { id: `listening-${level}` }, `JLPT ${level}`),
-          el("span", { class: "muted" }, `${done} / ${ofLevel.length} done`)),
-        LISTENING_INTRO[level] && el("p", { class: "muted level-intro" }, LISTENING_INTRO[level]),
-        el("div", { class: "lesson-grid" }, ofLevel.map(i =>
-          el("a", { class: `lesson-card${i === next ? " next" : ""}`, href: `#listening/${i.id}` },
-            el("div", { class: "num" }, `${i.level} · Item ${i.number}`,
-              i.result && el("span", { class: `status-pill ${i.result.last ? "done" : "started"}` }, i.result.last ? "Correct ✓" : "Try again")),
-            el("div", { class: "jp", lang: "ja" }, i.kind_jp),
-            el("div", { class: "title" }, i.title),
-            el("div", { class: "goal" }, i.kind_en)))));
+    levelBlock({
+      page: "listening", levels, level, total: ofLevel.length, doneWord: "done", intro: LISTENING_INTRO[level],
+      done: ofLevel.filter(i => i.result).length, rerender: renderListening,
+      cards: ofLevel.map(i =>
+        el("a", { class: `lesson-card${i === next ? " next" : ""}`, href: `#listening/${i.id}` },
+          el("div", { class: "num" }, `${i.level} · Item ${i.number}`,
+            i.result && el("span", { class: `status-pill ${i.result.last ? "done" : "started"}` }, i.result.last ? "Correct ✓" : "Try again")),
+          el("div", { class: "jp", lang: "ja" }, i.kind_jp),
+          el("div", { class: "title" }, i.title),
+          el("div", { class: "goal" }, i.kind_en))),
     }));
 }
 
@@ -3456,13 +3487,27 @@ async function renderQuiz() {
 
   const chip = (value, label, checked) =>
     el("label", { class: "chip" }, el("input", { type: "checkbox", value, checked }), label);
+  const checked = chips => chips.map(c => c.querySelector("input")).filter(i => i.checked).map(i => i.value);
   const lessonChips = opts.lessons.map(l =>
     chip(l.id, `${l.number}. ${l.title}${l.status === "done" ? " ✓" : ""}`, settings.lessons.includes(l.id)));
-  // Shown grouped by level; lessonChips keeps the flat list the buttons and start() use.
-  const lessonGroups = [...new Set(opts.lessons.map(l => l.level))].map(level =>
-    el("div", { class: "chip-group" },
-      el("div", { class: "chip-group-label" }, `JLPT ${level}`),
-      el("div", { class: "chips" }, lessonChips.filter((_, i) => opts.lessons[i].level === level))));
+  // One level's lessons at a time; lessonChips keeps the flat list start() reads, so ticks on
+  // other levels still count. Each tab shows how many of its lessons are ticked.
+  const lessonLevels = [...new Set(opts.lessons.map(l => l.level))];
+  let pickLevel = shownLevel.quiz ||= learnerLevel(opts.lessons);
+  const chipsOf = level => lessonChips.filter((_, i) => opts.lessons[i].level === level);
+  const lessonGroup = el("div", { class: "chips" });
+  const lessonTabs = el("div", { class: "segmented level-tabs", role: "group", "aria-label": "JLPT level" });
+  const showLessons = () => {
+    lessonGroup.replaceChildren(...chipsOf(pickLevel));
+    lessonTabs.replaceChildren(...lessonLevels.map(level => {
+      const ticked = checked(chipsOf(level)).length;
+      return el("button", { type: "button", class: level === pickLevel ? "active" : "", "aria-pressed": String(level === pickLevel),
+        onclick: () => { pickLevel = shownLevel.quiz = level; showLessons(); } },
+        level, ticked ? el("span", { class: "tab-count" }, ticked) : "");
+    }));
+  };
+  const tickAll = on => { chipsOf(pickLevel).forEach(c => { c.querySelector("input").checked = on; }); showLessons(); };
+  lessonChips.forEach(c => c.querySelector("input").addEventListener("change", showLessons));
   const typeChips = typeEntries.map(([t, [jp, en]]) =>
     chip(t, el("span", {}, el("span", { lang: "ja" }, jp), ` ${en}`), settings.types.includes(t)));
   const kanjiSources = [["studied", `My kanji (${opts.studied_kanji})`], ["N5", "N5 list"], ["N4", "N4 list"], ["N3", "N3 list"], ["N2", "N2 list"], ["N1", "N1 list"], ["lessons", "From lessons"]];
@@ -3477,8 +3522,8 @@ async function renderQuiz() {
     el("button", { type: "button", "data-n": n, class: n === settings.count ? "active" : "",
       onclick: e => { settings.count = n; count.querySelectorAll("button").forEach(b => b.classList.toggle("active", b === e.currentTarget)); } },
       `${n} questions`)));
-  const checked = chips => chips.map(c => c.querySelector("input")).filter(i => i.checked).map(i => i.value);
   const error = el("p", { class: "feedback bad" });
+  showLessons();
 
   body.replaceChildren(
     el("div", { class: "panel-head" },
@@ -3486,10 +3531,11 @@ async function renderQuiz() {
       el("span", { class: "muted" }, "Questions come from verified lessons and dictionaries, never from the AI")),
     el("div", { class: "field" },
       el("div", { class: "field-label" }, "Lessons",
-        el("span", {},
-          el("button", { class: "btn btn-ghost", type: "button", onclick: () => lessonChips.forEach(c => { c.querySelector("input").checked = true; }) }, "All"),
-          el("button", { class: "btn btn-ghost", type: "button", onclick: () => lessonChips.forEach(c => { c.querySelector("input").checked = false; }) }, "None"))),
-      lessonGroups),
+        el("span", { class: "field-tools" },
+          lessonTabs,
+          el("button", { class: "btn btn-ghost", type: "button", onclick: () => tickAll(true) }, "All"),
+          el("button", { class: "btn btn-ghost", type: "button", onclick: () => tickAll(false) }, "None"))),
+      lessonGroup),
     el("div", { class: "field" },
       el("label", { class: "toggle" }, savedBox, `Include my saved words (${opts.saved_words})`)),
     el("div", { class: "field" },
