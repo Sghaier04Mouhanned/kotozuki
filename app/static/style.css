@@ -767,6 +767,43 @@ kbd {
 .story-page.no-romaji .story-romaji, .story-page.no-english .story-en { display: none; }
 .story-say { padding: .25rem .5rem; }
 
+/* pitch-accent shadowing */
+.pitch-intro { margin: 1rem 0 1.5rem; max-width: 46rem; }
+.pitch-intro h3 { margin: 0 0 .3rem; }
+.pitch-intro p { margin: 0; color: var(--muted); }
+.pitch-legend { margin: .75rem 0 0; }
+.dot.pitch-model { background: #8d8a9c; border-radius: 50%; }
+.dot.pitch-you { background: var(--accent); border-radius: 50%; }
+.pitch-rule-key { display: inline-block; width: 1.2rem; height: .5rem; border-top: 2px solid var(--muted); border-right: 2px solid var(--muted); }
+.pitch-unit { margin-top: 1.25rem; padding: 1rem 1.1rem; background: var(--deep); border: 1px solid var(--border); border-radius: 14px; }
+.pitch-line { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.pitch-line .jp-line { font-family: var(--jp); font-size: 1.2rem; line-height: 2; }
+.pitch-line .jp-line p { margin: 0; }
+.pitch-line .en { color: var(--muted); font-size: .9rem; }
+.pitch-best { white-space: nowrap; padding-top: .5rem; }
+.pitch-chart { overflow-x: auto; margin: .5rem 0; padding-bottom: .25rem; }
+.pitch-chart svg { display: block; }
+.pitch-model-line { fill: none; stroke: #6d6a7c; stroke-width: 2; }
+.pitch-model-dot { fill: #8d8a9c; }
+.pitch-you-line { fill: none; stroke: var(--accent); stroke-width: 1.5; opacity: .55; stroke-linejoin: round; }
+.pitch-you-dot { fill: var(--accent); stroke: var(--deep); stroke-width: 2; }
+.pitch-you-dot.off { fill: var(--bad); }
+.pitch-rule { stroke: var(--muted); stroke-width: 2; }
+.pitch-kana { fill: var(--text); font-family: var(--jp); font-size: 17px; }
+.pitch-kana.devoiced { fill: var(--muted); }
+.pitch-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.pitch-actions .btn.recording { background: var(--bad); border-color: var(--bad); animation: pulse 1.2s infinite; }
+.pitch-result:empty { display: none; }
+.pitch-result { margin-top: .75rem; }
+.pitch-score strong { font-size: 1.4rem; }
+.pitch-notes { list-style: none; padding: 0; margin: .4rem 0 0; display: flex; flex-direction: column; gap: .2rem; font-size: .92rem; }
+.pitch-notes .mark { display: inline-block; width: 1.1rem; font-weight: 700; }
+.pitch-notes .verdict-match .mark { color: var(--ok); }
+.pitch-notes .verdict-close .mark { color: #e3c08a; }
+.pitch-notes .verdict-off .mark { color: var(--bad); }
+.h3-tools { display: inline-flex; align-items: center; gap: .5rem; font-family: var(--ui); font-weight: 400; letter-spacing: 0; }
+.h3-tools .btn { min-height: 32px; font-size: .85rem; }
+
 /* mock tests */
 .mock-grid { margin-top: 1rem; }
 .mock-card { display: flex; flex-direction: column; gap: .45rem; cursor: default; }

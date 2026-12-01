@@ -173,6 +173,20 @@ passing the JLPT (N5, then N4, N3, N2 and N1), powered by a free AI API or a loc
 - Unlocks at 25 saved words. Written by Gemini by default (small local models write stilted
   Japanese); switch to the chat's model under "Written by". Stories are kept in the database
 
+**Pitch-accent shadowing (Read & listen → Shadowing)**
+- Copy the melody of Japanese: word pairs that differ only in pitch (雨が rain / 飴が candy, 箸 / 橋 / 端,
+  花 / 鼻, 酒 / 鮭, 柿 / 牡蠣) and every lesson example, by level
+- Each line shows the model voice's melody mora by mora, with the dictionary's high/low line over the
+  kana; listen, record yourself, and your melody is drawn on top
+- Your recording is lined up with the model reading (dynamic time warping over MFCCs) and your pitch
+  tracked (YIN), all on your own machine with numpy. Each accent phrase is compared by shape only, so a
+  low or high voice doesn't matter: matches, close or different, with the mora that was too high or
+  low and a hint when your voice stayed too level
+- Needs the VOICEVOX engine. The melody comes from its accent dictionary: usually standard Tokyo
+  pitch, but not always; its peak also tends to come a moment after the last high mora
+- `python -m app.pitch` checks the analysis with VOICEVOX's other voices: lines said as the engine
+  says them should match (56/57 did), lines with every accent moved shouldn't (53/57 were caught)
+
 **Mistakes (Read & listen → Mistakes)**
 - Every reading and listening question you get wrong, in practice or in a mock test (unanswered ones
   too), comes back here until you answer it right; the tab shows how many are left
@@ -315,6 +329,8 @@ app/
   backup_api.py daily copies of tutor.db, download and restore
   story.py      daily stories: prompt, word check against your saved words, question check
   story_api.py  write, read, answer and save words from daily stories
+  pitch.py      pitch-accent shadowing: model melody, pitch tracking, alignment, comparison
+  pitch_api.py  word pairs and lesson lines to shadow; checks a recording
   speech.py     Whisper transcription and shadowing comparison (+ speech_api.py)
   tts.py        VOICEVOX engine control and cached speech synthesis (+ tts_api.py)
   kanji.py      kanji index from KANJIDIC2 + KanjiVG strokes (+ kanji_api.py)

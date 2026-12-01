@@ -265,6 +265,7 @@ const views = {
   listening: renderListening,
   missed: renderMissed,
   story: renderStory,
+  pitch: renderPitch,
 };
 
 let lastHash = null;
@@ -283,7 +284,7 @@ function route() {
     section.hidden = section.id !== `view-${name}`;
   }
   // Practice lives under Kana, Listening, Stories and Mistakes under Reading, mock tests under Quiz.
-  const navName = { practice: "learn", listening: "reading", missed: "reading", story: "reading", mock: "quiz" }[name] || name;
+  const navName = { practice: "learn", listening: "reading", missed: "reading", story: "reading", pitch: "reading", mock: "quiz" }[name] || name;
   for (const link of document.querySelectorAll(".nav a, .topbar-end a")) {
     link.classList.toggle("active", link.dataset.view === navName);
   }
@@ -1671,7 +1672,8 @@ async function renderLesson(body, id) {
       el("h3", {}, "Key points"),
       el("ul", { class: "lesson-points" }, lesson.points.map(segs => richEl("li", {}, segs)))),
     el("div", { class: "lesson-section" },
-      el("h3", {}, "Examples", romajiToggle),
+      el("h3", {}, "Examples", el("span", { class: "h3-tools" },
+        el("a", { class: "btn btn-ghost", href: `#pitch/${lesson.id}` }, "Pitch practice →"), romajiToggle)),
       examples),
     el("div", { class: "lesson-section" },
       el("h3", {}, "Vocabulary"),
@@ -1894,6 +1896,7 @@ function practiceTabs(active) {
     el("a", { class: active === "reading" ? "active" : "", href: "#reading" }, "Reading"),
     el("a", { class: active === "listening" ? "active" : "", href: "#listening" }, "Listening"),
     el("a", { class: active === "story" ? "active" : "", href: "#story" }, "Story"),
+    el("a", { class: active === "pitch" ? "active" : "", href: "#pitch" }, "Shadowing"),
     mistakes);
 }
 
@@ -2368,6 +2371,248 @@ async function renderStoryPage(body, id) {
     el("p", { class: "hint" }, `Story and translation by ${s.model} (AI). The app checked every word against your list.`));
   body.replaceChildren(page);
   window.scrollTo(0, 0);
+}
+
+/* ================= pitch-accent shadowing ================= */
+
+async function renderPitch() {
+  const body = $("#pitch-body");
+  if (routeArg) return renderPitchSet(body, routeArg);
+  const [data] = await Promise.all([api.get("/api/pitch"), ttsChecked]);
+  const levels = [...new Set(data.lessons.map(l => l.level))];
+  const level = shownLevel.pitch ||= learnerLevel(data.lessons);
+  const ofLevel = data.lessons.filter(l => l.level === level);
+  const progress = s => s.practised
+    ? el("span", { class: `status-pill ${s.best >= 80 ? "done" : "started"}` }, `${s.practised}/${s.count} · ${s.best}%`) : "";
+  body.replaceChildren(
+    el("div", { class: "panel-head" }, practiceTabs("pitch"), el("span", { class: "muted" }, "Copy the model's melody")),
+    tts.running ? "" : el("p", { class: "feedback bad" },
+      "Shadowing needs the VOICEVOX voice engine, which isn't running. Restart the app, or check data/voicevox."),
+    el("div", { class: "pitch-intro" },
+      el("h3", {}, "Pitch accent"),
+      el("p", {}, "Japanese words have a melody of high and low pitch, and it can change the meaning: ",
+        el("span", { lang: "ja" }, "雨"), " (rain) starts high and falls, ", el("span", { lang: "ja" }, "飴"),
+        " (candy) starts low and rises. Listen to a line, say it into the microphone, and see your melody over the model's.")),
+    el("section", { class: "level-block" },
+      el("div", { class: "level-head" }, el("h3", {}, "Word pairs")),
+      el("p", { class: "muted level-intro" }, "Words that differ only in pitch, said with が so you can hear where they fall."),
+      el("div", { class: "lesson-grid" }, data.pairs.map(p =>
+        el("a", { class: "lesson-card", href: `#pitch/${p.id}` },
+          el("div", { class: "num" }, `${p.count} words`, progress(p)),
+          el("div", { class: "jp", lang: "ja" }, p.words.join("・")),
+          el("div", { class: "title" }, p.title))))),
+    levelBlock({
+      page: "pitch", levels, level, total: ofLevel.length, doneWord: "practised", rerender: renderPitch,
+      done: ofLevel.filter(l => l.practised).length, intro: "The example sentences of every lesson.",
+      cards: ofLevel.map(l =>
+        el("a", { class: "lesson-card", href: `#pitch/${l.id}` },
+          el("div", { class: "num" }, `${l.level} · Lesson ${l.number}`, progress(l)),
+          el("div", { class: "jp", lang: "ja" }, l.jp_title),
+          el("div", { class: "title" }, l.title),
+          el("div", { class: "goal" }, `${l.count} sentence${l.count === 1 ? "" : "s"}`))),
+    }),
+  );
+}
+
+async function renderPitchSet(body, id) {
+  let set;
+  try {
+    set = await api.get(`/api/pitch/set/${encodeURIComponent(id)}`);
+  } catch (err) {
+    body.replaceChildren(el("a", { class: "back", href: "#pitch" }, "← Shadowing"), el("p", { class: "feedback bad" }, err.message));
+    return;
+  }
+  prefetchSpeech(set.units.map(u => u.text));
+  body.replaceChildren(
+    el("div", { class: "lesson-head" },
+      el("a", { class: "back", href: "#pitch" }, "← Shadowing"),
+      el("h2", {}, set.title),
+      el("p", { class: "muted" }, set.lesson
+        ? ["Example sentences from ", el("a", { href: `#lessons/${set.lesson}` }, "the lesson"), ". Listen, then record yourself copying the melody."]
+        : "Listen to each word, then record yourself. Notice where the pitch falls."),
+      pitchLegend()),
+    ...set.units.map(pitchUnit),
+    el("p", { class: "hint" }, "Speak in your normal voice, in one breath. Only the shape of the melody counts, not how high your voice is. ",
+      "The model voice's peak often comes a moment late, just after the last high mora. ",
+      "Both the melody and the dictionary line come from VOICEVOX: usually the standard Tokyo accent, but not always."),
+  );
+}
+
+function pitchLegend() {
+  return el("div", { class: "legend pitch-legend" },
+    el("span", {}, el("i", { class: "dot pitch-model" }), "Model voice"),
+    el("span", {}, el("i", { class: "dot pitch-you" }), "You"),
+    el("span", {}, el("i", { class: "pitch-rule-key" }), "Dictionary pattern: the line marks high moras and drops where the pitch falls"));
+}
+
+async function pitchCheck(key, blob) {
+  const form = new FormData();
+  form.append("audio", blob, "voice.webm");
+  const r = await fetch(`/api/pitch/${encodeURIComponent(key)}/check`, { method: "POST", body: form });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}
+
+// One line to copy: the text, the melody chart, listen / record / play back, and the verdict.
+function pitchUnit(u) {
+  const chart = el("div", { class: "pitch-chart" }, pitchChart(u.phrases));
+  const result = el("div", { class: "pitch-result", "aria-live": "polite" });
+  const best = el("span", { class: "muted pitch-best" }, u.best != null ? `Best ${u.best}%` : "");
+  let recording = null;
+  let mine = null;  // object URL of the last recording
+  const playMine = el("button", { class: "btn btn-ghost", type: "button", hidden: true,
+    onclick: () => { currentAudio?.pause(); currentAudio = new Audio(mine); currentAudio.play(); } }, "▶ My voice");
+  const rec = el("button", { class: "btn btn-primary", type: "button" }, "🎤 Record");
+  rec.addEventListener("click", async () => {
+    if (recording) {
+      const r = recording;
+      recording = null;
+      rec.classList.remove("recording");
+      rec.disabled = true;
+      rec.textContent = "Comparing…";
+      try {
+        const blob = await r.stop();
+        if (mine) URL.revokeObjectURL(mine);
+        mine = URL.createObjectURL(blob);
+        playMine.hidden = false;
+        const res = await pitchCheck(u.key, blob);
+        chart.replaceChildren(pitchChart(res.phrases, res));
+        result.replaceChildren(pitchFeedback(res));
+        best.textContent = res.best != null ? `Best ${res.best}%` : "";
+      } catch (err) {
+        result.replaceChildren(el("p", { class: "feedback bad" }, err.message));
+      } finally {
+        rec.disabled = false;
+        rec.textContent = "🎤 Record";
+      }
+      return;
+    }
+    try {
+      currentAudio?.pause();
+      recording = await startRecording();
+      rec.classList.add("recording");
+      rec.textContent = "■ Stop";
+    } catch (err) {
+      recording = null;
+      result.replaceChildren(el("p", { class: "feedback bad" }, err.name === "NotAllowedError"
+        ? "Microphone access was blocked. Allow it in the browser's address bar." : err.message));
+    }
+  });
+  onCleanup(() => { recording?.stop(); if (mine) URL.revokeObjectURL(mine); });
+  return el("div", { class: "pitch-unit" },
+    el("div", { class: "pitch-line" },
+      el("div", {},
+        richEl("div", { class: "jp-line", lang: "ja" }, u.segments),
+        el("div", { class: "en" }, u.en)),
+      best),
+    chart,
+    el("div", { class: "pitch-actions" },
+      el("button", { class: "btn", type: "button", onclick: () => speak(u.text) }, "🔊 Listen"), rec, playMine),
+    result);
+}
+
+// The model's melody (grey dots) above the kana, with the dictionary's high/low line over them.
+// After a recording, the learner's melody (lavender) is drawn on top, each phrase moved to the
+// model's average height: only the shape is compared, as on the server. Moras where the learner
+// was 2 semitones or more off are marked.
+function pitchChart(phrases, result = null) {
+  // mora width: up to 44px, narrower (down to 26px) when the line wouldn't fit the screen
+  const count = phrases.reduce((n, ph) => n + ph.moras.length, 0);
+  const room = Math.min(window.innerWidth - 100, 880) - 24;
+  const W = Math.max(26, Math.min(44, room / (count + (phrases.length - 1) / 2)));
+  const GAP = W / 2, PX = 10;                 // gap between phrases, pixels per semitone
+  const TOP = 10, H = 104, MID = 54;          // melody area; MID is the model's average
+  const RULE_Y = H + 8, KANA_Y = H + 30;
+  const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const y = st => Math.max(TOP, Math.min(H - 6, MID - st * PX));
+
+  const cols = [];
+  let x = 12;
+  phrases.forEach((ph, p) => {
+    if (p) x += GAP;
+    ph.moras.forEach(m => { cols.push({ m, p, x: x + W / 2 }); x += W; });
+  });
+  const width = x + 12;
+  const root = svg("svg", { viewBox: `0 0 ${width} ${KANA_Y + 10}`, width, height: KANA_Y + 10, role: "img",
+    "aria-label": result ? `Your melody over the model's: ${result.score ?? "?"}% match` : "The model's melody" });
+
+  const shift = phrases.map(ph => {
+    const both = ph.moras.filter(m => m.st != null && m.you != null);
+    return both.length ? mean(both.map(m => m.st)) - mean(both.map(m => m.you)) : 0;
+  });
+
+  phrases.forEach((ph, p) => {
+    const cs = cols.filter(c => c.p === p);
+    const pts = cs.filter(c => c.m.st != null).map(c => [c.x, y(c.m.st)]);
+    if (pts.length > 1) root.append(svg("polyline", { class: "pitch-model-line", points: pts.map(q => q.join(",")).join(" ") }));
+    pts.forEach(([cx, cy]) => root.append(svg("circle", { class: "pitch-model-dot", cx, cy, r: 5 })));
+    // the dictionary pattern: a line over each run of high moras, with a tick where it falls
+    let run = null;
+    cs.forEach((c, i) => {
+      if (c.m.high && !run) run = c;
+      const last = i === cs.length - 1 || !cs[i + 1].m.high;
+      if (c.m.high && last) {
+        const x1 = run.x - W / 2 + 4, x2 = c.x + W / 2 - 4;
+        root.append(svg("line", { class: "pitch-rule", x1, x2, y1: RULE_Y, y2: RULE_Y }));
+        if (!ph.flat) root.append(svg("line", { class: "pitch-rule", x1: x2, x2, y1: RULE_Y, y2: RULE_Y + 7 }));
+        run = null;
+      }
+    });
+    cs.forEach(c => root.append(svg("text", { class: `pitch-kana${c.m.st == null ? " devoiced" : ""}`,
+      x: c.x, y: KANA_Y, "text-anchor": "middle" }, c.m.kana)));
+  });
+
+  if (result) {
+    // the learner's pitch track, placed by the time each mora takes in the model's reading
+    const segs = cols.map(c => ({ t0: c.m.start, t1: c.m.end, x0: c.x - W / 2, x1: c.x + W / 2, p: c.p }));
+    const place = t => {
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        if (t >= s.t0 && t <= s.t1) return { x: s.x0 + (t - s.t0) / (s.t1 - s.t0) * W, p: s.p };
+        const n = segs[i + 1];
+        if (n && t > s.t1 && t < n.t0) return { x: s.x1 + (t - s.t1) / (n.t0 - s.t1) * (n.x0 - s.x1), p: s.p };
+      }
+      return null;
+    };
+    let line = [], prev = null;
+    const flush = () => {
+      if (line.length > 1) root.append(svg("polyline", { class: "pitch-you-line", points: line.map(q => q.join(",")).join(" ") }));
+      line = [];
+    };
+    for (const [t, st] of result.contour) {
+      const at = place(t);
+      if (!at) continue;
+      if (prev && (t - prev.t > 0.06 || at.p !== prev.p)) flush();
+      line.push([at.x.toFixed(1), y(st + shift[at.p]).toFixed(1)]);
+      prev = { t, p: at.p };
+    }
+    flush();
+    cols.forEach(c => {
+      if (c.m.you == null) return;
+      const off = c.m.off != null && Math.abs(c.m.off) >= 2;
+      root.append(svg("circle", { class: `pitch-you-dot${off ? " off" : ""}`, cx: c.x, cy: y(c.m.you + shift[c.p]), r: 5 },
+        svg("title", {}, off ? `${c.m.kana}: too ${c.m.off > 0 ? "high" : "low"}` : c.m.kana)));
+    });
+  }
+  return root;
+}
+
+function pitchFeedback(res) {
+  if (res.score == null) return el("p", { class: "muted" }, "I couldn't hear enough of the melody to compare. Try again, a little louder.");
+  const says = { match: "matches the model", close: "close to the model", off: "a different melody" };
+  const mark = { match: "✓", close: "≈", off: "✗" };
+  return el("div", {},
+    el("div", { class: "pitch-score" }, el("strong", {}, `${res.score}%`), " melody match", res.score === 100 ? " 🎉" : ""),
+    el("ul", { class: "pitch-notes" }, res.phrases.filter(ph => ph.moras.length > 1).map(ph => {
+      const word = ph.moras.map(m => m.kana).join("");
+      if (!ph.verdict) return el("li", { class: "muted" }, "? ", el("span", { lang: "ja" }, word), ": couldn't hear it clearly");
+      const worst = ph.moras.filter(m => m.off != null && Math.abs(m.off) >= 2)
+        .sort((a, b) => Math.abs(b.off) - Math.abs(a.off))[0];
+      const tip = ph.too_flat ? "your voice stayed too level: make the ups and downs bigger"
+        : ph.verdict !== "match" && worst ? `${worst.kana} was too ${worst.off > 0 ? "high" : "low"}` : "";
+      return el("li", { class: `verdict-${ph.verdict}` }, el("span", { class: "mark" }, mark[ph.verdict]), " ",
+        el("span", { lang: "ja" }, word), `: ${says[ph.verdict]}`, tip ? ` (${tip})` : "");
+    })));
 }
 
 async function renderMissed() {

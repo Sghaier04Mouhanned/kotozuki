@@ -182,6 +182,14 @@ CREATE TABLE IF NOT EXISTS stories (
     total       INTEGER
 );
 
+-- Pitch-accent shadowing attempts (app/pitch.py); ref is a pitch_api unit key like 'ame-0' or 'n5-03-1'.
+CREATE TABLE IF NOT EXISTS pitch_attempts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ref         TEXT    NOT NULL,
+    score       INTEGER NOT NULL,   -- 0-100, how closely the melody followed the model's
+    created_at  REAL    NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS deck_reviews (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     card_id     INTEGER NOT NULL REFERENCES deck_cards (id) ON DELETE CASCADE,
