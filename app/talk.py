@@ -1,0 +1,138 @@
+"""Talk mode: a spoken conversation with Sensei, free or in a role-play scene.
+
+The learner speaks (local Whisper turns it into text), Sensei answers in short spoken Japanese
+read aloud by VOICEVOX, and the page shows the reply with furigana, romaji, an English
+translation, a suggested answer and a tip. Talk chats are ordinary chats with a scenario, so
+they share the chat history, models and mistake log.
+
+Sensei's reply comes in labelled lines the app splits apart:
+
+    JA: what Sensei says (spoken aloud)
+    EN: its English translation
+    SAY: a short Japanese answer the learner could give next (the hint)
+    TIP: an optional English note: a correction, or how to say what they tried to say
+"""
+
+from __future__ import annotations
+
+import re
+
+from . import tutor
+
+# id: (title, Japanese title, what the learner does, who Sensei plays and the scene)
+SCENARIOS: dict[str, dict] = {
+    "free": {"title": "Free talk", "jp": "フリートーク", "goal": "Chat about your day, your hobbies, anything.",
+             "scene": "A relaxed chat between the learner and you, their teacher. Ask about their day, hobbies, "
+                      "food, family or plans, one simple question at a time."},
+    "intro": {"title": "Introduce yourself", "jp": "自己紹介", "goal": "Meet a new classmate: name, country, job, hobbies.",
+              "scene": "You are さくら, a friendly new classmate meeting the learner on the first day of a Japanese class. "
+                       "Introduce yourself and ask their name, where they are from, what they do and what they like."},
+    "cafe": {"title": "Order at a café", "jp": "カフェで注文", "goal": "Order a drink and something to eat, then pay.",
+             "scene": "You are a staff member at a café counter in Tokyo. Greet the customer (the learner), take their "
+                      "order, ask about size, hot or iced, eat in or take out, and tell them the price."},
+    "restaurant": {"title": "At a restaurant", "jp": "レストランで", "goal": "Get a table, order food, ask for the bill.",
+                   "scene": "You are a waiter at a family restaurant. Ask how many people, show them to a table, "
+                            "take their order, check if everything is fine and bring the bill."},
+    "shop": {"title": "Shopping for clothes", "jp": "買い物", "goal": "Ask for a size and colour, the price, try it on.",
+             "scene": "You are a shop assistant in a clothes shop. Help the customer (the learner) find a T-shirt or "
+                      "jacket: colour, size, price, trying it on, paying by card or cash."},
+    "directions": {"title": "Ask the way", "jp": "道を聞く", "goal": "Find the station, a bank or a convenience store.",
+                   "scene": "You are a kind passer-by near a station. The learner is lost and asks you the way. Give "
+                            "simple directions (まっすぐ, 右, 左, 信号, 〜分ぐらい) and check they understood."},
+    "hotel": {"title": "Hotel check-in", "jp": "ホテルで", "goal": "Check in, ask about breakfast and Wi-Fi.",
+              "scene": "You are the receptionist at a hotel. Check the guest (the learner) in: name, nights, passport, "
+                       "room number, breakfast time and the Wi-Fi."},
+    "plans": {"title": "Weekend plans", "jp": "週末の予定", "goal": "Invite a friend out and agree on a time and place.",
+              "scene": "You are たけし, the learner's Japanese friend. Talk about what you each did last weekend, then make "
+                       "plans together for this weekend: where to go, what time and where to meet. Stay polite (です/ます)."},
+}
+
+_PROMPT = """\
+You are Sensei, a friendly Japanese conversation partner inside a study app. This is a spoken \
+conversation: the learner talks to you through a microphone and hears your replies read aloud \
+by a Japanese voice.
+
+## The learner
+- An English speaker learning Japanese for the JLPT.
+{progress}
+{level_rule}
+
+## The scene
+{scene}
+
+## How to talk
+- Stay in the scene and keep the conversation going: react to what the learner said, then ask \
+one simple question or give them something easy to answer.
+- Talk like a real person: 1 or 2 short sentences, polite です/ます form, everyday words at \
+their level. Never lists, grammar explanations or long speeches.
+- If the learner makes a mistake, don't stop the conversation: answer naturally (you may echo \
+the correct phrase) and put a short note in TIP.
+- If the learner speaks English or seems stuck, keep your Japanese simple and say in TIP how to \
+say what they wanted to say.
+- The learner's words come from speech recognition and can contain recognition errors. If a \
+sentence makes no sense, guess what they meant from the scene, or ask もう一度お願いします.
+
+## Format (read by the app; follow it exactly, one label per line)
+JA: what you say, in Japanese only: no romaji, no English, no brackets, no readings
+EN: the English translation of your JA line
+SAY: one short, natural Japanese sentence the learner could answer with next
+TIP: only when useful, one short English note: a correction of the learner's Japanese, or a \
+phrase for what they tried to say. Leave the line out otherwise.
+{corrections}"""
+
+_START = ("[Note from the app, not the learner: the learner has just opened this conversation. "
+          "Start it now with your first line, in the JA/EN/SAY format.]")
+_REMINDER = ("\n\n[Note from the app, not the learner: reply in the JA:/EN:/SAY:/TIP: format, "
+             "and if you correct their Japanese, end with the <corrections>[...]</corrections> line.]")
+
+# The mistake-log rules of the text chat, so talk mistakes reach the reviews the same way.
+_CORRECTIONS = tutor._PERSONA[tutor._PERSONA.index("## Mistake log"):].replace("{{", "{").replace("}}", "}")
+
+
+def system_prompt(conn, scenario: str) -> str:
+    progress, _romaji_rule = tutor._progress(conn)  # the page adds romaji itself; the voice can't read it
+    scene = SCENARIOS.get(scenario, SCENARIOS["free"])["scene"]
+    return _PROMPT.format(progress=progress, level_rule=tutor._level_rule(conn), scene=scene,
+                          corrections="\n" + _CORRECTIONS)
+
+
+def start_messages() -> list[dict]:
+    return [{"role": "user", "content": _START}]
+
+
+def with_reminder(history: list[dict]) -> list[dict]:
+    if not history or history[-1]["role"] != "user":
+        return history
+    return [*history[:-1], {**history[-1], "content": history[-1]["content"] + _REMINDER}]
+
+
+_LABEL = re.compile(r"^\s*[*_]*\s*(JA|EN|SAY|TIP)\s*[*_]*\s*[:：]\s*[*_]*", re.I | re.M)
+_ROMAJI_IN_BRACKETS = re.compile(r"\s*[（(][\x00-\x7F]*[)）]")
+
+
+def spoken(text: str) -> str:
+    """Japanese fit for the voice: no romaji or English in brackets, no Markdown."""
+    text = _ROMAJI_IN_BRACKETS.sub("", text)
+    return re.sub(r"[*_`#>]", "", text).strip()
+
+
+def parse(text: str) -> dict:
+    """Split a reply into its JA, EN, SAY and TIP parts. A reply without labels is taken as
+    all Japanese (small models sometimes forget the format)."""
+    parts = {"ja": "", "en": "", "say": "", "tip": ""}
+    marks = list(_LABEL.finditer(text))
+    if not marks:
+        parts["ja"] = spoken(text)
+        return parts
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
+        key = m.group(1).lower()
+        value = text[m.end():end].strip().strip("*_ ").strip()
+        if key in ("ja", "say"):
+            value = spoken(value)
+        if value and not parts[key]:
+            parts[key] = value
+    if not parts["ja"]:
+        before = text[:marks[0].start()].strip()
+        parts["ja"] = spoken(before)
+    return parts

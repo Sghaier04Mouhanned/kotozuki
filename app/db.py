@@ -203,6 +203,7 @@ CREATE TABLE IF NOT EXISTS deck_reviews (
 # Columns added after a table first shipped: (table, column, definition).
 MIGRATIONS = [
     ("chats", "lesson_id", "TEXT"),  # practice chats belong to a lesson
+    ("chats", "scenario", "TEXT"),  # talk chats (app/talk.py): spoken, in a scene
     ("kanji_reviews", "source", "TEXT NOT NULL DEFAULT 'recall'"),  # 'recall' (self-graded) or 'writing'
 ]
 

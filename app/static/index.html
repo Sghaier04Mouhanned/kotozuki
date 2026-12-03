@@ -165,6 +165,7 @@
           <button class="btn btn-ghost chat-list-toggle" id="chat-list-toggle" type="button" aria-label="Show chats">☰</button>
           <h2 id="chat-title">Sensei</h2>
           <a class="btn btn-ghost" id="chat-lesson-link" href="#lessons" hidden>📘 Lesson</a>
+          <a class="btn btn-ghost" href="#talk" title="A spoken conversation with Sensei">🎙 Talk</a>
           <label class="toggle"><input type="checkbox" id="opt-furigana" checked> Furigana</label>
           <button class="btn btn-ghost" id="llm-settings-btn" type="button" title="AI model settings">⚙</button>
         </div>
@@ -177,6 +178,11 @@
         </form>
         <div class="composer-hint"><span class="voice-note" id="composer-voice"></span><kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · 🎤 speak · <span id="llm-label"></span></div>
       </div>
+    </section>
+
+    <!-- TALK (a spoken conversation with Sensei) -->
+    <section class="view" id="view-talk" hidden>
+      <div class="panel" id="talk-body"></div>
     </section>
 
     <!-- LEARN -->

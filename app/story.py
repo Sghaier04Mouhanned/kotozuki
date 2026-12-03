@@ -345,8 +345,8 @@ _NUMERALS = set("一二三四五六七八九十百千万何0123456789０１２�
 
 
 def romaji(segments: list[dict]) -> str:
-    """Romaji for a line, word by word, for learners still learning kana: endings join
-    their word (tabemasu, hanashite, ichido), particles stand alone (wa, o, ni)."""
+    """Romaji for a line, word by word, for learners still learning kana: endings and polite
+    prefixes join their word (tabemasu, hanashite, ichido, onegai), particles stand alone (wa, o, ni)."""
     out: list[str] = []
     prev = prev_t = None          # part of speech and text of the previous word (None after punctuation)
     clause_start = True           # でも at the start of a clause is "demo", not で + も
@@ -373,6 +373,7 @@ def romaji(segments: list[dict]) -> str:
         attach = bool(out) and prev is not None and (
             (seg["p"] == "auxiliary" and seg["t"] not in ("です", "でした", "でしょう", "だ", "だった"))
             or seg["p"] == "suffix"
+            or prev == "prefix"                                                              # お願い, ご注文
             or (prev_t and prev_t[-1] in _NUMERALS and seg["p"] in ("noun", "suffix"))   # 一度, 三人
             or (seg["p"] == "particle" and seg["t"] in ("て", "で") and prev in ("verb", "i-adjective", "auxiliary"))
             or (seg["t"] == "も" and prev_t == "で" and clause_start))

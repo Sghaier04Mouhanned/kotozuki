@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import checks, deck_api, furigana, lessons, llm, tutor
+from . import checks, deck_api, furigana, lessons, llm, story, talk, tutor
 from .db import connect, get_setting, set_setting
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -75,8 +75,9 @@ def llm_settings(body: LLMSettings):
 
 # ---------- chats ----------
 
-def _message_out(row) -> dict:
-    return {
+def _message_out(row, spoken: bool = False) -> dict:
+    """A message for the page; in a talk chat Sensei's reply is split into its parts (app/talk.py)."""
+    out = {
         "id": row["id"],
         "role": row["role"],
         "content": row["content"],
@@ -84,13 +85,20 @@ def _message_out(row) -> dict:
         "model": row["model"],
         "warnings": checks.romaji_mismatches(row["content"]) if row["role"] == "assistant" else [],
     }
+    if spoken and row["role"] == "assistant":
+        parts = talk.parse(row["content"])
+        segments = furigana.annotate(parts["ja"])
+        say = furigana.annotate(parts["say"]) if parts["say"] else []
+        out["talk"] = {**parts, "segments": segments, "romaji": story.romaji(segments),
+                       "say_segments": say, "say_romaji": story.romaji(say) if say else ""}
+    return out
 
 
 @router.get("/chats")
 def list_chats():
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id, title, updated_at FROM chats ORDER BY updated_at DESC LIMIT 50"
+            "SELECT id, title, scenario, updated_at FROM chats ORDER BY updated_at DESC LIMIT 50"
         ).fetchall()
     return {"chats": [dict(r) for r in rows]}
 
@@ -106,17 +114,41 @@ def create_chat():
     return {"id": cur.lastrowid, "title": "New chat"}
 
 
+@router.get("/talk/scenarios")
+def talk_scenarios():
+    return {"scenarios": [{"id": k, "title": v["title"], "jp": v["jp"], "goal": v["goal"]} for k, v in talk.SCENARIOS.items()]}
+
+
+class NewTalk(BaseModel):
+    scenario: str = Field(default="free", max_length=40)
+
+
+@router.post("/talk")
+def create_talk(body: NewTalk):
+    """A spoken conversation: a chat with a scenario. Sensei opens it (see post_message start)."""
+    if body.scenario not in talk.SCENARIOS:
+        raise HTTPException(404, "unknown scenario")
+    now = time.time()
+    title = talk.SCENARIOS[body.scenario]["title"]
+    with connect() as conn:
+        cur = conn.execute("INSERT INTO chats (title, scenario, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                           (title, body.scenario, now, now))
+    return {"id": cur.lastrowid, "title": title}
+
+
 @router.get("/chats/{chat_id}")
 def get_chat(chat_id: int):
     with connect() as conn:
-        chat = conn.execute("SELECT id, title, lesson_id FROM chats WHERE id = ?", (chat_id,)).fetchone()
+        chat = conn.execute("SELECT id, title, lesson_id, scenario FROM chats WHERE id = ?", (chat_id,)).fetchone()
         if chat is None:
             raise HTTPException(404, "chat not found")
         rows = conn.execute(
             "SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY id", (chat_id,)
         ).fetchall()
-    return {"id": chat["id"], "title": chat["title"], "lesson_id": chat["lesson_id"],
-            "messages": [_message_out(r) for r in rows]}
+    scenario = talk.SCENARIOS.get(chat["scenario"]) if chat["scenario"] else None
+    return {"id": chat["id"], "title": chat["title"], "lesson_id": chat["lesson_id"], "scenario": chat["scenario"],
+            "goal": scenario["goal"] if scenario else None,
+            "messages": [_message_out(r, spoken=bool(chat["scenario"])) for r in rows]}
 
 
 @router.delete("/chats/{chat_id}")
@@ -129,6 +161,8 @@ def delete_chat(chat_id: int):
 class NewMessage(BaseModel):
     # None = retry: answer the last user message again without adding a new one.
     content: str | None = Field(default=None, max_length=2000)
+    # Talk chats: Sensei speaks first in an empty conversation.
+    start: bool = False
 
 
 def _sse(event: dict) -> str:
@@ -142,9 +176,10 @@ async def post_message(chat_id: int, body: NewMessage):
     user_message = None
 
     with connect() as conn:
-        chat = conn.execute("SELECT id, title, lesson_id FROM chats WHERE id = ?", (chat_id,)).fetchone()
+        chat = conn.execute("SELECT id, title, lesson_id, scenario FROM chats WHERE id = ?", (chat_id,)).fetchone()
         if chat is None:
             raise HTTPException(404, "chat not found")
+        spoken = bool(chat["scenario"])
         if content:
             cur = conn.execute(
                 "INSERT INTO chat_messages (chat_id, role, content, created_at) VALUES (?, 'user', ?, ?)",
@@ -152,7 +187,7 @@ async def post_message(chat_id: int, body: NewMessage):
             )
             user_message = _message_out(
                 conn.execute("SELECT * FROM chat_messages WHERE id = ?", (cur.lastrowid,)).fetchone())
-            if chat["title"] == "New chat":
+            if chat["title"] == "New chat" and not spoken:
                 title = content if len(content) <= 40 else content[:39] + "…"
                 conn.execute("UPDATE chats SET title = ? WHERE id = ?", (title, chat_id))
             conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now, chat_id))
@@ -161,14 +196,23 @@ async def post_message(chat_id: int, body: NewMessage):
             "SELECT role, content FROM chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT ?",
             (chat_id, HISTORY_LIMIT),
         ).fetchall()[::-1]
-        if not history or history[-1]["role"] != "user":
+        opening = spoken and body.start and not history
+        if not opening and (not history or history[-1]["role"] != "user"):
             raise HTTPException(400, "nothing to answer")
-        system = tutor.system_prompt(conn)
-        lesson = lessons.get(chat["lesson_id"]) if chat["lesson_id"] else None
-        if lesson:
-            system += lessons.tutor_brief(lesson)
-        messages = [{"role": "system", "content": system}]
-        messages += tutor.with_reminder([{"role": r["role"], "content": r["content"]} for r in history])
+        past = [{"role": r["role"], "content": r["content"]} for r in history]
+        if spoken:
+            messages = [{"role": "system", "content": talk.system_prompt(conn, chat["scenario"])}]
+            # Sensei spoke first, so keep the opening note in front: the turns alternate as at the start.
+            if past and past[0]["role"] == "assistant":
+                past = talk.start_messages() + past
+            messages += talk.start_messages() if opening else talk.with_reminder(past)
+        else:
+            system = tutor.system_prompt(conn)
+            lesson = lessons.get(chat["lesson_id"]) if chat["lesson_id"] else None
+            if lesson:
+                system += lessons.tutor_brief(lesson)
+            messages = [{"role": "system", "content": system}]
+            messages += tutor.with_reminder(past)
 
     async def events():
         if user_message:
@@ -220,11 +264,11 @@ async def post_message(chat_id: int, body: NewMessage):
             )
             conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (time.time(), chat_id))
             # Only keep corrections of things the learner really wrote.
-            learner_text = history[-1]["content"]
+            learner_text = history[-1]["content"] if history else ""
             corrections = [c for c in corrections if checks.appears_in(str(c.get("wrong", "")), learner_text)]
             mistakes_saved = deck_api.save_mistakes(conn, chat_id, corrections)
             row = conn.execute("SELECT * FROM chat_messages WHERE id = ?", (cur.lastrowid,)).fetchone()
-        yield _sse({"type": "done", "message": _message_out(row), "mistakes_saved": mistakes_saved})
+        yield _sse({"type": "done", "message": _message_out(row, spoken), "mistakes_saved": mistakes_saved})
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache"})

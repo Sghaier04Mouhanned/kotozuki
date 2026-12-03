@@ -211,6 +211,20 @@ passing the JLPT (N5, then N4, N3, N2 and N1), powered by a free AI API or a loc
 - Works with Google Gemini (free API key) or local models through Ollama; switch in ⚙ settings
 - Chats are saved; "Listen" reads the Japanese aloud
 
+**Talk with Sensei (Sensei → 🎙 Talk)**
+- A spoken conversation: tap the mic and speak Japanese, local Whisper writes it down, Sensei answers
+  in one or two short sentences and VOICEVOX says them, sentence by sentence as the reply streams in
+- Free talk or a role-play: introduce yourself, order at a café, a restaurant, shopping for clothes,
+  asking the way, hotel check-in, weekend plans. Sensei plays the other person and stays at your level
+- Each reply shows furigana, romaji (toggle) and a blurred English translation (tap or toggle); 💡 Hint
+  suggests something you could say next, and a tip corrects your Japanese without stopping the scene.
+  Corrections go to your reviews like in the text chat
+- Hands-free: listens again after Sensei speaks and stops when you pause; tap the mic while Sensei
+  talks to answer right away; ⌨ Type to write instead (English works when you're stuck)
+- Talk conversations are saved with your chats (🎙) and can be continued; Finish shows the tips
+- Replies take as long as the model: a few seconds with Gemini when it isn't overloaded, longer with
+  a small local model
+
 **Kana trainer**
 - Learn hiragana and katakana set by set: study each character with audio, then pass a quick check
 - Spaced-repetition reviews (FSRS) so each kana comes back right before you'd forget it
@@ -331,6 +345,7 @@ app/
   story_api.py  write, read, answer and save words from daily stories
   pitch.py      pitch-accent shadowing: model melody, pitch tracking, alignment, comparison
   pitch_api.py  word pairs and lesson lines to shadow; checks a recording
+  talk.py       talk mode: scenarios, the spoken-conversation prompt, reply parsing
   speech.py     Whisper transcription and shadowing comparison (+ speech_api.py)
   tts.py        VOICEVOX engine control and cached speech synthesis (+ tts_api.py)
   kanji.py      kanji index from KANJIDIC2 + KanjiVG strokes (+ kanji_api.py)
