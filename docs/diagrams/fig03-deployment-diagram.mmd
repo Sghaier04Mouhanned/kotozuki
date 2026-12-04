@@ -1,0 +1,22 @@
+flowchart TB
+  subgraph PC["Learner's PC (Windows 11)"]
+    subgraph BR["Browser (Edge / Chrome)"]
+      UI["SPA at http://127.0.0.1:8000"]
+    end
+    subgraph PY["python.exe: Uvicorn :8000 (127.0.0.1 only)"]
+      APP["FastAPI app<br/>+ faster-whisper in-process"]
+    end
+    VV["VOICEVOX run.exe :50021<br/>child process in a Windows job object"]
+    OL["Ollama :11434<br/>(optional, separately installed)"]
+    FS[("data/<br/>tutor.db · backups/ · dict/ · kanjivg/<br/>models/ · tts_cache/ · voicevox/")]
+  end
+  GEM["generativelanguage.googleapis.com<br/>(Gemini, HTTPS)"]
+  HF["huggingface.co<br/>(Whisper model, first use only)"]
+  GF["fonts.googleapis.com"]
+  UI -- "HTTP" --> APP
+  APP -- "HTTP" --> VV
+  APP -- "HTTP" --> OL
+  APP --> FS
+  APP -- "HTTPS" --> GEM
+  APP -. "HTTPS, once" .-> HF
+  UI -. "HTTPS" .-> GF

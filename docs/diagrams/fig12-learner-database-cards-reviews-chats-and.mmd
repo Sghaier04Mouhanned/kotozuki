@@ -1,0 +1,73 @@
+erDiagram
+  kana_cards ||--o{ kana_reviews : "card_id"
+  kanji_cards ||--o{ kanji_reviews : "card_id (cascade)"
+  deck_cards ||--o{ deck_reviews : "card_id (cascade)"
+  chats ||--o{ chat_messages : "chat_id (cascade)"
+  chats |o--o{ mistakes : "chat_id (set null)"
+  vocab |o..o| deck_cards : "ref_id where kind = vocab"
+  mistakes |o..o| deck_cards : "ref_id where kind = mistake"
+  kana_cards {
+    INTEGER id PK
+    TEXT script
+    TEXT kana
+    TEXT group_id
+    REAL due_ts
+    TEXT fsrs
+  }
+  kana_reviews {
+    INTEGER id PK
+    INTEGER card_id FK
+    INTEGER correct
+    INTEGER rating
+    REAL reviewed_at
+  }
+  kanji_cards {
+    INTEGER id PK
+    TEXT kanji UK
+    REAL due_ts
+    TEXT fsrs
+  }
+  kanji_reviews {
+    INTEGER id PK
+    INTEGER card_id FK
+    INTEGER rating
+    TEXT source
+  }
+  deck_cards {
+    INTEGER id PK
+    TEXT kind
+    INTEGER ref_id
+    REAL due_ts
+    TEXT fsrs
+  }
+  deck_reviews {
+    INTEGER id PK
+    INTEGER card_id FK
+    INTEGER rating
+  }
+  chats {
+    INTEGER id PK
+    TEXT title
+    TEXT lesson_id
+    TEXT scenario
+  }
+  chat_messages {
+    INTEGER id PK
+    INTEGER chat_id FK
+    TEXT role
+    TEXT content
+    TEXT model
+  }
+  vocab {
+    INTEGER id PK
+    INTEGER entry_id
+    TEXT word
+    TEXT reading
+    TEXT source
+  }
+  mistakes {
+    INTEGER id PK
+    INTEGER chat_id FK
+    TEXT wrong
+    TEXT correct
+  }

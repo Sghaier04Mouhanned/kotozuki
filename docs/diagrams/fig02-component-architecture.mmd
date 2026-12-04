@@ -1,0 +1,24 @@
+flowchart LR
+  subgraph R["Routers · app/*_api.py"]
+    r1["<b>Study</b><br/>kana · lessons · deck · kanji<br/>words · quiz · mock · reading<br/>listening · missed · plan · progress"]
+    r2["<b>AI and audio</b><br/>chat · story · pitch<br/>speech · tts"]
+    r3["<b>Platform</b><br/>backup · credits · edition"]
+  end
+  subgraph S["Domain and service modules"]
+    s1["<b>Content</b>: lessons · reading · listening<br/>mock grammar · words · kana · kanji"]
+    s2["<b>Logic</b>: srs (FSRS) · quiz · mock<br/>story · pitch · checks"]
+    s3["<b>AI</b>: llm · tutor · talk"]
+    s4["<b>Language</b>: furigana · dictionary<br/>kanji_meanings"]
+    s5["<b>Audio</b>: tts · speech"]
+  end
+  subgraph P["Platform"]
+    p2["<b>db</b><br/>connect() · schema<br/>per-request database"]
+    p3["<b>accounts</b><br/>users · sessions"]
+    p1["<b>config</b><br/>.env · TUTOR_MODE"]
+  end
+  r1 --> s1 & s2 & s4
+  r2 --> s2 & s3 & s5
+  r1 & r2 --> p2
+  r3 --> p2 & p3
+  s2 --> p2
+  p2 & p3 --> p1

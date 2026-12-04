@@ -1,0 +1,19 @@
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant M as LearnerDatabase (ASGI)
+  participant A as accounts.db
+  participant R as Router + Pydantic
+  participant D as users/{id}.db
+  B->>M: GET /api/vocab (Cookie: kotozuki_session)
+  M->>A: SELECT user_id, expires_at WHERE token_hash = sha256(token)
+  alt no cookie, unknown or expired
+    M-->>B: 401 {"detail": "Sign in to continue."}
+  else valid session
+    M->>M: contextvar ← data/users/{id}.db
+    M->>R: forward request
+    R->>R: validate path, query and body (422 on failure)
+    R->>D: connect() → SQL
+    D-->>R: rows
+    R-->>B: 200 JSON
+  end

@@ -1,0 +1,26 @@
+sequenceDiagram
+  autonumber
+  participant B as Browser (app.js)
+  participant C as chat_api.post_message
+  participant D as Learner DB
+  participant T as tutor / lessons
+  participant L as llm.stream_chat
+  participant P as Gemini / Ollama
+  B->>C: POST /api/chats/{id}/messages {content}
+  C->>D: INSERT user message, update title and updated_at
+  C->>D: SELECT last 20 messages (HISTORY_LIMIT)
+  C->>T: system_prompt(conn) + tutor_brief(lesson)
+  C-->>B: SSE {"type":"user", message}
+  C->>L: provider, model = _current_llm()
+  L->>P: POST chat/completions (stream: true, temperature 0.6)
+  loop each streamed chunk
+    P-->>L: data: {choices[0].delta.content}
+    L-->>C: visible text (reasoning removed)
+    C-->>B: SSE {"type":"delta", text} (mistake log held back)
+  end
+  alt main model overloaded before any text
+    C-->>B: SSE {"type":"notice"} and retry with fallback model
+  end
+  C->>C: split_corrections(reply)
+  C->>D: INSERT assistant message, keep corrections found in the learner's text, INSERT mistakes + review cards
+  C-->>B: SSE {"type":"done", message, mistakes_saved}

@@ -1,0 +1,12 @@
+stateDiagram-v2
+  [*] --> Learning: card created (due now)
+  Learning --> Learning: Again / Hard
+  Learning --> Review: Good / Easy
+  Review --> Review: Hard / Good / Easy (interval grows)
+  Review --> Relearning: Again
+  Relearning --> Review: Good / Easy
+  Relearning --> Relearning: Again / Hard
+  note right of Review
+    display bucket: known (stability < 21 d)
+    or mastered (stability >= 21 d)
+  end note

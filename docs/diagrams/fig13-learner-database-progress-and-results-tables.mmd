@@ -1,0 +1,38 @@
+erDiagram
+  CONTENT_IN_CODE ||..o{ lesson_progress : "lesson_id"
+  CONTENT_IN_CODE ||..o{ reading_results : "passage_id"
+  CONTENT_IN_CODE ||..o{ listening_results : "item_id"
+  CONTENT_IN_CODE ||..o{ question_attempts : "ref"
+  CONTENT_IN_CODE ||..o{ pitch_attempts : "ref"
+  CONTENT_IN_CODE {
+    TEXT lessons "n5-01 ... n1-30"
+    TEXT passages "n5-r01 ..."
+    TEXT listening "n5-l01 ..."
+    TEXT pitch_units "ame-0, n5-03-1 ..."
+  }
+  lesson_progress {
+    TEXT lesson_id PK
+    TEXT status
+  }
+  reading_results {
+    INTEGER id PK
+    TEXT passage_id
+    INTEGER correct
+  }
+  listening_results {
+    INTEGER id PK
+    TEXT item_id
+    INTEGER plays
+  }
+  question_attempts {
+    INTEGER id PK
+    TEXT kind
+    TEXT ref
+    INTEGER question
+    TEXT source
+  }
+  pitch_attempts {
+    INTEGER id PK
+    TEXT ref
+    INTEGER score
+  }

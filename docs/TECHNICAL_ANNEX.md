@@ -1,0 +1,2217 @@
+<!-- cover -->
+# TECHNICAL ANNEX
+
+## Kotozuki 言月: AI Japanese Tutor for the JLPT
+
+**Technical Architecture Specification: local application and website edition**
+
+| | |
+|---|---|
+| **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
+| **Document version** | 1.0 |
+| **Document date** | 4 December 2026 |
+| **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
+| **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
+| **Intended audience** | Software engineers, technical leads, contributors and future maintainers |
+| **Status of the system** | Local edition in daily use; website edition implemented as groundwork (no sign-in flow, not deployed) |
+<!-- /cover -->
+
+## Document control
+
+| Version | Date | Author | Changes |
+|---|---|---|---|
+| 1.0 | 2026-12-04 | Project maintainer | First issue, written from the code at commit `c87b96b`. |
+
+**Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
+
+**Status labels.** The system is part way through a transition from a personal desktop tool to a hosted product. To keep the two apart, the following labels are used throughout:
+
+| Label | Meaning |
+|---|---|
+| **Implemented** | Present in the code at the baseline commit and exercised by the application or its tests. |
+| **Partial** | Code exists but is incomplete or not yet wired to a user-facing flow. |
+| **Planned** | Agreed in the product plan but not present in the code. |
+| **Proposed** | A recommendation made by this document; not agreed and not implemented. |
+
+**Conventions.** `monospace` denotes code identifiers, paths and HTTP routes. Paths are relative to the repository root. "The learner" is the end user studying Japanese. "Local edition" and "website edition" refer to the two run modes selected by `TUTOR_MODE` (Article 1.1). Timestamps in the database are Unix seconds stored as `REAL`.
+
+<!-- toc -->
+**Table of contents**
+
+- [Document control](#document-control)
+- [Article 1 — System Overview and Architecture](#article-1--system-overview-and-architecture)
+  - [1.1 Purpose and scope](#11-purpose-and-scope)
+  - [1.2 Main capabilities](#12-main-capabilities)
+  - [1.3 Architectural principles](#13-architectural-principles)
+  - [1.4 High-level architecture](#14-high-level-architecture)
+  - [1.5 Component architecture](#15-component-architecture)
+  - [1.6 Main request and data flows](#16-main-request-and-data-flows)
+  - [1.7 Actors](#17-actors)
+  - [1.8 Major architectural decisions](#18-major-architectural-decisions)
+- [Article 2 — Deployment Architecture and Infrastructure](#article-2--deployment-architecture-and-infrastructure)
+  - [2.1 Current deployment: local edition](#21-current-deployment-local-edition)
+  - [2.2 Processes and ports](#22-processes-and-ports)
+  - [2.3 Website edition topology](#23-website-edition-topology)
+  - [2.4 Routing and URL space](#24-routing-and-url-space)
+  - [2.5 Environment configuration](#25-environment-configuration)
+  - [2.6 Persistent storage](#26-persistent-storage)
+  - [2.7 Environments](#27-environments)
+- [Article 3 — Detailed Component and Module Specifications](#article-3--detailed-component-and-module-specifications)
+  - [3.1 Component summary](#31-component-summary)
+  - [3.2 Platform core](#32-platform-core)
+  - [3.3 Study-domain routers](#33-study-domain-routers)
+  - [3.4 AI layer](#34-ai-layer)
+  - [3.5 Language services](#35-language-services)
+  - [3.6 Audio services](#36-audio-services)
+  - [3.7 Content modules](#37-content-modules)
+  - [3.8 Front-end single-page application](#38-front-end-single-page-application)
+- [Article 4 — Core Business Logic and System Workflows](#article-4--core-business-logic-and-system-workflows)
+  - [4.1 The learning loop](#41-the-learning-loop)
+  - [4.2 Spaced repetition](#42-spaced-repetition)
+  - [4.3 Kana unlock](#43-kana-unlock)
+  - [4.4 Lessons](#44-lessons)
+  - [4.5 Today's plan](#45-todays-plan)
+  - [4.6 Reading, listening and the mistakes page](#46-reading-listening-and-the-mistakes-page)
+  - [4.7 Mock tests](#47-mock-tests)
+  - [4.8 Sensei chat](#48-sensei-chat)
+  - [4.9 Talk mode](#49-talk-mode)
+  - [4.10 Daily stories](#410-daily-stories)
+  - [4.11 Pitch-accent shadowing](#411-pitch-accent-shadowing)
+  - [4.12 Validation and business rules](#412-validation-and-business-rules)
+  - [4.13 Failure and recovery scenarios](#413-failure-and-recovery-scenarios)
+- [Article 5 — Complete Data Model and Database Architecture](#article-5--complete-data-model-and-database-architecture)
+  - [5.1 Database technology and design principles](#51-database-technology-and-design-principles)
+  - [5.2 Entity relationship diagrams](#52-entity-relationship-diagrams)
+  - [5.3 Learner database: review cards](#53-learner-database-review-cards)
+  - [5.4 Learner database: content, conversations and results](#54-learner-database-content-conversations-and-results)
+  - [5.5 Accounts database (website edition)](#55-accounts-database-website-edition)
+  - [5.6 Reference data stores](#56-reference-data-stores)
+  - [5.7 Relationships and referential integrity](#57-relationships-and-referential-integrity)
+  - [5.8 Migrations](#58-migrations)
+  - [5.9 Data validation, lifecycle and retention](#59-data-validation-lifecycle-and-retention)
+- [Article 6 — API Architecture and Endpoint Specifications](#article-6--api-architecture-and-endpoint-specifications)
+  - [6.1 Conventions](#61-conventions)
+  - [6.2 Authentication and permissions](#62-authentication-and-permissions)
+  - [6.3 Endpoint summary](#63-endpoint-summary)
+  - [6.4 Detailed specifications of key endpoints](#64-detailed-specifications-of-key-endpoints)
+  - [6.5 Validation rules](#65-validation-rules)
+  - [6.6 Status codes](#66-status-codes)
+- [Article 7 — Authentication, Authorization and User Management](#article-7--authentication-authorization-and-user-management)
+  - [7.1 Local edition](#71-local-edition)
+  - [7.2 Website edition: sessions (Implemented)](#72-website-edition-sessions-implemented)
+  - [7.3 What is not implemented](#73-what-is-not-implemented)
+  - [7.4 Authorization model](#74-authorization-model)
+  - [7.5 Account lifecycle](#75-account-lifecycle)
+  - [7.6 Security considerations](#76-security-considerations)
+- [Article 8 — External Integrations and Third-Party Services](#article-8--external-integrations-and-third-party-services)
+  - [8.1 Overview](#81-overview)
+  - [8.2 Language-model providers](#82-language-model-providers)
+  - [8.3 VOICEVOX engine](#83-voicevox-engine)
+  - [8.4 Whisper speech recognition](#84-whisper-speech-recognition)
+  - [8.5 Data exchanged](#85-data-exchanged)
+- [Article 9 — Background Processing and Task Management](#article-9--background-processing-and-task-management)
+  - [9.1 Execution model](#91-execution-model)
+  - [9.2 Idempotency and retries](#92-idempotency-and-retries)
+  - [9.3 Concurrency management](#93-concurrency-management)
+- [Article 10 — Artificial Intelligence Architecture](#article-10--artificial-intelligence-architecture)
+  - [10.1 Overview](#101-overview)
+  - [10.2 Models and providers](#102-models-and-providers)
+  - [10.3 Prompt architecture](#103-prompt-architecture)
+  - [10.4 Context and memory management](#104-context-and-memory-management)
+  - [10.5 Guardrails and quality control](#105-guardrails-and-quality-control)
+  - [10.6 Token and cost management](#106-token-and-cost-management)
+  - [10.7 Error handling and safeguards](#107-error-handling-and-safeguards)
+- [Article 11 — Security Architecture](#article-11--security-architecture)
+  - [11.1 Attack surface](#111-attack-surface)
+  - [11.2 Secrets management](#112-secrets-management)
+  - [11.3 Input validation](#113-input-validation)
+  - [11.4 Data protection and isolation](#114-data-protection-and-isolation)
+  - [11.5 File upload security](#115-file-upload-security)
+  - [11.6 Network security](#116-network-security)
+  - [11.7 Known limitations and recommendations](#117-known-limitations-and-recommendations)
+- [Article 12 — File and Storage Management](#article-12--file-and-storage-management)
+  - [12.1 Storage architecture](#121-storage-architecture)
+  - [12.2 Uploads](#122-uploads)
+  - [12.3 Downloads and generated files](#123-downloads-and-generated-files)
+  - [12.4 Naming conventions](#124-naming-conventions)
+  - [12.5 Retention and deletion](#125-retention-and-deletion)
+- [Article 13 — Testing and Quality Assurance](#article-13--testing-and-quality-assurance)
+  - [13.1 Testing architecture](#131-testing-architecture)
+  - [13.2 Critical scenarios and coverage](#132-critical-scenarios-and-coverage)
+  - [13.3 Known testing gaps](#133-known-testing-gaps)
+- [Article 14 — Logging, Monitoring and Observability](#article-14--logging-monitoring-and-observability)
+  - [14.1 Current state](#141-current-state)
+  - [14.2 Recommendations (Proposed)](#142-recommendations-proposed)
+- [Article 15 — CI/CD and Deployment Procedures](#article-15--cicd-and-deployment-procedures)
+  - [15.1 Version control](#151-version-control)
+  - [15.2 Build and release](#152-build-and-release)
+  - [15.3 Pipeline](#153-pipeline)
+  - [15.4 Deployment, migrations and rollback](#154-deployment-migrations-and-rollback)
+- [Article 16 — Performance, Scalability and Reliability](#article-16--performance-scalability-and-reliability)
+  - [16.1 Performance observations](#161-performance-observations)
+  - [16.2 Caching](#162-caching)
+  - [16.3 Scalability](#163-scalability)
+  - [16.4 Reliability, backup and disaster recovery](#164-reliability-backup-and-disaster-recovery)
+- [Article 17 — Technical Limitations and Future Improvements](#article-17--technical-limitations-and-future-improvements)
+  - [17.1 Existing limitations](#171-existing-limitations)
+  - [17.2 Technical debt](#172-technical-debt)
+  - [17.3 Identified risks](#173-identified-risks)
+  - [17.4 Proposed improvements and future evolution](#174-proposed-improvements-and-future-evolution)
+- [Appendices](#appendices)
+  - [Appendix A — Glossary](#appendix-a--glossary)
+  - [Appendix B — Technology stack](#appendix-b--technology-stack)
+  - [Appendix C — Configuration reference](#appendix-c--configuration-reference)
+  - [Appendix D — Directory and file map](#appendix-d--directory-and-file-map)
+  - [Appendix E — Architectural decision records](#appendix-e--architectural-decision-records)
+  - [Appendix F — Document generation and references](#appendix-f--document-generation-and-references)
+<!-- /toc -->
+
+## Article 1 — System Overview and Architecture
+
+### 1.1 Purpose and scope
+
+Kotozuki is a Japanese-language tutor that runs in a web browser and prepares an English-speaking learner for the Japanese-Language Proficiency Test (JLPT), from level N5 (beginner) to N1 (advanced). It combines a structured, hand-written curriculum (kana, 150 grammar lessons, reading and listening practice, mock tests) with spaced-repetition reviews and an AI tutor named **Sensei** that converses in text or by voice.
+
+The system is a single Python web application (FastAPI) that serves a static single-page front end and a JSON API. It runs in two editions from one codebase:
+
+- **Local edition** (default, **Implemented**): one learner on their own computer. All progress is stored in one SQLite file (`data/tutor.db`). Optional local components (VOICEVOX speech synthesis, Whisper speech recognition, Ollama language models) run on the same machine.
+- **Website edition** (`TUTOR_MODE=cloud`, **Partial**): many learners on one server, each with a private SQLite database selected per request from a session cookie. Request routing, session storage and the lock-down of local-only settings are implemented and tested; the sign-in flow, hosting and payments are **Planned**.
+
+The intended commercial model is freemium: all study features free, Sensei (chat, Talk mode and AI-written stories) as the paid feature (**Planned**; no billing code exists).
+
+### 1.2 Main capabilities
+
+*Table 1 — Capabilities and where they are implemented.*
+
+| Capability | Description | Main modules | Status |
+|---|---|---|---|
+| Kana trainer | Hiragana and katakana in 18 ordered groups each (104 characters per script), unlocked in order and reviewed with FSRS | `app/kana.py`, `app/kana_api.py` | Implemented |
+| Lessons | 150 hand-written grammar lessons (30 per level N5–N1) with 596 examples and 776 vocabulary items | `app/lessons.py`, `app/lessons_api.py` | Implemented |
+| Reviews (SRS) | Spaced repetition for kana, saved words, Sensei's corrections and kanji (FSRS, desired retention 0.9) | `app/srs.py`, `app/deck_api.py`, `app/kanji_api.py` | Implemented |
+| Dictionary | Click any Japanese word to look it up in JMdict and save it | `app/dictionary.py`, `app/deck_api.py` | Implemented (needs JMdict download) |
+| JLPT word lists | 7,965 words by level with example sentences | `app/words.py`, `app/words_api.py` | Implemented |
+| Kanji | 2,138 kanji with readings, meanings, stroke-order animation, handwriting practice graded in the browser | `app/kanji.py`, `app/kanji_api.py` | Implemented (needs KANJIDIC2 + KanjiVG) |
+| Reading and listening | 109 passages (190 questions) and 165 listening items in six JLPT question types | `app/reading.py`, `app/listening.py` and their `_api` modules | Implemented |
+| Quizzes and mock tests | Generated quizzes (8 question types) and timed mock tests with estimated JLPT scoring | `app/quiz.py`, `app/mock.py` | Implemented |
+| Mistakes page | Reading and listening questions whose latest answer was wrong | `app/missed_api.py` | Implemented |
+| Today's plan and progress | Daily checklist and progress dashboard | `app/plan_api.py`, `app/progress_api.py` | Implemented |
+| Sensei chat | Streaming AI tutor with a hidden mistake log that feeds the reviews | `app/chat_api.py`, `app/tutor.py`, `app/llm.py` | Implemented |
+| Talk mode | Spoken role-play conversations (8 scenarios) with speech recognition and synthesis | `app/talk.py`, `app/chat_api.py`, front end | Implemented |
+| Daily stories | AI-written stories restricted to the learner's known words, verified by the app | `app/story.py`, `app/story_api.py` | Implemented |
+| Pitch-accent shadowing | Compares the learner's recorded melody with the model voice, mora by mora | `app/pitch.py`, `app/pitch_api.py` | Implemented (needs VOICEVOX) |
+| Speech recognition | Japanese speech-to-text with a local Whisper model | `app/speech.py`, `app/speech_api.py` | Implemented (local CPU) |
+| Speech synthesis | Natural Japanese voices from a local VOICEVOX engine, cached on disk | `app/tts.py`, `app/tts_api.py` | Implemented (optional) |
+| Backups | Daily database copies, download and restore | `app/backup_api.py` | Implemented (local edition) |
+| Two editions | Same code as local app or multi-learner website | `app/edition.py`, `app/accounts.py`, `app/db.py` | Partial |
+| Sign-in, billing, hosting | Accounts with email links, paywall, deployment | none | Planned |
+
+### 1.3 Architectural principles
+
+The following principles are visible in the code and its comments; they are the criteria used to settle design trade-offs.
+
+1. **Verified content over generated content.** Readings, answer keys, lessons, word lists and test questions come from hand-written modules or dictionaries, never from the language model (`app/furigana.py`, `app/quiz.py`, `app/mock.py` module docstrings). Where the AI does write content (stories), the application checks every word and re-asks the comprehension questions before showing them (`app/story.py`).
+2. **The AI writes, the application verifies.** Machine-readable side channels in AI replies (the `<corrections>` mistake log, the `JA/EN/SAY/TIP` talk format, the story JSON) are parsed and validated; anything that fails validation is dropped rather than shown (`app/tutor.py::split_corrections`, `app/talk.py::parse`, `app/story.py::parse`).
+3. **Local-first, graceful degradation.** Every optional component can be missing: without VOICEVOX the browser's own voice is used; without Whisper the learner types; without JMdict lookups report "not available"; without an AI key Sensei shows a configuration message. CONTRIBUTING.md states this as a rule.
+4. **One codebase, two editions.** A single switch (`TUTOR_MODE`) selects local or website behaviour. Website-only behaviour is confined to `app/edition.py` and `app/accounts.py`; local-only routes carry a declarative dependency (`local_only`).
+5. **One database per learner.** Every learner's progress lives in its own SQLite file with the same schema, so no query needs a user filter and no forgotten filter can leak data (`app/db.py`, ADR-03 in Appendix E).
+6. **No build step.** The front end is plain HTML, CSS and JavaScript served as static files; there is no bundler, framework or transpiler (`app/static/`).
+7. **Small, explicit dependencies.** Ten pinned runtime packages (`requirements.txt`); provider APIs are called with a small hand-written client rather than vendor SDKs (`app/llm.py`).
+
+### 1.4 High-level architecture
+
+The system is a monolith: one Uvicorn process hosts the API, serves the front end and talks to the optional local engines. Figure 1 shows the runtime components and their connections in the local edition; the website edition differs only in where the learner databases live and in the middleware that selects them (Article 2.3).
+
+*Figure 1 — High-level architecture (local edition).*
+
+```mermaid
+flowchart LR
+  B["<b>Learner's browser</b><br/>single-page app<br/>MediaRecorder<br/>Web Speech (fallback voice)"]
+  subgraph S["Uvicorn process · FastAPI app"]
+    MW["Middleware<br/>LearnerDatabase<br/>cache revalidation"] --> API["86 JSON API routes<br/>20 routers"]
+    API --> DOM["Domain modules<br/>lessons · srs · quiz<br/>mock · story · pitch"]
+    API --> LANG["Language services<br/>furigana · dictionary"]
+    API --> STT["Speech recognition<br/>faster-whisper (CPU)"]
+  end
+  B -- "JSON · SSE · audio" --> MW
+  DOM --> DB[("data/tutor.db")]
+  LANG --> REF[("jmdict.db · kanji.json<br/>KanjiVG")]
+  API ---> CACHE[("data/tts_cache")]
+  API --->|"HTTP"| VV["VOICEVOX engine<br/>:50021"]
+  API --->|"HTTPS"| GEM["Google Gemini API"]
+  API --->|"HTTP"| OLL["Ollama :11434"]
+```
+
+### 1.5 Component architecture
+
+Inside the process, code is organised in three layers (Figure 2): **routers** (`app/*_api.py`, one FastAPI `APIRouter` each) handle HTTP concerns and validation; **domain and service modules** hold the logic and the content; **stores** are reached only through `app/db.py::connect()` (learner data), `app/accounts.py::connect()` (website accounts) or read-only reference indexes.
+
+*Figure 2 — Component architecture (layers and main dependencies).*
+
+```mermaid
+flowchart LR
+  subgraph R["Routers · app/*_api.py"]
+    r1["<b>Study</b><br/>kana · lessons · deck · kanji<br/>words · quiz · mock · reading<br/>listening · missed · plan · progress"]
+    r2["<b>AI and audio</b><br/>chat · story · pitch<br/>speech · tts"]
+    r3["<b>Platform</b><br/>backup · credits · edition"]
+  end
+  subgraph S["Domain and service modules"]
+    s1["<b>Content</b>: lessons · reading · listening<br/>mock grammar · words · kana · kanji"]
+    s2["<b>Logic</b>: srs (FSRS) · quiz · mock<br/>story · pitch · checks"]
+    s3["<b>AI</b>: llm · tutor · talk"]
+    s4["<b>Language</b>: furigana · dictionary<br/>kanji_meanings"]
+    s5["<b>Audio</b>: tts · speech"]
+  end
+  subgraph P["Platform"]
+    p2["<b>db</b><br/>connect() · schema<br/>per-request database"]
+    p3["<b>accounts</b><br/>users · sessions"]
+    p1["<b>config</b><br/>.env · TUTOR_MODE"]
+  end
+  r1 --> s1 & s2 & s4
+  r2 --> s2 & s3 & s5
+  r1 & r2 --> p2
+  r3 --> p2 & p3
+  s2 --> p2
+  p2 & p3 --> p1
+```
+
+### 1.6 Main request and data flows
+
+1. **Page load.** `GET /` returns `app/static/index.html`; the browser loads `app.js` and `style.css` from `/static`. A middleware (`app/main.py::revalidate_ui_files`) marks these responses `Cache-Control: no-cache` so that browsers revalidate after an update. Routing is client-side by URL hash (`#lessons/n5-03`), see Article 3.8.
+2. **Study request** (e.g. answering a kana card). The page calls `POST /api/kana/review`; the router validates the body with Pydantic, opens the learner's database through `connect()`, asks `app/srs.py` for the next FSRS schedule, writes the card and a review row, and returns the result as JSON. All such endpoints are synchronous functions executed in Starlette's worker thread pool.
+3. **Sensei reply.** `POST /api/chats/{id}/messages` stores the learner's message, assembles a system prompt from the learner's progress, streams the model's reply to the browser as Server-Sent Events, strips the hidden mistake log, then saves the reply and any corrections (Article 4.8).
+4. **Audio.** Japanese text is spoken through `GET /api/tts?text=…`, which returns a cached or freshly synthesised WAV from VOICEVOX; recordings are posted as multipart uploads to `/api/speech/transcribe` (Whisper) or `/api/pitch/{key}/check` (pitch analysis) and are never stored.
+
+### 1.7 Actors
+
+*Table 2 — Internal and external actors.*
+
+| Actor | Type | Interaction |
+|---|---|---|
+| Learner | Human, end user | Uses the single-page app in a browser; in the website edition, identified by a session cookie. |
+| Maintainer / content author | Human, internal | Edits content modules and runs the self-checks (`python -m app.lessons`, etc.); installs optional engines and dictionaries. |
+| Website operator | Human, internal (Planned) | Will run the website edition, hold the server's API keys and back up `data/`. |
+| Google Gemini API | External service | Text generation for Sensei, Talk and stories over HTTPS (OpenAI-compatible endpoint). |
+| Ollama | Local service (optional) | Local language models over HTTP on port 11434 (local edition). |
+| VOICEVOX engine | Local child process (optional) | Japanese speech synthesis and accent data over HTTP on port 50021. |
+| Hugging Face Hub | External service | Source of the Whisper model files, downloaded once by faster-whisper on first use. |
+| Google Fonts | External service | Web fonts loaded by `index.html`. |
+
+### 1.8 Major architectural decisions
+
+*Table 3 — Summary of architectural decisions (full records in Appendix E).*
+
+| ID | Decision | Rationale (from code and history) |
+|---|---|---|
+| ADR-01 | FastAPI monolith serving a static SPA | One process to install and run on a learner's PC; no build tooling. |
+| ADR-02 | SQLite, schema defined in code | Zero-administration storage for a single learner; idempotent schema plus a small migration list. |
+| ADR-03 | One SQLite database per learner on the website | Query code unchanged between editions; isolation by construction; one file per learner to export or delete. Replaced an earlier plan to move to PostgreSQL. |
+| ADR-04 | Edition switch via `TUTOR_MODE` and a context variable | Per-request database selection without passing a parameter through more than 70 call sites. |
+| ADR-05 | OpenAI-compatible HTTP client for all LLM providers | Gemini and Ollama share one streaming client; the official SDK's streaming hung with Gemini. |
+| ADR-06 | Readings from a morphological analyser, never from the LLM | Language models confidently produce wrong kanji readings. |
+| ADR-07 | Local CPU speech engines (Whisper int8, VOICEVOX) | Free, private and offline-capable; GPU mode would add over 1 GB of NVIDIA libraries. |
+| ADR-08 | FSRS for spaced repetition | Modern scheduler with a small Python package; state stored as JSON with denormalised query columns. |
+
+## Article 2 — Deployment Architecture and Infrastructure
+
+### 2.1 Current deployment: local edition
+
+The only deployment that exists today is the local edition on the learner's Windows PC. There is no Dockerfile, container orchestration, reverse proxy or infrastructure-as-code in the repository. The application is started by `run.bat`, which creates a virtual environment if needed, installs `requirements.txt`, opens the browser and runs:
+
+```
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Binding to `127.0.0.1` keeps the API reachable only from the same machine; this is the local edition's main access control (Article 7.1). At start-up, `app/main.py::lifespan` creates or upgrades `data/tutor.db`, starts the hourly backup task, preloads the morphological analyser and launches the VOICEVOX engine as a child process if it is installed (`app/tts.py::start`).
+
+*Figure 3 — Deployment diagram (local edition, one Windows PC).*
+
+```mermaid
+flowchart TB
+  subgraph PC["Learner's PC (Windows 11)"]
+    subgraph BR["Browser (Edge / Chrome)"]
+      UI["SPA at http://127.0.0.1:8000"]
+    end
+    subgraph PY["python.exe: Uvicorn :8000 (127.0.0.1 only)"]
+      APP["FastAPI app<br/>+ faster-whisper in-process"]
+    end
+    VV["VOICEVOX run.exe :50021<br/>child process in a Windows job object"]
+    OL["Ollama :11434<br/>(optional, separately installed)"]
+    FS[("data/<br/>tutor.db · backups/ · dict/ · kanjivg/<br/>models/ · tts_cache/ · voicevox/")]
+  end
+  GEM["generativelanguage.googleapis.com<br/>(Gemini, HTTPS)"]
+  HF["huggingface.co<br/>(Whisper model, first use only)"]
+  GF["fonts.googleapis.com"]
+  UI -- "HTTP" --> APP
+  APP -- "HTTP" --> VV
+  APP -- "HTTP" --> OL
+  APP --> FS
+  APP -- "HTTPS" --> GEM
+  APP -. "HTTPS, once" .-> HF
+  UI -. "HTTPS" .-> GF
+```
+
+### 2.2 Processes and ports
+
+*Table 4 — Processes, ports and lifetimes.*
+
+| Process | Port / binding | Started by | Lifetime | Notes |
+|---|---|---|---|---|
+| Uvicorn + FastAPI | `127.0.0.1:8000` | `run.bat` or `uvicorn app.main:app` | Until closed | Single worker process; async event loop plus Starlette's thread pool for synchronous endpoints. |
+| VOICEVOX engine | `127.0.0.1:50021` (`VOICEVOX_URL`) | `tts.start()` during lifespan | Tied to the app by a Windows job object with `KILL_ON_JOB_CLOSE`; `tts.stop()` on shutdown | Only if `data/voicevox/engine/**/run.exe` exists and no engine already answers on the port. |
+| Ollama | `localhost:11434` (`OLLAMA_BASE_URL`) | User-installed service | Independent | Optional; only contacted when the learner selects it. |
+| faster-whisper | in-process | First transcription or `POST /api/speech/prepare` | Loaded once, kept in memory | CPU, int8; a lock serialises transcriptions. |
+
+### 2.3 Website edition topology
+
+The website edition is selected with `TUTOR_MODE=cloud` (`app/config.py`). In code, the differences from the local edition are:
+
+- the `LearnerDatabase` ASGI middleware (`app/edition.py`) resolves the session cookie to a learner and runs the request against `data/users/<id>.db`; API calls without a valid session receive `401`;
+- the account store `data/accounts.db` holds users and sessions (`app/accounts.py`);
+- start-up does not open a default database or start the daily backup task;
+- the server, not the learner, chooses the AI model (`app/llm.py::server_choice`); local-only routes return `403`.
+
+No hosting configuration exists yet. Figure 4 shows the request routing that **is implemented**; the hosting around it is **Planned** (product plan: one virtual private server running the application and VOICEVOX behind a TLS-terminating reverse proxy, with fixed audio pre-rendered to object storage).
+
+*Figure 4 — Website edition: per-request database selection (implemented) inside a planned host.*
+
+```mermaid
+flowchart LR
+  L1["Learner A browser"] -- "cookie kotozuki_session=…" --> RP
+  L2["Learner B browser"] -- "cookie" --> RP
+  RP["Reverse proxy + TLS<br/>(Planned)"] --> MW
+  subgraph APP["FastAPI app, TUTOR_MODE=cloud (Implemented)"]
+    MW["LearnerDatabase middleware"] -- "sha256(token) lookup" --> ACC[("data/accounts.db<br/>users · sessions")]
+    MW -- "contextvar = users/A.db" --> RT["Routers → connect()"]
+  end
+  RT --> DA[("data/users/A.db")]
+  RT --> DB2[("data/users/B.db")]
+```
+
+### 2.4 Routing and URL space
+
+*Table 5 — URL space served by the application.*
+
+| Path | Served by | Website edition access |
+|---|---|---|
+| `/` | `app/main.py::index` → `static/index.html` | Public |
+| `/static/*` | Starlette `StaticFiles` (`app/static/`) | Public |
+| `/api/app`, `/api/credits` | `app/edition.py`, `app/credits_api.py` | Public (`PUBLIC_API`) |
+| `/api/*` (all other 84 routes) | Routers in `app/*_api.py` | Valid session required (`401` otherwise) |
+| `/docs`, `/redoc`, `/openapi.json` | FastAPI's built-in API documentation | Public (FastAPI default; see Article 11.6) |
+
+### 2.5 Environment configuration
+
+Configuration is read from environment variables, loaded from a git-ignored `.env` file by `python-dotenv` in `app/config.py`. `.env.example` documents every variable; the real `.env` is managed by the operator and must never be committed.
+
+*Table 6 — Environment variables.*
+
+| Variable | Purpose | Required | Default / example |
+|---|---|---|---|
+| `TUTOR_MODE` | Edition: `local` or `cloud`; any other value stops the app at start-up | No | `local` |
+| `TUTOR_DATA_DIR` | Root of runtime data (`users/`, `accounts.db`, default database) | No | `data` |
+| `TUTOR_DB_PATH` | Local edition's database file | No | `data/tutor.db` |
+| `GEMINI_API_KEY` | Key for the Gemini API; never sent to the browser | For Gemini | `<your key>` |
+| `GEMINI_MODEL` | Forces a Gemini model instead of the automatic choice | No | `gemini-flash-latest` |
+| `OLLAMA_BASE_URL` | Ollama's OpenAI-compatible endpoint | No | `http://localhost:11434/v1` |
+| `OLLAMA_MODEL` | Forces an Ollama model | No | `qwen3:4b` |
+| `VOICEVOX_URL` | VOICEVOX engine address | No | `http://127.0.0.1:50021` |
+
+### 2.6 Persistent storage
+
+All runtime data lives under `data/`, which is excluded from version control (`.gitignore`). Sizes below were measured on the development machine on 2026-12-04 and are indicative only.
+
+*Table 7 — Contents of `data/`.*
+
+| Path | Content | Created by | Size (dev machine) |
+|---|---|---|---|
+| `tutor.db` | Local learner database (19 tables) | `db.init_db()` | 172 KB |
+| `backups/` | Daily copies `tutor-YYYY-MM-DD.db` (14 kept) and pre-restore copies (5 kept) | `backup_api` | 628 KB |
+| `users/<id>.db` | Website learner databases | `db.ready_database()` on first request | n/a (not deployed) |
+| `accounts.db` | Website users and sessions | `accounts.connect()` | n/a |
+| `dict/` | `JMdict_e.gz`, `jmdict.db` index, `kanjidic2.xml.gz`, `kanji.json` index | Manual download + `python -m app.dictionary` / automatic kanji index | 100 MB |
+| `kanjivg/` | KanjiVG stroke SVGs | Manual download | 56 MB |
+| `models/` | faster-whisper `small` model | faster-whisper on first use | 464 MB |
+| `tts_cache/` | Synthesised WAV files, one per (voice, speed, text) | `tts.synthesize()` | 36 MB |
+| `voicevox/engine/` | VOICEVOX engine (Windows CPU build) | Manual download | 4.0 GB |
+
+### 2.7 Environments
+
+Only a development environment exists: the maintainer's PC, which is also the production environment of the local edition. There is no staging or production server, no deployment pipeline and no environment-specific configuration other than `.env`. Tests run against temporary directories (`tests/test_editions.py`), and manual testing uses a scratch database through `TUTOR_DB_PATH`. A hosted beta environment is **Planned** (Article 15.4).
+
+## Article 3 — Detailed Component and Module Specifications
+
+### 3.1 Component summary
+
+*Table 8 — Component summary (Python modules under `app/`; line counts at the baseline commit).*
+
+| Component | Technology | Responsibility | Depends on | State |
+|---|---|---|---|---|
+| `main.py` (67 lines) | FastAPI | App assembly, lifespan, middleware, router registration, `GET /` | all routers, `edition`, `tts`, `db` | Stateless |
+| `config.py` (21) | python-dotenv | Paths and edition switch from the environment | — | Read at import |
+| `db.py` (334) | sqlite3 | Learner schema, migrations, per-request database, `connect()` | `config` | Context variable, `_ready` set |
+| `edition.py` (57) | Starlette ASGI | `LearnerDatabase` middleware, `local_only` dependency, `GET /api/app` | `accounts`, `db` | Stateless |
+| `accounts.py` (109) | sqlite3, `secrets`, `hashlib` | Website users and sessions | `config` | `accounts.db` |
+| `chat_api.py` (291) | FastAPI, SSE | Chats, Talk chats, streaming replies, model settings, furigana endpoint | `llm`, `tutor`, `talk`, `story`, `deck_api`, `checks` | Learner DB; in-memory busy-model cooldown |
+| `llm.py` (253) | httpx | OpenAI-compatible streaming client for Gemini and Ollama | — | Module caches (server model, forced-thinking flags) |
+| `tutor.py` (161) | — | Sensei's system prompt from progress; mistake-log parsing | `kana`, `lessons` | Stateless |
+| `talk.py` (138) | — | Talk scenarios, spoken prompt, reply parsing | `tutor` | Stateless |
+| `story.py` / `story_api.py` (396 / 181) | — | Daily stories: prompt, word check, rewrites, question verification | `llm`, `words`, `furigana` | Learner DB |
+| `furigana.py` (404) | fugashi + UniDic | Word segmentation and kanji readings for every Japanese string | unidic-lite | Cached tagger |
+| `dictionary.py` (163) | sqlite3 | JMdict index build and lookup | `data/dict/jmdict.db` | Cached read-only connection |
+| `kanji.py` / `kanji_meanings.py` (231 / 850) | JSON index | KANJIDIC2 + KanjiVG index; learner-first meanings | `data/dict`, `data/kanjivg` | Cached index |
+| `words.py` / `words_api.py` (267 / 118) | TSV | JLPT word lists and example sentences | `jlpt_words.tsv`, lessons, listening, reading | Cached lists |
+| `srs.py` (47) | fsrs 6.3 | FSRS wrapper: new card, rating, review, row mapping | fsrs | Stateless |
+| `kana.py` / `kana_api.py` (117 / 217) | — | Kana tables, unlock order, reviews, stats | `srs` | Learner DB |
+| `lessons.py` / `lessons_api.py` (3,972 / 102) | Python data | 150 lessons; progress, practice chats, completion | `furigana`, `deck_api` | Learner DB |
+| `deck_api.py` (224) | — | Dictionary lookup, saved words, mistakes, word/mistake reviews | `dictionary`, `srs`, `words` | Learner DB |
+| `kanji_api.py` (229) | — | Kanji lists, reviews, handwriting grades, learning | `kanji`, `srs` | Learner DB |
+| `reading.py` / `listening.py` (5,538 / 4,769) | Python data | Passages and listening items with questions | — | Static |
+| `reading_api.py` / `listening_api.py` (114 / 122) | — | Serve items without answers; check answers; add words | `furigana`, `db.record_attempts` | Learner DB |
+| `missed_api.py` (87) | — | Questions whose latest answer was wrong | `reading`, `listening` | Learner DB |
+| `quiz.py` / `quiz_api.py` (269 / 131) | — | Quiz generation from verified data; results | `lessons`, `kanji`, `words` | Learner DB |
+| `mock.py` / `mock_api.py` (943 / 157) | — | Mock-test builder, rotation, scoring | `words`, `reading`, `listening` | Learner DB |
+| `plan_api.py` / `progress_api.py` (181 / 138) | — | Today's plan; progress dashboard data | many | Learner DB (read) |
+| `pitch.py` / `pitch_api.py` (444 / 132) | NumPy, PyAV | Model melody, pitch tracking, DTW alignment, scoring | `tts`, `speech._decode` | Learner DB; LRU cache |
+| `speech.py` / `speech_api.py` (153 / 60) | faster-whisper, PyAV | Transcription and pronunciation comparison | `furigana` | Model in memory |
+| `tts.py` / `tts_api.py` (176 / 68) | httpx, subprocess | VOICEVOX process control and cached synthesis | VOICEVOX | Disk cache, child process |
+| `backup_api.py` (171) | sqlite3 backup API | Daily copies, download, restore | `db` | `data/backups` |
+| `credits.py` / `credits_api.py` (121 / 22) | — | Credits page data and `CREDITS.md` generation | `tts`, `listening` | Static |
+| `checks.py` (172) | — | Kana↔romaji consistency, "appears in" matching | — | Cached table |
+| Front end (`app/static/`) | HTML, CSS, vanilla JS | 18 hash-routed views, audio, recording, charts | REST API | `localStorage` preferences |
+
+### 3.2 Platform core
+
+**`app/main.py`.** Creates the `FastAPI(title="Kotozuki")` application with a `lifespan` context: in the local edition it calls `init_db()` and starts `backup_api.keep_backing_up()` as an `asyncio` task; in both editions it warms the analyser (`furigana.annotate("日本")`) and awaits `tts.start()`. It adds two middlewares: `edition.LearnerDatabase` (pure ASGI) and `revalidate_ui_files` (sets `Cache-Control: no-cache` on `/` and `/static/*`). It registers 20 routers and mounts `/static`. Errors in lifespan stop the process; there is no custom exception handler, so FastAPI's defaults apply (`{"detail": …}` bodies).
+
+**`app/config.py`.** Reads `.env`, validates `TUTOR_MODE` (raises `SystemExit` for unknown values), and derives `DATA_DIR`, `DB_PATH`, `USERS_DIR` and `ACCOUNTS_DB`. Other modules read `config.CLOUD` at call time, which lets tests switch editions with `unittest.mock.patch.object`.
+
+**`app/db.py`.** Owns the learner schema (19 tables, Article 5) and the only path to learner data:
+
+- `_database: ContextVar[Path | None]`: the database of the current request; set by `learner_database(path)`.
+- `database_path()`: the request's database, or `config.DB_PATH` in the local edition; raises `NoLearner` in the website edition when no learner is set, so code that forgets the request context fails instead of writing to a shared file.
+- `ready_database()` / `init_db(path)`: create or upgrade a database on first use in the process (guarded by `_ready_lock`; WAL journal mode in the website edition).
+- `connect()`: context manager returning a `sqlite3.Connection` with `row_factory = sqlite3.Row`, `PRAGMA foreign_keys = ON`, a 10 s busy timeout, commit on success and close always.
+- `get_setting` / `set_setting`: the per-learner key/value `settings` table; `record_attempts`: logs reading/listening answers.
+
+**`app/edition.py`.** `LearnerDatabase.__call__` runs for every HTTP request. In the local edition it passes the request through unchanged. In the website edition it reads the `kotozuki_session` cookie, calls `accounts.user_for_session`, and either wraps the downstream application in `db.learner_database(accounts.database_for(user))` or, for `/api/*` paths outside `PUBLIC_API`, answers `401 {"detail": "Sign in to continue."}`. Because it wraps the entire ASGI call, the learner context remains set while a streaming response is generated and inside thread-pool endpoints (verified by `tests/test_editions.py`). `local_only()` is a FastAPI dependency that raises `403` in the website edition.
+
+**`app/accounts.py`.** Website-only account store (Article 7.2): `find_or_create_user(email)`, `start_session(user_id) → token`, `end_session(token)`, `user_for_session(token) → user_id | None`, `database_for(user_id) → Path`.
+
+### 3.3 Study-domain routers
+
+Each router follows the same pattern: Pydantic request models with explicit limits, a `with connect() as conn:` block per request, content looked up from in-memory modules, and JSON responses built from dictionaries (no response models). Japanese text in responses is pre-segmented by `furigana.annotate` so the browser can render furigana and word links without a client-side analyser.
+
+*Table 9 — Study-domain routers.*
+
+| Router | Prefix | Main responsibilities | Key rules |
+|---|---|---|---|
+| `kana_api` | `/api/kana` | Groups with per-kana status, ordered unlock, auto-graded reviews, statistics and streak | Groups unlock strictly in order (`409 learn '<group>' first`); answers graded by `kana.is_correct` with accepted alternatives. |
+| `lessons_api` | `/api/lessons` | Lesson list and detail, practice chat creation, completion | Practice marks a lesson `started`; completion marks it `done` and adds its vocabulary to the review deck. |
+| `deck_api` | `/api` | Dictionary lookup with longest-match over following words, saved words, mistakes, review queue and answers | Ratings `again/hard/good/easy`; reading answers compared by sound (`checks.same_reading`). |
+| `kanji_api` | `/api/kanji` | Kanji groups, details with stroke paths, reviews, handwriting grades, learn-next, writing sets | A from-memory drawing grades the card (0 mistakes → Good, 1–2 → Hard, ≥3 or hint → Again); not re-graded within 12 h unless due. |
+| `words_api` | `/api/words` | JLPT word lists by level, details with examples, learning | Learned words become `vocab` rows with source `jlpt` and review cards. |
+| `reading_api` / `listening_api` | `/api/reading`, `/api/listening` | Items without answer keys; answer checking; key words to the deck | Answers and spoken-only choices are revealed only after answering. |
+| `missed_api` | `/api/missed` | List of questions whose latest attempt was wrong; retry of reading questions | Answering right clears a question. |
+| `quiz_api` | `/api/quiz` | Quiz options, generation, results, adding missed items | Up to 40 questions; 8 types; kanji source `studied` or level groups. |
+| `mock_api` | `/api/mock` | Overview, start (builds and stores a test), submit once, review | Submitting twice returns `409`; unanswered questions count as missed. |
+| `plan_api` | `/api/plan` | Today's checklist and plan streak | Steps tick themselves from today's activity (Article 4.5). |
+| `progress_api` | `/api/progress` | 30 days of activity, quiz trends, per-level meters | Read-only aggregation. |
+| `story_api` | `/api/story` | Story status, writing, reading, answers, words, deletion, writer choice | Unlocks at 25 saved words; writer choice is local-only. |
+| `pitch_api` | `/api/pitch` | Pitch sets (word pairs, lesson examples), recording analysis | Requires VOICEVOX (`503` otherwise); stores best scores. |
+| `backup_api` | `/api/backup` | Backup list, download, restore (local only) | Restore validates the file and saves a safety copy first. |
+| `credits_api` | `/api/credits` | Credits page data with the voices in use | Public on the website. |
+
+### 3.4 AI layer
+
+The AI layer has three prompt builders and one transport (detailed in Article 10):
+
+- `app/llm.py`: `Provider` dataclass (`gemini`, `ollama`), `stream_chat()` (SSE parsing, reasoning suppression), `list_models()`, `default_model()`, `server_choice()` and error mapping to `LLMError(message, retryable)`.
+- `app/tutor.py`: `system_prompt(conn)` builds the text-chat persona from the learner's kana and lesson progress; `visible_part()` and `split_corrections()` separate the hidden `<corrections>` JSON from the visible reply.
+- `app/talk.py`: `SCENARIOS` (8 role-play scenes), `system_prompt(conn, scenario)`, `parse()` for the `JA:/EN:/SAY:/TIP:` reply format.
+- `app/story.py`: story prompt, JSON parsing, known-word check (`check_text`), rewrite loop and question verification.
+- `app/chat_api.py::post_message`: orchestrates history, prompt, streaming, fallback model and persistence for both text and Talk chats.
+
+### 3.5 Language services
+
+- **`furigana.annotate(text)`** returns a list of segments. Plain text: `{"t": "…"}`; a Japanese word: `{"t": surface, "b": base form, "k": reading in hiragana, "p": part of speech, "parts": [{"t": "飲", "r": "の"}, {"t": "み"}]}` (`parts` only for words with kanji). Readings come from fugashi/UniDic plus hand-written context rules (counters, dates, numbers, set phrases) for known analyser mistakes.
+- **`dictionary`** builds `data/dict/jmdict.db` (tables `entries(id, priority, data)` and `forms(form, entry_id, kind)` with an index on `form`) from `JMdict_e.gz` and answers lookups ranked by JMdict priority and part-of-speech hints.
+- **`kanji`** builds `data/dict/kanji.json` from KANJIDIC2, KanjiVG and lesson usage: 2,138 kanji in groups N5 (103), N4 (181), N3 (371), N2 (368), N1 (1,113) and lesson-only (2); the index rebuilds itself when its inputs change. `kanji_meanings.LEARNER_MEANINGS` puts hand-checked, learner-relevant meanings first.
+- **`words`** loads `app/jlpt_words.tsv` (7,965 words: N5 731, N4 667, N3 2,115, N2 1,758, N1 2,694), maps saved vocabulary to list entries (`match`), and finds example sentences in lessons, listening scripts and passages.
+- **`checks`** converts kana to romaji to flag replies where the model's kana and romaji disagree (`romaji_mismatches`), and implements `appears_in` (is a correction's "wrong" text really in the learner's message?) and `same_reading`.
+
+### 3.6 Audio services
+
+- **`tts`**: locates `run.exe` under `data/voicevox/engine`, starts it on the configured port with `CREATE_NO_WINDOW`, and ties its lifetime to the app with a Windows job object. `synthesize(text, speaker, speed)` rewrites known misreadings (`_SAY_FIXES`, 15 rules), keys the cache by `sha256("speaker|speed|text")`, calls `/audio_query` then `/synthesis`, and writes `data/tts_cache/<hash>.wav`.
+- **`speech`**: decodes any browser recording (WebM/Ogg/MP4/WAV) with PyAV to 16 kHz mono float32 (`_decode`), transcribes with faster-whisper `small` (`language="ja"`, `beam_size=5`, `vad_filter=True`, no initial prompt), and compares target and heard text by reading (`compare`, a `SequenceMatcher` over hiragana, score 0–100).
+- **`pitch`**: gets accent phrases and mora pitches from VOICEVOX `/audio_query`, aligns the learner's recording to the model WAV by dynamic time warping over MFCCs, tracks pitch with a NumPy YIN implementation (65–650 Hz), and compares each accent phrase in semitones around its mean (Article 4.11).
+
+### 3.7 Content modules
+
+Curriculum content is Python data in the repository, reviewed by hand and checked by each module's `__main__` self-check.
+
+*Table 10 — Content inventory at the baseline commit.*
+
+| Content | Module | N5 | N4 | N3 | N2 | N1 | Total |
+|---|---|---|---|---|---|---|---|
+| Lessons | `lessons.LESSONS` | 30 | 30 | 30 | 30 | 30 | 150 (596 examples, 776 vocabulary items) |
+| Reading passages | `reading.PASSAGES` | 20 | 20 | 25 | 24 | 20 | 109 (190 questions) |
+| Listening items | `listening.ITEMS` | 30 | 30 | 35 | 35 | 35 | 165 |
+| Mock grammar questions | `mock.GRAMMAR` | 40 | 40 | 52 | 53 | 53 | 238 |
+| JLPT words | `jlpt_words.tsv` | 731 | 667 | 2,115 | 1,758 | 2,694 | 7,965 |
+| Kanji | `data/dict/kanji.json` | 103 | 181 | 371 | 368 | 1,113 | 2,138 (incl. 2 lesson-only) |
+
+Listening items by type: task 39, point 42, summary 22, quick response 38, utterance 14, integrated 10. Pitch practice uses five minimal word pairs (`pitch.PAIRS`) plus every lesson example.
+
+### 3.8 Front-end single-page application
+
+*Table 11 — Front-end files.*
+
+| File | Lines | Role |
+|---|---|---|
+| `app/static/index.html` | 311 | Shell: top bar, 18 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
+| `app/static/app.js` | 4,988 | All behaviour: 131 top-level functions in 27 sections (helpers, speech, microphone, routing, views, charts) |
+| `app/static/style.css` | 1,061 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
+| `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
+
+**Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (18 views: home, tutor, talk, learn, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits). Errors in a view are caught by `showError`.
+
+**Helpers.** `el(tag, attrs, ...children)` builds DOM nodes (skipping `null` children); `api.get/post/put/delete` wrap `fetch` and raise the server's `detail` message; `prefs` stores per-browser conveniences in `localStorage` inside `try/catch` (for example `furigana`, `review.writeKanji`, `words.level`).
+
+**Streaming.** Sensei replies are read with `fetch` and `response.body.getReader()`, parsing `data:` lines into events (not `EventSource`, because the request is a `POST` with a JSON body).
+
+**Audio and microphone.** `speak()` plays `/api/tts` audio and falls back to `speechSynthesis` with a Japanese voice. Recording uses `getUserMedia` (echo cancellation, noise suppression) and `MediaRecorder`; Talk mode adds an `AudioContext` analyser for voice-activity detection (Article 4.9).
+
+**State.** The server is the source of truth; the client keeps only view-local state and preferences. There is no client-side framework, store or build step.
+
+## Article 4 — Core Business Logic and System Workflows
+
+### 4.1 The learning loop
+
+The product is organised around one loop: learn new material, review it on a spaced-repetition schedule, apply it in practice, and measure it with JLPT-style tests. Every activity writes to the learner's database, and the daily plan reads those rows back to propose the next steps (Figure 5).
+
+*Figure 5 — Main business workflow: the learning loop and where each activity feeds the review deck.*
+
+```mermaid
+flowchart LR
+  K["Kana trainer<br/>unlock group"] --> RV
+  LS["Lesson<br/>complete"] -- "lesson vocabulary" --> RV
+  WL["Word lists<br/>learn"] -- "vocab (source jlpt)" --> RV
+  KJ["Kanji<br/>learn"] --> RV
+  DI["Dictionary lookup<br/>save word"] --> RV
+  SE["Sensei / Talk<br/>corrections"] -- "mistakes" --> RV
+  RV["Review deck<br/>FSRS schedule"] --> PR
+  PR["Practice<br/>reading · listening · quiz · stories · pitch"] -- "missed words, key words" --> RV
+  PR --> MT["Mock test<br/>estimated JLPT score"]
+  MT -- "wrong answers" --> MS["Mistakes page<br/>retry"]
+  PR -- "wrong answers" --> MS
+  PL["Today's plan"] -. "reads progress" .-> K & LS & WL & RV & PR & MS
+```
+
+### 4.2 Spaced repetition
+
+All reviewable items share one scheduler (`app/srs.py`, FSRS 6.3, `Scheduler(desired_retention=0.9)`). Three card tables use it: `kana_cards`, `deck_cards` (saved words and Sensei's corrections) and `kanji_cards`. Each card stores the full FSRS state as JSON (`fsrs`) and denormalised columns used for queries (`state`, `stability`, `due_ts`), produced by `srs.to_row()`.
+
+*Table 12 — How a review is rated.*
+
+| Card type | Who grades | Rule | Code |
+|---|---|---|---|
+| Kana | Server | Wrong → `Again`; right in > 6,000 ms → `Hard`; otherwise `Good` | `srs.rating_for`, `SLOW_ANSWER_MS = 6000` |
+| Word / mistake | Learner | Self-rating `again`, `hard`, `good` or `easy`; word readings can be checked by sound first | `deck_api.deck_answer`, `/api/deck/check-reading` |
+| Kanji (recall) | Learner | Self-rating as above | `kanji_api.kanji_answer` |
+| Kanji (writing) | Browser stroke checker | 0 mistakes → `Good`; 1–2 → `Hard`; ≥3 or hint → `Again`; ignored if the card is not due and was reviewed < 12 h ago | `kanji_api.rating_for_writing`, `REVIEW_GAP` |
+
+For progress displays, `srs.status()` buckets cards as **learning** (not yet in FSRS `Review` state), **known** (`Review`, stability < 21 days) or **mastered** (stability ≥ 21 days).
+
+*Figure 6 — Review card lifecycle (FSRS states and the app's display buckets).*
+
+```mermaid
+stateDiagram-v2
+  [*] --> Learning: card created (due now)
+  Learning --> Learning: Again / Hard
+  Learning --> Review: Good / Easy
+  Review --> Review: Hard / Good / Easy (interval grows)
+  Review --> Relearning: Again
+  Relearning --> Review: Good / Easy
+  Relearning --> Relearning: Again / Hard
+  note right of Review
+    display bucket: known (stability < 21 d)
+    or mastered (stability >= 21 d)
+  end note
+```
+
+### 4.3 Kana unlock
+
+`POST /api/kana/unlock` adds one group's characters as new cards. Groups unlock strictly in the order of `kana.group_ids()` (vowels, k-, s-, … then voiced and combined groups); asking for a later group returns `409` with the group to learn first, and asking for an unlocked group returns `{"added": 0}`, which makes the call idempotent. Hiragana and katakana are unlocked independently. The kana a learner has unlocked also drives Sensei's romaji rule (Article 10.3).
+
+### 4.4 Lessons
+
+A lesson's page shows its points, examples and vocabulary pre-segmented for furigana. Two actions change state:
+
+- `POST /api/lessons/{id}/practice` creates a chat linked to the lesson (`chats.lesson_id`) and marks the lesson `started`; Sensei then receives the lesson's brief (`lessons.tutor_brief`) in its system prompt.
+- `POST /api/lessons/{id}/complete` marks the lesson `done` and inserts its vocabulary into `vocab` (`INSERT OR IGNORE` on `(word, reading)`) with a new review card for each new word.
+
+The highest level in which the learner has *started* a lesson sets how far Sensei may go (`tutor._level_rule`); the level of the next unfinished lesson is the learner's current level for the plan, word lists and practice.
+
+### 4.5 Today's plan
+
+`GET /api/plan` (`app/plan_api.py::plan`) builds a checklist of up to eight steps from the database each time it is called. A step is `done` when today's rows show the activity, so the plan updates itself without explicit check-offs.
+
+*Table 13 — Plan steps.*
+
+| # | Step | Shown when | Done when |
+|---|---|---|---|
+| 1 | Review due cards (kana + deck + kanji) | Any card exists | Nothing is due |
+| 2 | Learn the next kana set (hiragana first) | A group is still locked, or kana were learned today | Kana cards were created today |
+| 3 | Next lesson (or the lesson finished today) | A lesson remains | A lesson was completed today |
+| 4 | Add 10 new words at the current level | Hiragana unlocked or a lesson done | ≥ 10 `vocab` rows created today |
+| 5 | One reading passage at the level | as step 4 | A reading question was answered today (practice or mock) |
+| 6 | One listening item at the level | as step 4 | A listening question was answered today |
+| 7 | Today's story | An AI is configured and ≥ 25 words saved | A story was read today |
+| 8 | Retry up to 5 missed questions | Missed questions exist | Enough retries today |
+
+Estimated minutes use 10 s per due card for reviews and fixed estimates for other steps. When every step is done, the date is added to the `plan_days` setting (last 400 days kept), which feeds the plan streak. Note that this read endpoint therefore writes to the database (Article 17.2).
+
+### 4.6 Reading, listening and the mistakes page
+
+Items are served without their answer keys (`reading_api.get_passage`, `listening_api.public_item`); for "quick response" and "utterance" listening items the choices are only heard, so their text is withheld too. Answers are checked on the server, which then returns the correct answers, explanations, translations and key words.
+
+Every answer, from practice, mock tests or retries, is logged as a row in `question_attempts(kind, ref, question, correct, source)`. `missed_api.missed()` replays these rows in time order and lists each question whose **latest** attempt was wrong, sorted by level and study order; a later correct answer clears it and counts as "cleared".
+
+### 4.7 Mock tests
+
+A mock test follows the real JLPT's sections at about half the length (`mock.SPEC`: 14 vocabulary questions, 8–10 grammar questions, 4 particle questions at N5/N4, reading passages and 6–7 listening items). `mock.build()` picks the least-seen passages, listening items and grammar questions from earlier tests of the level (`mock.seen_in`), then the not-yet-practised ones, so consecutive tests share no material. The test with its answer key is stored in `mock_tests.data`; only a public copy without answers is sent to the browser. The timer runs in the browser.
+
+*Figure 7 — Mock test lifecycle.*
+
+```mermaid
+stateDiagram-v2
+  [*] --> Started: POST /api/mock/{level}/start<br/>build(), store data, return public copy
+  Started --> Finished: POST /api/mock/{id}/submit<br/>score(), store result, log attempts
+  Started --> Started: abandoned (still counts as "seen")
+  Finished --> Finished: second submit → 409
+  Finished --> [*]: GET /api/mock/{id} (review)
+```
+
+`mock.score()` scales each section to the JLPT's points (0–60 or 0–120) and compares them with the real pass marks and section minimums (`mock.SCORING`); the report labels the result an estimate, because the real test equates scores across sittings.
+
+### 4.8 Sensei chat
+
+Figure 8 shows a text-chat turn. The same endpoint serves Talk chats; the differences are described in 4.9.
+
+*Figure 8 — Sequence: one Sensei reply streamed as Server-Sent Events.*
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser (app.js)
+  participant C as chat_api.post_message
+  participant D as Learner DB
+  participant T as tutor / lessons
+  participant L as llm.stream_chat
+  participant P as Gemini / Ollama
+  B->>C: POST /api/chats/{id}/messages {content}
+  C->>D: INSERT user message, update title and updated_at
+  C->>D: SELECT last 20 messages (HISTORY_LIMIT)
+  C->>T: system_prompt(conn) + tutor_brief(lesson)
+  C-->>B: SSE {"type":"user", message}
+  C->>L: provider, model = _current_llm()
+  L->>P: POST chat/completions (stream: true, temperature 0.6)
+  loop each streamed chunk
+    P-->>L: data: {choices[0].delta.content}
+    L-->>C: visible text (reasoning removed)
+    C-->>B: SSE {"type":"delta", text} (mistake log held back)
+  end
+  alt main model overloaded before any text
+    C-->>B: SSE {"type":"notice"} and retry with fallback model
+  end
+  C->>C: split_corrections(reply)
+  C->>D: INSERT assistant message, keep corrections found in the learner's text, INSERT mistakes + review cards
+  C-->>B: SSE {"type":"done", message, mistakes_saved}
+```
+
+Key rules in `post_message`:
+
+- A message with `content: null` is a **retry**: the last user message is answered again without being stored twice. If the history does not end with a user message (and it is not a Talk opening), the endpoint returns `400 nothing to answer`.
+- The first user message of a "New chat" becomes its title (truncated to 40 characters); Talk chats keep their scenario title.
+- If the chosen model fails with a retryable error **before any text was shown**, the reply is retried once with `provider.fallback` (`gemini-flash-lite-latest`), and the main model is skipped for 300 s (`BUSY_COOLDOWN`, kept in process memory). Errors after text has streamed are reported as an `error` event and nothing is saved.
+- Only corrections whose `wrong` phrase appears in the learner's message (`checks.appears_in`) are saved, at most 3 per reply; each becomes a `mistakes` row and a `deck_cards` review card.
+
+### 4.9 Talk mode
+
+Talk chats are ordinary `chats` rows with a `scenario` (one of 8 keys in `talk.SCENARIOS`). Sensei speaks first: an empty Talk chat is opened with `{"start": true}`, which sends the opening note `talk._START` instead of a learner message. Replies follow a labelled format (`JA:`, `EN:`, `SAY:`, `TIP:`) that `talk.parse()` splits; `_message_out(row, spoken=True)` adds the parts with furigana segments and romaji.
+
+*Figure 9 — Sequence: one spoken Talk turn (hands-free mode).*
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Learner
+  participant B as Browser (renderTalkChat)
+  participant S as /api/speech/transcribe
+  participant C as /api/chats/{id}/messages
+  participant V as /api/tts (VOICEVOX)
+  U->>B: speaks
+  B->>B: recordTurn(): MediaRecorder + AnalyserNode VAD<br/>stop after 1.3 s pause (10 s silence gives up, 25 s max)
+  B->>S: multipart audio (≤ 10 MB)
+  S-->>B: {"text", "segments"}
+  B->>C: POST {content: text}
+  loop SSE deltas
+    C-->>B: delta text
+    B->>B: extract the JA: part, queue each complete sentence
+    B->>V: GET /api/tts?text=sentence (in order)
+    V-->>B: WAV (browser voice if the engine is down)
+  end
+  C-->>B: done {message.talk: ja, en, say, tip, segments, romaji}
+  B->>B: speech queue finishes → listen again
+```
+
+In the browser, `speechQueue()` fetches and plays sentences in order while the reply is still streaming, so Sensei starts speaking after the first sentence. Pressing the microphone while Sensei speaks interrupts playback. "Finish" summarises the conversation's tips. Corrections in Talk replies are saved exactly as in text chat.
+
+### 4.10 Daily stories
+
+*Figure 10 — Daily story workflow (`app/story.py::write`).*
+
+```mermaid
+flowchart TB
+  A["POST /api/story {topic?}"] --> B{"≥ 25 saved words?"}
+  B -- no --> E1["400 Save at least 25 words first"]
+  B -- yes --> C["pick 3 new words at the learner's level<br/>prompt with up to 900 known words + topic"]
+  C --> D["AI writes story JSON<br/>(lines, translations, 4-choice questions)"]
+  D --> F["check_text: analyse every word;<br/>particles, endings, numbers, names are free"]
+  F --> G{"unknown words > 5%<br/>and rewrites < 2?"}
+  G -- yes --> H["ask the AI to replace the listed words"] --> D
+  G -- no --> I["keep the best attempt"]
+  I --> J["verify_questions: AI answers again from the story alone;<br/>keep only questions answered identically"]
+  J --> K["INSERT stories (data, coverage, level)"]
+```
+
+The writer is Gemini when configured (small local models wrote stilted Japanese, per the code comment); in the local edition the learner may switch to the chat's model (`POST /api/story/writer`). Stories record their word coverage, and the page highlights words outside the learner's known set.
+
+### 4.11 Pitch-accent shadowing
+
+*Figure 11 — Sequence: checking one recorded line (`POST /api/pitch/{key}/check`).*
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant A as pitch_api.check
+  participant T as tts / VOICEVOX
+  participant P as pitch.analyse
+  participant D as Learner DB
+  B->>A: multipart audio for unit key (e.g. ame-0, n5-03-1)
+  A->>T: target(text, speaker): /audio_query → accent phrases, mora pitches
+  A->>T: synthesize(text, speaker, speed) → model WAV (cached)
+  A->>P: analyse(target, model WAV, recording)
+  P->>P: decode → trim to speech → MFCC + DTW alignment → YIN pitch per mora
+  P->>P: compare each phrase in semitones (centred): match / close / off
+  P-->>A: phrases, contour, score 0–100
+  A->>D: INSERT pitch_attempts(ref, score)
+  A-->>B: {score, best, phrases, contour}
+```
+
+A phrase **matches** if the mean distance from the model is ≤ 1.5 semitones, or if the shapes correlate with r ≥ 0.8 while the learner covers at least 40% of the model's range; **close** within 2.5 semitones; otherwise **off**. A mora more than 2 semitones away is flagged too high or too low, and a phrase is flagged "too flat" when the model moves by at least 2 semitones and the learner hardly does. The score weights phrases by their mora counts (match 1, close 0.5, off 0). Recordings that are too short, silent or unpitched produce `422` with an instruction for the learner.
+
+### 4.12 Validation and business rules
+
+*Table 14 — Business rules enforced by the server.*
+
+| Rule | Where | Response when violated |
+|---|---|---|
+| Kana groups unlock in order | `kana_api.unlock` | `409` |
+| Unknown kana script, group, lesson, passage, item, story, chat or card | each router's `_..._or_404` helper | `404` |
+| A reading answer list must match the number of questions | `reading_api.check_answers` | `400` |
+| A mock test can be submitted once; only answer-key ids are scored | `mock_api.submit` | `409` |
+| Review ratings limited to `again/hard/good/easy` | `deck_api`, `kanji_api` | `400` |
+| Stories need ≥ 25 saved words | `story_api.new_story` | `400` |
+| Text for speech: 1–300 characters | `tts_api.speak` | `400` |
+| Recordings ≤ 10 MB and non-empty | `speech_api`, `pitch_api` | `413` / `400` |
+| Restore files must be healthy SQLite databases from this app | `backup_api._check` | `400` |
+| Local-only settings are refused on the website | `edition.local_only` | `403` |
+| Website API calls need a valid, unexpired session | `edition.LearnerDatabase` | `401` |
+| Field limits (lengths, ranges, patterns) | Pydantic models (Article 6.5) | `422` with field details |
+
+### 4.13 Failure and recovery scenarios
+
+*Table 15 — Failure handling by scenario.*
+
+| Scenario | Behaviour | Recovery |
+|---|---|---|
+| Gemini overloaded (429/5xx) before any text | One retry with the fallback model; main model skipped 300 s | Automatic |
+| Model error after text started | SSE `error` event; nothing saved | "Try again" in the page resends with `content: null` |
+| No API key configured | `LLMError` explaining which variable to set | Operator adds the key |
+| VOICEVOX not installed or not running | `/api/tts` and pitch return `503`; the page uses the browser's voice; pitch practice shows the engine message | Restart the app or install the engine |
+| Whisper model missing | `/api/speech/transcribe` returns `503` and starts the download in the background | Retry after the download |
+| JMdict / KANJIDIC missing | Lookups report `available: false`; kanji routes return `503` naming the missing file | Download data files (README) |
+| Daily backup fails | Logged with `print`; the loop continues hourly | Next attempt |
+| Wrong restore | A copy of the current database is saved first (`tutor-…-before-restore-…db`) | Restore that copy |
+| Database created by an older version | `init_db` adds missing tables and columns on first use | Automatic |
+| Website request without a learner context reaches `connect()` | `NoLearner` raised (500) rather than writing elsewhere | Bug to fix; data stays safe |
+
+## Article 5 — Complete Data Model and Database Architecture
+
+### 5.1 Database technology and design principles
+
+All mutable data is stored in **SQLite** through Python's standard `sqlite3` module; there is no ORM. The design follows these rules, all visible in `app/db.py`:
+
+- **Schema in code.** `SCHEMA` is a script of `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS` statements run on every first open; additive changes go in `MIGRATIONS` (Article 5.8).
+- **One database per learner.** The local edition has one file (`data/tutor.db`); the website edition gives each learner `data/users/<id>.db` with the identical schema, plus one shared `data/accounts.db` for identities and sessions. No learner table has a user column.
+- **Timestamps** are Unix seconds in `REAL` columns (`created_at`, `due_ts`, …); "today" boundaries are computed in local time by helper functions such as `_start_of_today()`.
+- **JSON in `TEXT`** for nested, write-once documents: FSRS card state, mock tests and results, stories, quiz per-type counts.
+- **Content stays in code.** Lessons, passages, listening items and grammar questions are Python data; the database stores only references to their string ids (for example `lesson_progress.lesson_id = 'n5-03'`). These references are not enforced by foreign keys.
+- **Integrity settings.** Every connection enables `PRAGMA foreign_keys = ON`; website databases use WAL journal mode.
+
+*Table 16 — Data stores.*
+
+| Store | Engine | Contents | Access | Lifecycle |
+|---|---|---|---|---|
+| Learner database (`tutor.db` or `users/<id>.db`) | SQLite | 19 tables of progress (5.3–5.4) | Read/write via `db.connect()` | Created on first use; never deleted automatically |
+| Accounts database (`accounts.db`) | SQLite (WAL) | `users`, `sessions` (5.5) | Read/write via `accounts.connect()` | Website edition only |
+| Dictionary index (`dict/jmdict.db`) | SQLite | JMdict entries and forms (5.6) | Read-only, cached connection | Built by `python -m app.dictionary` |
+| Kanji index (`dict/kanji.json`) | JSON file | 2,138 kanji records | Read-only, cached | Rebuilt automatically when inputs change |
+| JLPT word list (`app/jlpt_words.tsv`) | TSV in the repository | 7,965 words | Read-only, cached | Versioned with the code |
+| Speech cache (`tts_cache/*.wav`) | Files | Synthesised audio | Read/write by `tts.synthesize` | No eviction |
+
+### 5.2 Entity relationship diagrams
+
+*Figure 12 — Learner database: cards, reviews, chats and saved items (solid lines are foreign keys; dotted lines are logical references).*
+
+```mermaid
+erDiagram
+  kana_cards ||--o{ kana_reviews : "card_id"
+  kanji_cards ||--o{ kanji_reviews : "card_id (cascade)"
+  deck_cards ||--o{ deck_reviews : "card_id (cascade)"
+  chats ||--o{ chat_messages : "chat_id (cascade)"
+  chats |o--o{ mistakes : "chat_id (set null)"
+  vocab |o..o| deck_cards : "ref_id where kind = vocab"
+  mistakes |o..o| deck_cards : "ref_id where kind = mistake"
+  kana_cards {
+    INTEGER id PK
+    TEXT script
+    TEXT kana
+    TEXT group_id
+    REAL due_ts
+    TEXT fsrs
+  }
+  kana_reviews {
+    INTEGER id PK
+    INTEGER card_id FK
+    INTEGER correct
+    INTEGER rating
+    REAL reviewed_at
+  }
+  kanji_cards {
+    INTEGER id PK
+    TEXT kanji UK
+    REAL due_ts
+    TEXT fsrs
+  }
+  kanji_reviews {
+    INTEGER id PK
+    INTEGER card_id FK
+    INTEGER rating
+    TEXT source
+  }
+  deck_cards {
+    INTEGER id PK
+    TEXT kind
+    INTEGER ref_id
+    REAL due_ts
+    TEXT fsrs
+  }
+  deck_reviews {
+    INTEGER id PK
+    INTEGER card_id FK
+    INTEGER rating
+  }
+  chats {
+    INTEGER id PK
+    TEXT title
+    TEXT lesson_id
+    TEXT scenario
+  }
+  chat_messages {
+    INTEGER id PK
+    INTEGER chat_id FK
+    TEXT role
+    TEXT content
+    TEXT model
+  }
+  vocab {
+    INTEGER id PK
+    INTEGER entry_id
+    TEXT word
+    TEXT reading
+    TEXT source
+  }
+  mistakes {
+    INTEGER id PK
+    INTEGER chat_id FK
+    TEXT wrong
+    TEXT correct
+  }
+```
+
+*Figure 13 — Learner database: progress and results tables and their logical references to content in code (the standalone tables `mock_tests`, `stories`, `quiz_sessions` and `settings` are described in Table 25).*
+
+```mermaid
+erDiagram
+  CONTENT_IN_CODE ||..o{ lesson_progress : "lesson_id"
+  CONTENT_IN_CODE ||..o{ reading_results : "passage_id"
+  CONTENT_IN_CODE ||..o{ listening_results : "item_id"
+  CONTENT_IN_CODE ||..o{ question_attempts : "ref"
+  CONTENT_IN_CODE ||..o{ pitch_attempts : "ref"
+  CONTENT_IN_CODE {
+    TEXT lessons "n5-01 ... n1-30"
+    TEXT passages "n5-r01 ..."
+    TEXT listening "n5-l01 ..."
+    TEXT pitch_units "ame-0, n5-03-1 ..."
+  }
+  lesson_progress {
+    TEXT lesson_id PK
+    TEXT status
+  }
+  reading_results {
+    INTEGER id PK
+    TEXT passage_id
+    INTEGER correct
+  }
+  listening_results {
+    INTEGER id PK
+    TEXT item_id
+    INTEGER plays
+  }
+  question_attempts {
+    INTEGER id PK
+    TEXT kind
+    TEXT ref
+    INTEGER question
+    TEXT source
+  }
+  pitch_attempts {
+    INTEGER id PK
+    TEXT ref
+    INTEGER score
+  }
+```
+
+### 5.3 Learner database: review cards
+
+All primary keys below are `INTEGER PRIMARY KEY AUTOINCREMENT` unless stated otherwise. "NN" means `NOT NULL`.
+
+*Table 17 — `kana_cards`: one card per kana the learner has unlocked.*
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | INTEGER | PK | Card id |
+| `script` | TEXT | NN; UNIQUE (`script`, `kana`) | `hiragana` or `katakana` |
+| `kana` | TEXT | NN | The character, e.g. `か` or `きゃ` |
+| `group_id` | TEXT | NN | Group in `kana.py`, e.g. `ka` |
+| `state` | INTEGER | NN | `fsrs.State` (1 Learning, 2 Review, 3 Relearning) |
+| `stability` | REAL | NULL until first review | FSRS stability in days |
+| `due_ts` | REAL | NN; index `idx_kana_cards_due` | Next due time |
+| `fsrs` | TEXT | NN | Full `fsrs.Card` as JSON |
+| `created_at` | REAL | NN | Unlock time |
+
+*Table 18 — `kana_reviews`: one row per kana answer.*
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | INTEGER | PK | |
+| `card_id` | INTEGER | NN; FK → `kana_cards(id)` | Reviewed card |
+| `answer` | TEXT | NN | Typed romaji, trimmed and lower-cased |
+| `correct` | INTEGER | NN | 0/1 |
+| `rating` | INTEGER | NN | `fsrs.Rating` applied |
+| `elapsed_ms` | INTEGER | NULL | Answer time reported by the browser |
+| `reviewed_at` | REAL | NN; index `idx_kana_reviews_time` | |
+
+*Table 19 — `deck_cards`: review cards for saved words and Sensei's corrections.*
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | INTEGER | PK | |
+| `kind` | TEXT | NN; CHECK `kind IN ('vocab','mistake')`; UNIQUE (`kind`, `ref_id`) | What the card reviews |
+| `ref_id` | INTEGER | NN | `vocab.id` or `mistakes.id` (polymorphic, not a foreign key) |
+| `state`, `stability`, `due_ts`, `fsrs`, `created_at` | | as in `kana_cards`; index `idx_deck_cards_due` | FSRS state |
+
+*Table 20 — `deck_reviews` and `kanji_reviews`: one row per self-rated review.*
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | INTEGER | PK | |
+| `card_id` | INTEGER | NN; FK → `deck_cards(id)` / `kanji_cards(id)` ON DELETE CASCADE | |
+| `rating` | INTEGER | NN | `fsrs.Rating` |
+| `elapsed_ms` | INTEGER | NULL | |
+| `reviewed_at` | REAL | NN | |
+| `source` (`kanji_reviews` only) | TEXT | NN DEFAULT `'recall'` | `recall` (self-graded) or `writing` (handwriting) |
+
+*Table 21 — `kanji_cards`.*
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | INTEGER | PK | |
+| `kanji` | TEXT | NN UNIQUE | The character |
+| `state`, `stability`, `due_ts`, `fsrs`, `created_at` | | as in `kana_cards`; index `idx_kanji_cards_due` | FSRS state |
+
+### 5.4 Learner database: content, conversations and results
+
+*Table 22 — `vocab`: words the learner saved.*
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | INTEGER | PK | |
+| `entry_id` | INTEGER | NULL | JMdict entry id when known |
+| `word` | TEXT | NN; UNIQUE (`word`, `reading`) | Spelling |
+| `reading` | TEXT | NN | Kana reading |
+| `meaning` | TEXT | NN | Short English meaning |
+| `source` | TEXT | NN | `chat`, `lesson`, `reading`, `listening`, `jlpt` (word lists); stories and quizzes reuse these paths |
+| `created_at` | REAL | NN | |
+
+*Table 23 — `mistakes`: corrections Sensei made to the learner's Japanese.*
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | INTEGER | PK | |
+| `chat_id` | INTEGER | NULL; FK → `chats(id)` ON DELETE SET NULL | Conversation of origin |
+| `wrong` | TEXT | NN (≤ 300 chars enforced in code) | Learner's phrase |
+| `correct` | TEXT | NN (≤ 300) | Corrected phrase |
+| `note` | TEXT | NN DEFAULT `''` (≤ 300) | Short reason |
+| `created_at` | REAL | NN | |
+
+*Table 24 — `chats` and `chat_messages`.*
+
+| Table.Field | Type | Constraints | Description |
+|---|---|---|---|
+| `chats.id` | INTEGER | PK | |
+| `chats.title` | TEXT | NN | `New chat`, first message, lesson label or scenario title |
+| `chats.created_at`, `updated_at` | REAL | NN | List is ordered by `updated_at` |
+| `chats.lesson_id` | TEXT | NULL (migration) | Lesson practice chat |
+| `chats.scenario` | TEXT | NULL (migration) | Talk chat scenario key |
+| `chat_messages.id` | INTEGER | PK; index (`chat_id`, `id`) | |
+| `chat_messages.chat_id` | INTEGER | NN; FK → `chats(id)` ON DELETE CASCADE | |
+| `chat_messages.role` | TEXT | NN; CHECK `role IN ('user','assistant')` | |
+| `chat_messages.content` | TEXT | NN | Visible text (mistake log removed) |
+| `chat_messages.provider`, `model` | TEXT | NULL | Which model wrote an assistant reply |
+| `chat_messages.created_at` | REAL | NN | |
+
+*Table 25 — Progress and result tables.*
+
+| Table | Fields (type) | Constraints and notes |
+|---|---|---|
+| `settings` | `key` TEXT PK, `value` TEXT NN | Per-learner key/value store: `llm.provider`, `llm.model`, `tts.speaker`, `tts.speed`, `story.writer`, `plan_days` (JSON list of dates) |
+| `lesson_progress` | `lesson_id` TEXT PK, `status` TEXT NN, `updated_at` REAL NN | CHECK `status IN ('started','done')` |
+| `quiz_sessions` | `id` PK, `created_at` REAL, `total` INTEGER, `correct` INTEGER, `by_type` TEXT | All NN; `by_type` JSON `{"reading": [correct, total], …}` |
+| `reading_results` | `id` PK, `passage_id` TEXT, `correct` INTEGER, `total` INTEGER, `elapsed_ms` INTEGER NULL, `created_at` REAL | One row per attempt |
+| `listening_results` | `id` PK, `item_id` TEXT, `correct` INTEGER, `plays` INTEGER NN DEFAULT 1, `created_at` REAL | One row per attempt |
+| `question_attempts` | `id` PK, `kind` TEXT, `ref` TEXT, `question` INTEGER, `correct` INTEGER, `source` TEXT, `created_at` REAL | CHECK `kind IN ('reading','listening')`, `source IN ('practice','mock','retry')`; index (`kind`, `ref`, `question`) |
+| `mock_tests` | `id` PK, `level` TEXT NN, `data` TEXT NN, `created_at` REAL NN, `finished_at` REAL, `correct`, `total`, `score`, `passed` INTEGER, `result` TEXT | `data` = test with answer key (JSON); `result` = answers, per-question results, section scores, time used (JSON); NULL until submitted |
+| `stories` | `id` PK, `level` TEXT NN, `data` TEXT NN, `coverage` REAL NN, `created_at` REAL NN, `read_at` REAL, `correct` INTEGER, `total` INTEGER | `data` = story JSON; `coverage` = share of known words |
+| `pitch_attempts` | `id` PK, `ref` TEXT NN, `score` INTEGER NN, `created_at` REAL NN | `ref` = unit key; score 0–100 |
+
+### 5.5 Accounts database (website edition)
+
+*Figure 14 — Accounts database and its link to learner databases.*
+
+```mermaid
+erDiagram
+  users ||--o{ sessions : "user_id (cascade)"
+  users ||..|| LEARNER_DB_FILE : "data/users/{id}.db"
+  users {
+    INTEGER id PK
+    TEXT email UK "COLLATE NOCASE"
+    REAL created_at
+  }
+  sessions {
+    TEXT token_hash PK "sha256 of the cookie token"
+    INTEGER user_id FK
+    REAL created_at
+    REAL expires_at
+  }
+  LEARNER_DB_FILE {
+    file schema "same 19 tables as tutor.db"
+  }
+```
+
+*Table 26 — `users` and `sessions` (`app/accounts.py::SCHEMA`).*
+
+| Table.Field | Type | Constraints | Description |
+|---|---|---|---|
+| `users.id` | INTEGER | PK AUTOINCREMENT | Also names the learner's database file |
+| `users.email` | TEXT | NN UNIQUE COLLATE NOCASE | Identity; case-insensitive |
+| `users.created_at` | REAL | NN | |
+| `sessions.token_hash` | TEXT | PK | SHA-256 hex of the session token; the token itself is never stored |
+| `sessions.user_id` | INTEGER | NN; FK → `users(id)` ON DELETE CASCADE; index `idx_sessions_user` | |
+| `sessions.created_at` | REAL | NN | |
+| `sessions.expires_at` | REAL | NN | `created_at` + 30 days (`SESSION_DAYS`) |
+
+### 5.6 Reference data stores
+
+- **`data/dict/jmdict.db`** (`app/dictionary.py::build`): `entries(id INTEGER PRIMARY KEY, priority INTEGER NOT NULL, data TEXT NOT NULL)` holds each JMdict entry as JSON with a priority derived from JMdict's frequency markers; `forms(form TEXT NOT NULL, entry_id INTEGER NOT NULL, kind TEXT NOT NULL)` maps every spelling and reading to entries, indexed by `idx_forms_form`.
+- **`data/dict/kanji.json`** (`app/kanji.py::build`): a JSON object keyed by kanji with readings, meanings, stroke counts, frequency, JLPT group, lesson of first use and example words.
+- **`app/jlpt_words.tsv`**: columns `level`, `word`, `reading`, `meaning`, `note`, JMdict entry id, JMdict priority; header comments state the sources and licences.
+
+### 5.7 Relationships and referential integrity
+
+Enforced foreign keys: `kana_reviews → kana_cards`, `deck_reviews → deck_cards` (cascade), `kanji_reviews → kanji_cards` (cascade), `chat_messages → chats` (cascade), `mistakes → chats` (set null), `sessions → users` (cascade). Not enforced, and maintained by code:
+
+- `deck_cards.ref_id` points to `vocab` or `mistakes` depending on `kind`. `DELETE /api/mistakes/{id}` deletes the card explicitly; `DELETE /api/vocab/{id}` does the same for words.
+- Content ids (`lesson_id`, `passage_id`, `item_id`, `ref`) point to Python data. Renaming a content id orphans progress rows; the convention is never to rename published ids.
+- Website learner files are linked to `users.id` only by name.
+
+### 5.8 Migrations
+
+There is no migration framework. `db.init_db(path)` runs, under a process-wide lock:
+
+1. `PRAGMA journal_mode = WAL` (website edition only);
+2. the full `SCHEMA` script (idempotent);
+3. a one-time backfill of `question_attempts` from older result tables when that table did not exist before (`_backfill_attempts`);
+4. each `MIGRATIONS` entry `(table, column, definition)` as `ALTER TABLE … ADD COLUMN` if `PRAGMA table_info` shows the column missing. Current entries: `chats.lesson_id`, `chats.scenario`, `kanji_reviews.source`.
+
+It runs at start-up for the local database, lazily on each website learner's first request (`ready_database`), and after a restore. Migrations are additive only; renames, type changes or drops are not supported by this mechanism.
+
+### 5.9 Data validation, lifecycle and retention
+
+Validation happens in Pydantic request models and in code (lengths of corrections, checks on content ids) rather than in database constraints, except for the `CHECK`, `UNIQUE` and `NOT NULL` constraints listed above.
+
+*Table 27 — Data lifecycle.*
+
+| Data | Created | Deleted / retained |
+|---|---|---|
+| Progress, reviews, results | On activity | Kept indefinitely |
+| Chats and messages | On chat creation / message | Until the learner deletes the chat (messages cascade; mistakes keep `chat_id = NULL`) |
+| Saved words, mistakes | On save / correction | Until deleted by the learner (card deleted with them) |
+| Mock tests | On start (abandoned tests remain) | Kept; used for rotation |
+| Stories | On writing | Until deleted by the learner |
+| Daily backups | Once per day while the app runs | Last 14 kept; 5 pre-restore copies kept |
+| Sessions | On sign-in (Planned flow) | Expired rows are ignored but not purged (Article 17.1) |
+| Speech cache | On first synthesis | Never purged |
+| Recordings | Never stored | Processed in memory and discarded |
+
+## Article 6 — API Architecture and Endpoint Specifications
+
+### 6.1 Conventions
+
+- **Style.** JSON over HTTP, resource-oriented paths under `/api`, no version prefix. The API is internal to the single-page app; it is not a public, stable contract.
+- **Bodies.** Requests are JSON except recordings (`multipart/form-data`, field `audio`) and backup restores (raw `application/octet-stream`). Responses are JSON objects, except `GET /api/tts` (`audio/wav`), `GET /api/backup/download` (`application/vnd.sqlite3`) and `POST /api/chats/{id}/messages` (`text/event-stream`).
+- **Errors.** Application errors raise `HTTPException` and return `{"detail": "<message for the learner>"}`. Validation errors return FastAPI's `422` body listing each failing field.
+- **Japanese text** is returned pre-segmented as `segments` (format in Article 3.5) next to the plain string.
+- **Identifiers.** Database rows use integer ids; content uses stable string ids (`n5-03`, `n5-r01`, `n3-l12`, `ame-0`).
+- **Time.** Unix seconds (floating point), e.g. `next_due`.
+- **No pagination.** Lists are bounded by content size or explicit limits (chats: 50 most recent; review queues: `limit`, default 50).
+- **Handlers.** 14 endpoints are `async` (those that await HTTP calls to VOICEVOX or an LLM); the rest are synchronous and run in the thread pool.
+
+### 6.2 Authentication and permissions
+
+| Edition | Rule | Implementation |
+|---|---|---|
+| Local | No authentication; the server listens on `127.0.0.1` only | `run.bat` |
+| Website | Every `/api/*` route needs a valid `kotozuki_session` cookie except `GET /api/app` and `GET /api/credits` | `edition.LearnerDatabase`, `PUBLIC_API` |
+| Website | Routes marked **local-only** return `403 {"detail": "This isn't available on the website."}` | `Depends(edition.local_only)` |
+
+There are no roles: every signed-in learner can call every non-local-only route, and isolation comes from each learner having their own database (Article 7.4).
+
+*Figure 15 — API communication flow for a website request (local requests skip the session lookup).*
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant M as LearnerDatabase (ASGI)
+  participant A as accounts.db
+  participant R as Router + Pydantic
+  participant D as users/{id}.db
+  B->>M: GET /api/vocab (Cookie: kotozuki_session)
+  M->>A: SELECT user_id, expires_at WHERE token_hash = sha256(token)
+  alt no cookie, unknown or expired
+    M-->>B: 401 {"detail": "Sign in to continue."}
+  else valid session
+    M->>M: contextvar ← data/users/{id}.db
+    M->>R: forward request
+    R->>R: validate path, query and body (422 on failure)
+    R->>D: connect() → SQL
+    D-->>R: rows
+    R-->>B: 200 JSON
+  end
+```
+
+### 6.3 Endpoint summary
+
+The following tables list all 86 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
+
+*Table 28 — Platform, credits and Sensei (`app/edition.py`, `app/credits_api.py`, `app/chat_api.py`).*
+
+| Method | Path | Handler | Purpose | Website |
+|---|---|---|---|---|
+| GET | `/api/app` | `edition.app_info` | `{"edition": "local"\|"website", "signed_in": bool}` | Public |
+| GET | `/api/credits` | `credits_api.get_credits` | Credits page data and the VOICEVOX voices in use | Public |
+| GET | `/api/llm/status` | `llm_status` | Providers, configured flags, current model, `locked` | Session |
+| GET | `/api/llm/models?provider=` | `llm_models` | Models offered by a provider | Local-only |
+| PUT | `/api/llm/settings` | `llm_settings` | Save provider and model `{provider, model}` | Local-only |
+| GET | `/api/chats` | `list_chats` | 50 most recent chats (id, title, scenario, updated_at) | Session |
+| POST | `/api/chats` | `create_chat` | New empty chat | Session |
+| GET | `/api/talk/scenarios` | `talk_scenarios` | The 8 Talk scenarios | Session |
+| POST | `/api/talk` | `create_talk` | New Talk chat `{scenario}` (404 if unknown) | Session |
+| GET | `/api/chats/{chat_id}` | `get_chat` | Chat with messages (Talk parts when spoken) | Session |
+| DELETE | `/api/chats/{chat_id}` | `delete_chat` | Delete chat and messages | Session |
+| POST | `/api/chats/{chat_id}/messages` | `post_message` | Send a message and stream Sensei's reply (SSE) | Session |
+| POST | `/api/furigana` | `post_furigana` | Segment any text (≤ 5,000 chars) | Session |
+
+*Table 29 — Dictionary, saved words, mistakes and word lists (`deck_api`, `words_api`).*
+
+| Method | Path | Handler | Purpose | Website |
+|---|---|---|---|---|
+| GET | `/api/dict/lookup?q=&k=&next=&p=` | `dict_lookup` | Look up a clicked word; `next` lets 図書 + 館 match 図書館 (longest match) | Session |
+| POST | `/api/vocab` | `save_word` | Save a JMdict entry `{entry_id, word, source}` and add a card | Session |
+| GET | `/api/vocab` | `list_vocab` | Saved words with review status | Session |
+| DELETE | `/api/vocab/{vocab_id}` | `delete_vocab` | Delete word and its card | Session |
+| GET | `/api/mistakes` | `list_mistakes` | Sensei's corrections with status | Session |
+| DELETE | `/api/mistakes/{mistake_id}` | `delete_mistake` | Delete correction and its card | Session |
+| GET | `/api/deck/review?limit=50` | `deck_review` | Due word and correction cards | Session |
+| POST | `/api/deck/check-reading` | `check_reading` | Compare a typed reading by sound | Session |
+| POST | `/api/deck/review` | `deck_answer` | Rate a card `{card_id, rating, elapsed_ms}` | Session |
+| GET | `/api/words?level=N5` | `list_words` | A level's JLPT words with study status | Session |
+| POST | `/api/words/learn-next` | `learn_next` | Add the next `count` (1–30) words of a level | Session |
+| GET | `/api/words/{word_id}` | `word_detail` | Word with examples | Session |
+| POST | `/api/words/{word_id}/learn` | `learn` | Add one word to the reviews | Session |
+
+*Table 30 — Kana and kanji (`kana_api`, `kanji_api`).*
+
+| Method | Path | Handler | Purpose | Website |
+|---|---|---|---|---|
+| GET | `/api/kana/groups?script=hiragana` | `get_groups` | Groups with per-kana status and next group | Session |
+| POST | `/api/kana/unlock` | `unlock` | Unlock the next group `{script, group}` | Session |
+| GET | `/api/kana/review?limit=50` | `get_review` | Due kana, most overdue first | Session |
+| POST | `/api/kana/review` | `post_review` | Answer a kana card `{card_id, answer, elapsed_ms}` | Session |
+| GET | `/api/kana/stats` | `get_stats` | Per-script counts, due counts, streak, today's accuracy | Session |
+| GET | `/api/kanji` | `list_kanji` | Kanji by group with status | Session |
+| GET | `/api/kanji/review?limit=50` | `kanji_review` | Due kanji with readings, examples, stroke paths | Session |
+| POST | `/api/kanji/review` | `kanji_answer` | Rate a kanji card | Session |
+| POST | `/api/kanji/{ch}/written` | `written` | Grade a from-memory drawing `{mistakes, hinted, elapsed_ms}` | Session |
+| POST | `/api/kanji/learn-next` | `learn_next` | Add the next `count` (1–20) kanji of a group | Session |
+| GET | `/api/kanji/writing-set?source=&limit=` | `writing_set` | Kanji to practise writing | Session |
+| GET | `/api/kanji/{ch}` | `kanji_detail` | One kanji with strokes and examples | Session |
+| POST | `/api/kanji/{ch}/learn` | `learn` | Add one kanji to the reviews | Session |
+
+*Table 31 — Lessons, reading, listening and mistakes (`lessons_api`, `reading_api`, `listening_api`, `missed_api`).*
+
+| Method | Path | Handler | Purpose | Website |
+|---|---|---|---|---|
+| GET | `/api/lessons` | `list_lessons` | 150 lessons with status | Session |
+| GET | `/api/lessons/{lesson_id}` | `get_lesson` | Points, examples, vocabulary (segmented) | Session |
+| POST | `/api/lessons/{lesson_id}/practice` | `start_practice` | Create a lesson practice chat; mark started | Session |
+| POST | `/api/lessons/{lesson_id}/complete` | `complete_lesson` | Mark done; add vocabulary | Session |
+| GET | `/api/reading` | `list_passages` | Passages with results | Session |
+| GET | `/api/reading/{passage_id}` | `get_passage` | Passage and questions without answers | Session |
+| POST | `/api/reading/{passage_id}/answers` | `check_answers` | Check answers `{answers[], elapsed_ms}` | Session |
+| POST | `/api/reading/{passage_id}/words` | `add_passage_words` | Key words to the reviews | Session |
+| GET | `/api/listening` | `list_items` | Listening items with results | Session |
+| GET | `/api/listening/{item_id}` | `get_item` | Script and voices to play; question without answer | Session |
+| POST | `/api/listening/{item_id}/answer` | `check_answer` | Check `{answer, plays, retry}`; reveal transcript | Session |
+| POST | `/api/listening/{item_id}/words` | `add_item_words` | Key words to the reviews | Session |
+| GET | `/api/missed` | `list_missed` | Questions whose latest answer was wrong | Session |
+| POST | `/api/missed/reading/{passage_id}/{index}` | `answer_reading` | Retry one reading question | Session |
+
+*Table 32 — Quizzes, mock tests, plan and progress (`quiz_api`, `mock_api`, `plan_api`, `progress_api`).*
+
+| Method | Path | Handler | Purpose | Website |
+|---|---|---|---|---|
+| GET | `/api/quiz/options` | `options` | Lessons, types and kanji sources available | Session |
+| POST | `/api/quiz/new` | `new_quiz` | Generate a quiz `{lessons, include_saved, count, types, kanji_source}` | Session |
+| POST | `/api/quiz/results` | `save_results` | Store a finished quiz | Session |
+| POST | `/api/quiz/add-missed` | `add_missed` | Missed words and kanji to the reviews | Session |
+| GET | `/api/mock` | `overview` | Levels, past tests, fresh-test counts | Session |
+| POST | `/api/mock/{level}/start` | `start` | Build and store a test; return it without answers | Session |
+| POST | `/api/mock/{test_id}/submit` | `submit` | Score once `{answers, elapsed_ms}` | Session |
+| GET | `/api/mock/{test_id}` | `review` | A finished test with its report | Session |
+| GET | `/api/plan` | `get_plan` | Today's plan (also records completed days) | Session |
+| GET | `/api/progress` | `progress` | Dashboard data | Session |
+
+*Table 33 — Stories, pitch, speech, voices and backups (`story_api`, `pitch_api`, `speech_api`, `tts_api`, `backup_api`).*
+
+| Method | Path | Handler | Purpose | Website |
+|---|---|---|---|---|
+| GET | `/api/story` | `overview` | Status, today's story, history, topics | Session |
+| POST | `/api/story` | `new_story` | Write a checked story `{topic}` | Session |
+| POST | `/api/story/writer` | `set_writer` | Choose `gemini` or `chat` writer | Local-only |
+| GET | `/api/story/{story_id}` | `get_story` | Story with segments, romaji, voices | Session |
+| POST | `/api/story/{story_id}/answers` | `check_answers` | Answer questions (empty list marks read) | Session |
+| POST | `/api/story/{story_id}/words` | `add_new_words` | New words to the reviews | Session |
+| DELETE | `/api/story/{story_id}` | `delete_story` | Delete a story | Session |
+| GET | `/api/pitch` | `overview` | Word pairs and lessons with best scores | Session |
+| GET | `/api/pitch/set/{set_id}` | `get_set` | Units with accent phrases to draw (503 without VOICEVOX) | Session |
+| POST | `/api/pitch/{key}/check` | `check` | Analyse a recording (multipart `audio`) | Session |
+| GET | `/api/speech/status` | `status` | Whisper availability and model state | Session |
+| POST | `/api/speech/prepare` | `prepare` | Download/load the model in the background | Session |
+| POST | `/api/speech/transcribe` | `transcribe` | Recording → text and segments | Session |
+| POST | `/api/speech/compare` | `compare` | Target vs heard text by reading, score 0–100 | Session |
+| GET | `/api/speech/sentences` | `sentences` | All lesson examples for shadowing | Session |
+| GET | `/api/tts/status` | `status` | Engine installed/running, voice and speed | Session |
+| GET | `/api/tts/speakers` | `speakers` | VOICEVOX speaking styles | Session |
+| PUT | `/api/tts/settings` | `save_settings` | `{speaker, speed 0.5–1.5}` | Session |
+| GET | `/api/tts?text=&speaker=&speed=` | `speak` | WAV for 1–300 characters (cached 1 day by the browser) | Session |
+| GET | `/api/backup` | `list_backups` | Local: copies and folder; website: `{website: true, size}` | Session |
+| GET | `/api/backup/download` | `download` | Consistent copy of the learner's database | Session |
+| POST | `/api/backup/restore` | `restore_upload` | Restore from an uploaded file (≤ 500 MB) | Local-only |
+| POST | `/api/backup/restore/{name}` | `restore_daily` | Restore a daily copy | Local-only |
+
+### 6.4 Detailed specifications of key endpoints
+
+#### 6.4.1 `POST /api/chats/{chat_id}/messages`: send a message, stream the reply
+
+| Item | Specification |
+|---|---|
+| Purpose | Store the learner's message and stream Sensei's reply; also opens Talk chats and retries failed replies |
+| Request | `{"content": string ≤ 2000 \| null, "start": bool = false}`; `null` content = retry; `start` = Sensei opens an empty Talk chat |
+| Response | `200 text/event-stream`, one JSON object per `data:` line (Table 34) |
+| Errors before streaming | `404 chat not found`; `400 nothing to answer`; `422` validation |
+| Errors during streaming | SSE `{"type": "error", "message": …}`; the HTTP status stays 200 |
+
+*Table 34 — Server-Sent Event types.*
+
+| `type` | Fields | When |
+|---|---|---|
+| `user` | `message` (id, role, content, segments, model, warnings) | First, when a new learner message was stored |
+| `delta` | `text` | Each visible piece of the reply; the hidden mistake log is never sent |
+| `notice` | `message` | The main model was busy and the fallback model answers |
+| `done` | `message` (with `talk` parts in Talk chats), `mistakes_saved` | Reply saved |
+| `error` | `message` | Model error, empty reply or configuration problem |
+
+Representative stream (captured with a stub model):
+
+```
+data: {"type": "user", "message": {"id": 1, "role": "user", "content": "明日、学校に行きますです。", "segments": [...], "model": null, "warnings": []}}
+
+data: {"type": "delta", "text": "いいですね！"}
+
+data: {"type": "delta", "text": "**行きます** is correct."}
+
+data: {"type": "done", "message": {"id": 2, "role": "assistant", "content": "いいですね！**行きます** is correct.", "segments": [...], "model": "<model id>", "warnings": []}, "mistakes_saved": 1}
+```
+
+The stub's reply ended with `<corrections>[{"wrong": "行きますです", …}]</corrections>`; it appears in no event, and one mistake was saved because its `wrong` text occurs in the learner's message.
+
+#### 6.4.2 `POST /api/kana/review`: answer a kana card
+
+Request `{"card_id": int, "answer": string ≤ 20, "elapsed_ms": int ≥ 0 | null}`. Errors: `404 card not found`, `422`.
+
+```json
+{"correct": true, "romaji": "a", "accept": ["a"], "rating": "Good", "next_due": 1796412400.02}
+```
+
+#### 6.4.3 `POST /api/furigana`: segment text
+
+Request `{"text": "雨が降りました。"}` (≤ 5,000 characters). Response (abbreviated):
+
+```json
+{"segments": [
+  {"t": "雨", "b": "雨", "k": "あめ", "p": "noun", "parts": [{"t": "雨", "r": "あめ"}]},
+  {"t": "が", "b": "が", "k": "が", "p": "particle"},
+  {"t": "降り", "b": "降る", "k": "ふる", "p": "verb", "parts": [{"t": "降", "r": "ふ"}, {"t": "り"}]},
+  {"t": "まし", "b": "ます", "k": "ます", "p": "auxiliary"},
+  {"t": "た", "b": "た", "k": "た", "p": "auxiliary"},
+  {"t": "。"}]}
+```
+
+#### 6.4.4 `POST /api/speech/transcribe` and `/api/speech/compare`
+
+`transcribe` takes a multipart field `audio` (any format PyAV can decode; ≤ 10 MB) and returns `{"text": string, "segments": [...]}`. Errors: `503` (not installed, or model downloading: the download is started), `413` (too large), `400` (empty or undecodable). Recordings under 0.1 s return an empty text.
+
+`compare` takes `{"target": ≤ 300 chars, "heard": ≤ 500 chars}` and compares readings, so 学校 and がっこう are equal:
+
+```json
+{"target_reading": "がっこうにいきます", "heard_reading": "がっこうにいきました",
+ "runs": [{"t": "がっこうにいきま", "ok": true}, {"t": "す", "ok": false}],
+ "score": 80, "perfect": false}
+```
+
+#### 6.4.5 `POST /api/pitch/{key}/check`: analyse a shadowing recording
+
+| Item | Specification |
+|---|---|
+| Path | `key`: a unit key from `pitch_api.UNITS` (`ame-0` … or `<lesson id>-<example index>`) |
+| Body | multipart `audio` ≤ 10 MB |
+| Response | `{"score": 0–100 \| null, "best": int, "phrases": [{accent, flat, verdict, diff, too_flat, moras: [{kana, high, st, you, off, start, end}]}], "contour": [...]}` |
+| Errors | `404 unknown line`; `413`; `400` empty or undecodable; `422` too short, silent or unpitched (learner instruction in `detail`); `503` VOICEVOX not running |
+
+#### 6.4.6 `POST /api/mock/{level}/start` and `POST /api/mock/{test_id}/submit`
+
+`start` validates the level (`N5`–`N1`), builds the test, stores it with its answer key and returns the public copy (example for N5: `parts` 3, `vocab` 14, `grammar` 12, `passages` 4, `listening` 6, `pass_mark` 80; `voices` is `null` when VOICEVOX is not running). `submit` takes `{"answers": {question_id: choice | null}, "elapsed_ms": {part: ms}}`, ignores ids not in the answer key, returns the scored report with transcripts and translations, and returns `409` on a second submission.
+
+#### 6.4.7 `POST /api/backup/restore` (local edition only)
+
+Raw request body (the downloaded `.db` file, ≤ 500 MB). The server streams it to a temporary file, checks the SQLite header, runs `PRAGMA integrity_check`, requires the tables `kana_cards`, `kana_reviews` and `settings`, saves the current database as `tutor-<date>-before-restore-<time>.db`, copies the backup's pages into the live file with SQLite's backup API and runs `init_db()` to upgrade older schemas. Response `{"ok": true, "saved_as": "<file name>", "restored_at": <time>}`. Errors: `400` (not SQLite, damaged, foreign), `413` (too large), `403` on the website.
+
+#### 6.4.8 Representative error bodies
+
+```json
+{"detail": "learn 'ka' first"}
+{"detail": "Sign in to continue."}
+{"detail": "This isn't available on the website."}
+{"detail": [{"type": "less_than_equal", "loc": ["body", "speed"], "msg": "Input should be less than or equal to 1.5", "input": 3, "ctx": {"le": 1.5}}]}
+```
+
+### 6.5 Validation rules
+
+*Table 35 — Request validation (Pydantic models in the routers).*
+
+| Model (endpoint) | Field rules |
+|---|---|
+| `NewMessage` (chat messages) | `content` ≤ 2,000 chars or null; `start` bool |
+| `NewTalk` (`POST /api/talk`) | `scenario` ≤ 40 chars, default `free`, must be a known scenario |
+| `FuriganaRequest` | `text` ≤ 5,000 chars |
+| `LLMSettings` | `provider` known id; `model` 1–200 chars |
+| `SaveWord` | `entry_id` int; `word` ≤ 50; `source` default `chat` |
+| `ReadingCheck` | `reading`, `answer` ≤ 50 |
+| `DeckAnswer`, `KanjiAnswer` | `rating` in `again/hard/good/easy`; `elapsed_ms` ≥ 0 |
+| `ReviewAnswer` (kana) | `answer` ≤ 20; `elapsed_ms` ≥ 0 |
+| `Written` (kanji) | `mistakes` 0–200; `hinted` bool |
+| `LearnNext` | kanji `count` 1–20; words `count` 1–30 |
+| `NewQuiz` | `lessons` ≤ 50; `count` 1–40; unknown `types` are ignored and at least one valid type is required (`400`); `kanji_source` one of 7 sources (`400`) |
+| `Results` / `AddWords` (quiz) | ≤ 100 results; ≤ 40 words, ≤ 40 kanji |
+| `Answers` (reading / stories) | ≤ 20 / ≤ 10 answers; reading count must equal question count |
+| `Answer` (listening / missed) | `answer` 0–9; `plays` 0–100 |
+| `Submit` (mock) | maps of question id → choice and part → ms |
+| `NewStory` / `Writer` | `topic` ≤ 120; `writer` matches `^(gemini|chat)$` |
+| `TTSSettings` | `speed` 0.5–1.5 |
+| `Compare` (speech) | `target` ≤ 300; `heard` ≤ 500 |
+| Query `text` (`GET /api/tts`) | 1–300 chars after trimming (checked in code) |
+
+### 6.6 Status codes
+
+*Table 36 — Status codes used by the application (counts of `HTTPException` sites in `app/`).*
+
+| Code | Meaning in this API | Sites |
+|---|---|---|
+| 200 | Success (also for streamed errors in SSE) | — |
+| 400 | Bad input that passed schema validation (wrong answer count, invalid rating, empty recording, bad backup, not enough words) | 21 |
+| 401 | Website: no valid session | middleware |
+| 403 | Website: local-only setting | 1 (shared dependency) |
+| 404 | Unknown chat, card, lesson, passage, item, story, provider, kanji, word, group or backup | 27 |
+| 409 | Out-of-order kana unlock; second mock submission | 2 |
+| 413 | Recording or upload too large | 3 |
+| 422 | Request validation failed; pitch analysis could not hear the learner | FastAPI + 1 |
+| 500 | Unhandled error (no custom handler) | — |
+| 502 | AI provider error or unreadable AI output (stories, model lists) | 3 |
+| 503 | VOICEVOX, Whisper model or kanji data not available | 7 |
+
+## Article 7 — Authentication, Authorization and User Management
+
+### 7.1 Local edition
+
+The local edition has no user accounts, no authentication and no authorization: it serves exactly one learner, and every request reads and writes `data/tutor.db`. Access control is provided by the network binding (`--host 127.0.0.1` in `run.bat`), which makes the server unreachable from other machines. Starting Uvicorn with `--host 0.0.0.0` would expose the whole API, including backup download and restore, to the local network; this is not done anywhere in the repository. The binding does not stop web pages open in the learner's own browser from sending requests to the local server; see finding S0 in Article 11.7.
+
+### 7.2 Website edition: sessions (Implemented)
+
+Website learners are identified by an opaque session token carried in the `kotozuki_session` cookie.
+
+*Table 37 — Session mechanism (`app/accounts.py`).*
+
+| Aspect | Implementation |
+|---|---|
+| Token | `secrets.token_urlsafe(32)` (32 random bytes, URL-safe Base64) |
+| Storage | Only `sha256(token)` hex is stored (`sessions.token_hash`); a copy of `accounts.db` cannot be used to sign in |
+| Lifetime | 30 days (`SESSION_DAYS`) from creation; no sliding renewal |
+| Validation | `user_for_session(token)`: hash lookup, then `expires_at` compared with the current time; unknown, empty or expired → `None` |
+| Revocation | `end_session(token)` deletes the row (sign-out) |
+| Learner mapping | `database_for(user_id)` → `data/users/<id>.db` |
+
+*Figure 16 — Authentication workflow: implemented session validation, and the planned sign-in that will create sessions.*
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant S as Sign-in routes (Planned)
+  participant A as accounts.py
+  participant M as LearnerDatabase
+  participant R as Routers
+  rect rgb(240, 240, 240)
+    note over B,S: Planned (step 2): email link and/or Google
+    B->>S: request sign-in for email
+    S->>A: find_or_create_user(email)
+    S->>A: start_session(user_id) → token
+    S-->>B: Set-Cookie kotozuki_session=token
+  end
+  B->>M: any /api request with the cookie
+  M->>A: user_for_session(token)
+  alt valid
+    M->>R: run inside learner_database(users/{id}.db)
+    R-->>B: response
+  else missing / unknown / expired
+    M-->>B: 401 Sign in to continue.
+  end
+```
+
+### 7.3 What is not implemented
+
+- **No sign-in or sign-out endpoints.** No route calls `find_or_create_user`, `start_session` or `end_session`, and no response sets the cookie. Sessions can currently be created only from code (as the tests do). Email-link sign-in, with possibly Google sign-in, is **Planned**.
+- **No passwords.** There is no password storage or hashing, and none is planned: the planned sign-in is passwordless.
+- **No email verification, account deletion or data export endpoint** for website accounts (the learner's own data can be downloaded through `GET /api/backup/download`).
+- **No roles or administrator interface.**
+- **Cookie attributes** (`HttpOnly`, `Secure`, `SameSite`) will be set by the sign-in route when it exists (**Planned**).
+
+### 7.4 Authorization model
+
+There is a single role, *learner*. Authorization is by data placement: the middleware places each request in its learner's database before any router runs, and `db.database_path()` refuses to run without one in the website edition (`NoLearner`). As a result, no endpoint can read another learner's rows even if it is given another learner's ids: chat `1` of learner A and chat `1` of learner B are different rows in different files. This is verified by `tests/test_editions.py::test_learners_only_see_their_own_data` and `test_download_is_your_own_data`.
+
+Edition-level permissions are declarative: routes with `dependencies=[Depends(local_only)]` (model settings, model lists, story writer, both restore routes) return `403` in the website edition.
+
+### 7.5 Account lifecycle
+
+| Stage | Status | Mechanism |
+|---|---|---|
+| Creation | Partial | `find_or_create_user(email)`: idempotent; email unique, case-insensitive |
+| Learner database creation | Implemented | Lazily, on the learner's first API request (`db.ready_database`) |
+| Sign-in / sign-out | Planned | Will call `start_session` / `end_session` |
+| Session expiry | Implemented | Expired sessions rejected; rows not purged |
+| Deletion | Planned | Would delete the `users` row (sessions cascade) and the learner's file |
+
+### 7.6 Security considerations
+
+- Without the planned cookie attributes and a CSRF strategy, state-changing requests could be forged from other sites once sign-in exists; `SameSite=Lax` or `Strict` cookies plus same-origin checks are **Proposed** (Article 11.7).
+- The session lookup is a synchronous SQLite query inside the async middleware. It is a primary-key lookup and fast, but it runs on the event loop.
+- Tokens are compared by looking up their hash as a primary key, so there is no string comparison of secrets in Python.
+
+## Article 8 — External Integrations and Third-Party Services
+
+### 8.1 Overview
+
+*Table 38 — External services and integration details.*
+
+| Service | Protocol | Authentication | Used for | Timeouts | Failure handling |
+|---|---|---|---|---|---|
+| Google Gemini API (`generativelanguage.googleapis.com/v1beta/openai/`) | HTTPS, OpenAI-compatible JSON, SSE streaming | `Authorization: Bearer $GEMINI_API_KEY` | Sensei, Talk, stories, story question checks | connect 10 s; read 20 s (60 s for stories); model list 20 s | `LLMError` mapping (Table 39); fallback model; 300 s cooldown |
+| Ollama (`OLLAMA_BASE_URL`) | HTTP, OpenAI-compatible, plus `/api/show` | None (placeholder bearer `ollama`) | Local models for Sensei and stories | connect 10 s; read 180 s; `/api/show` 10 s | "Can't reach Ollama. Is it installed and running?" |
+| VOICEVOX engine (`VOICEVOX_URL`) | HTTP JSON + WAV | None (local) | Speech synthesis, accent phrases | `/version` 2 s; `/speakers` 10 s; synthesis 60 s | `503` from the API; browser voice in the page |
+| Hugging Face Hub | HTTPS (inside faster-whisper) | None | Downloads the `small` model into `data/models` on first use | library defaults | Error stored in `speech._state` and shown in the page |
+| Google Fonts | HTTPS from the browser | None | IBM Plex Serif, Inter, JetBrains Mono, Noto Sans JP | browser | System fallback fonts |
+| Browser Web Speech synthesis | Browser API | — | Fallback Japanese voice | — | Silent if no Japanese voice exists |
+| EDRDG / KanjiVG / VOICEVOX downloads | Manual HTTPS download | — | JMdict, KANJIDIC2, KanjiVG, engine | — | Features report "not installed" |
+
+### 8.2 Language-model providers
+
+All providers are described by a `Provider` dataclass in `app/llm.py` (`id`, `label`, `base_url`, `key_env`, `model_env`, `preferred`, `fallback`, `include`, `exclude`, `first_byte_timeout`) and called by one function, `stream_chat(provider, model, messages)`:
+
+1. `POST {base_url}/chat/completions` with `{"model", "messages", "stream": true, "temperature": 0.6}`.
+2. Read the response line by line; each `data:` line is a JSON chunk; `data: [DONE]` ends the stream; a chunk with `error` raises `LLMError`.
+3. Text comes from `choices[0].delta.content`. Reasoning is hidden: `<think>…</think>` blocks are removed (`_visible`), and for Ollama models whose prompt template opens a `<think>` block (detected once per model through `/api/show`), everything before `</think>` is withheld. A separate `reasoning`/`reasoning_content` field disables that mode.
+4. For Qwen3 models `/no_think` is appended to the system prompt (`_tune_for_model`).
+
+Model choice: in the local edition, the learner's saved `llm.provider`/`llm.model` settings, or `default_model(provider)`, which honours `GEMINI_MODEL`/`OLLAMA_MODEL` and otherwise picks from the provider's model list: an exact preferred id (`gemini-flash-latest`) or else the newest-sorting non-preview model containing a preferred name (`flash`; for Ollama `qwen`, `gemma`, `llama`); the choice is then saved. In the website edition, `server_choice()` always uses Gemini and caches the chosen model for the process lifetime.
+
+*Table 39 — Provider error mapping (`llm._status_error`, `_connection_error`).*
+
+| Condition | Message to the learner (abridged) | Retryable |
+|---|---|---|
+| HTTP 429 | free-tier limit reached; wait or pick another model | Yes |
+| HTTP 500/502/503/504 | provider overloaded; try again in a minute | Yes |
+| HTTP 401/403 | API key rejected; check the variable in `.env` | No |
+| HTTP 404 | model not available; pick another | Yes |
+| Timeout | took too long to answer | Yes |
+| Connection error | can't reach the provider (or Ollama) | No |
+| Missing key | add `<KEY_ENV>` to `.env` and restart | No |
+
+Retry policy: there is no generic retry loop. A retryable error before any text was shown triggers exactly one attempt with the provider's fallback model (`gemini-flash-lite-latest`); the failed model is skipped for 300 s in that process (`chat_api._busy_until`, `story._busy_until`).
+
+Rate limits are those of the provider's account; the application applies none of its own (Article 11.7).
+
+### 8.3 VOICEVOX engine
+
+Endpoints used: `GET /version` (health), `GET /speakers` (talk styles only; singing styles skipped), `POST /audio_query?text&speaker` (phonemes, moras, pitches, accent phrases), `POST /synthesis?speaker` (WAV). The query's `speedScale` is set from the learner's speed setting. Fifteen spelling rewrites (`tts._SAY_FIXES`) correct readings the engine gets wrong (for example 何ですか → なんですか, 日本 → にほん). Output WAVs are cached forever under a SHA-256 key, so each sentence is synthesised once per voice and speed. Listening items use fixed character voices by role (`listening.VOICES`: narrator 九州そら, woman 春日部つむぎ, man 玄野武宏, staff 青山龍星); the default voice is 四国めたん. VOICEVOX voice terms require the credit "VOICEVOX:<character>", which the Credits page shows (`app/credits.py`).
+
+### 8.4 Whisper speech recognition
+
+`faster_whisper.WhisperModel("small", device="cpu", compute_type="int8", download_root="data/models")` is created on first use. The model files are fetched from the Hugging Face Hub the first time (about 480 MB) and reused afterwards. `POST /api/speech/prepare` starts this in a daemon thread so the page can keep working; `/api/speech/status` reports `available`, `model_ready`, `loaded`, `downloading` and `error`.
+
+### 8.5 Data exchanged
+
+Only these data leave the machine: chat history (up to 20 messages) and the system prompt (which includes kana and lesson progress counts) are sent to the chosen LLM provider; story prompts include up to 900 of the learner's known words. Recordings, the database and API keys are never sent to third parties; keys are sent only to their own provider in the `Authorization` header. Google Fonts requests reveal the visitor's IP address to Google.
+
+## Article 9 — Background Processing and Task Management
+
+### 9.1 Execution model
+
+There is no task queue, broker or worker process. Background work is done by four in-process mechanisms, listed in Table 40, plus browser-side prefetching.
+
+*Table 40 — Background mechanisms.*
+
+| Mechanism | Implementation | Trigger | Concurrency control | Failure handling |
+|---|---|---|---|---|
+| Daily backup | `asyncio` task `backup_api.keep_backing_up()`; each hour runs `daily_backup()` in a thread (`asyncio.to_thread`) | Started by `lifespan` (local edition only); cancelled on shutdown | One task per process | Exceptions printed; loop continues |
+| Whisper model download/load | `threading.Thread(daemon=True)` in `speech.prepare_in_background()` | First transcription or `POST /api/speech/prepare` | `_state["downloading"]` flag and `speech._lock` | Error saved in `_state["error"]` |
+| VOICEVOX engine | Child process (`subprocess.Popen`) | `lifespan` → `tts.start()` | Not started if already running | Windows job object kills it with the app; `tts.stop()` terminates, then kills after 10 s |
+| Streaming replies | Async generator inside `StreamingResponse` | Each chat message | One stream per request | Errors become SSE `error` events |
+| Prefetching (browser) | `prefetchSpeech()` and listening/talk queues request `/api/tts` ahead of playback | Page views | Browser | Falls back to the browser voice |
+
+*Figure 17 — Lifecycle of the daily backup task.*
+
+```mermaid
+stateDiagram-v2
+  [*] --> Waiting: lifespan start (local edition)
+  Waiting --> Checking: every 3600 s
+  Checking --> Skipped: today's copy exists or no database yet
+  Checking --> Copying: sqlite3 backup API to tutor-YYYY-MM-DD.db.part
+  Copying --> Pruning: rename .part → .db
+  Pruning --> Waiting: keep newest 14
+  Skipped --> Waiting
+  Copying --> Failed: exception
+  Failed --> Waiting: print error, continue
+  Waiting --> [*]: lifespan shutdown (task cancelled)
+```
+
+### 9.2 Idempotency and retries
+
+- `daily_backup()` writes at most one copy per day and writes to a `.part` file renamed on completion, so a crash never leaves a half-written backup under the final name.
+- `tts.synthesize()` is idempotent by construction (content-addressed cache).
+- `POST /api/kana/unlock` returns `{"added": 0}` for an already unlocked group; saving a word uses `INSERT OR IGNORE` on `(word, reading)` and cards use `INSERT OR IGNORE` on `(kind, ref_id)`.
+- Mock submission is protected by `finished_at` (`409` on repeat). Chat retries resend `content: null` so the learner's message is not duplicated.
+
+### 9.3 Concurrency management
+
+- **Event loop and thread pool.** Async endpoints run on Uvicorn's event loop; synchronous endpoints run in Starlette's worker threads. The learner context (`db._database`) is a `ContextVar`, which is copied into worker threads and preserved across the streaming generator.
+- **SQLite.** Each request opens and closes its own connection (no pool). Writes are serialised by SQLite's file lock with a 10 s busy timeout; website databases use WAL so readers do not wait for writers. Separate learners never contend because they use separate files.
+- **Locks.** `db._ready_lock` serialises schema initialisation; `accounts._ready_lock` the accounts schema; `speech._lock` allows one Whisper transcription (or load) at a time per process.
+- **Shared in-memory state.** Busy-model cooldowns, the cached server model and the forced-thinking flags are process-global and shared by all learners, which is intended (they describe providers, not learners).
+
+## Article 10 — Artificial Intelligence Architecture
+
+### 10.1 Overview
+
+The AI subsystem is a set of **prompted, single-turn generation calls** over a conversation history. There are no autonomous agents, no tool or function calling, no retrieval-augmented generation, no embeddings and no vector database. Grounding is achieved instead by putting the learner's verified data (progress, lesson content, known words) directly into the prompt and by validating the model's output afterwards.
+
+*Table 41 — AI use cases.*
+
+| Use case | Entry point | Prompt builder | Output contract | Post-processing |
+|---|---|---|---|---|
+| Sensei text chat | `POST /api/chats/{id}/messages` | `tutor.system_prompt` (+ `lessons.tutor_brief` for practice chats) | Light Markdown; optional `<corrections>[…]</corrections>` line | `split_corrections`, `appears_in`, `save_mistakes`, `romaji_mismatches` |
+| Talk mode | same endpoint, chat with `scenario` | `talk.system_prompt` | Lines `JA:`, `EN:`, `SAY:`, optional `TIP:`; optional corrections | `talk.parse`, `talk.spoken`, corrections as above |
+| Daily story | `POST /api/story` | `story.prompt` | JSON `{title, title_jp, lines[{who, name, jp, en}], questions[{q, choices[4], answer, why}]}` | `story.parse`, `check_text`, rewrite loop, `verify_questions` |
+| Story question check | inside `story.write` | ad-hoc user prompt | JSON `{"answers": [index or -1]}` | Keep questions answered identically |
+
+### 10.2 Models and providers
+
+| Provider | Default model selection | Fallback | Notes |
+|---|---|---|---|
+| Google Gemini (OpenAI-compatible endpoint) | `GEMINI_MODEL`, else `gemini-flash-latest`, else newest stable "flash" model | `gemini-flash-lite-latest` | The only provider in the website edition; the code label says "free tier" in the local edition |
+| Ollama | `OLLAMA_MODEL`, else the newest-sorting model containing `qwen`, then `gemma`, then `llama` | none | Local GPU/CPU; reasoning blocks hidden |
+
+Sampling: `temperature = 0.6` for every call; no `max_tokens` is set; streaming is always on.
+
+*Figure 18 — AI execution workflow for one Sensei or Talk turn.*
+
+```mermaid
+flowchart TB
+  A["Learner message stored"] --> B["Load last 20 messages"]
+  B --> C{"Talk chat?"}
+  C -- no --> D["tutor.system_prompt:<br/>persona + kana/lesson progress<br/>+ level rule + romaji rule<br/>(+ lesson brief)"]
+  C -- yes --> E["talk.system_prompt:<br/>scene + spoken style + format<br/>+ corrections rules"]
+  D --> F["append reminder to the last user message<br/>(copy sent to the model only)"]
+  E --> F
+  F --> G["choose model: learner setting (local)<br/>or server_choice (website)"]
+  G --> H["stream_chat → provider"]
+  H --> I["hide reasoning and mistake log while streaming"]
+  I --> J{"retryable error before any text?"}
+  J -- yes --> K["fallback model, 300 s cooldown"] --> H
+  J -- no --> L["split_corrections → reply + corrections"]
+  L --> M["keep corrections whose 'wrong' text is in the learner's message (max 3)"]
+  M --> N["save reply; save mistakes + review cards"]
+```
+
+### 10.3 Prompt architecture
+
+**Text chat (`app/tutor.py::_PERSONA`).** A Markdown-structured system prompt rebuilt from the database for every message, with sections: *The learner* (profile and JLPT goal, plus the live progress lines: kana groups learned per script and lessons completed per level), *How to teach* (English explanations, polite form first, ~150-word replies, one task per reply, the level rule and the romaji rule), *When the learner writes Japanese*, *Honesty* (do not invent JLPT rules or lists), *Formatting* (no tables or headings) and *Mistake log* (the hidden corrections format).
+
+- The **level rule** (`_level_rule`) allows vocabulary and grammar up to the highest level in which the learner has started a lesson, N5 otherwise, and asks the model to gloss anything harder.
+- The **romaji rule** follows the kana the learner has unlocked: romaji after every Japanese phrase until all basic hiragana groups are unlocked, then only after katakana words, then none.
+- The **lesson brief** (`lessons.tutor_brief`) appends the lesson's goal, points, verified examples ("treat these as ground truth") and vocabulary for practice chats.
+
+**Talk (`app/talk.py::_PROMPT`).** Sections *The learner*, *The scene* (one of 8 role-play scenes, Table 42), *How to talk* (1–2 short sentences, polite form, stay in the scene, correct gently through `TIP`, assume speech-recognition errors) and *Format* (the labelled lines). The corrections section is reused verbatim from the text-chat persona so that Talk mistakes reach the same review deck.
+
+*Table 42 — Talk scenarios (`talk.SCENARIOS`).*
+
+| Key | Title | Learner goal |
+|---|---|---|
+| `free` | Free talk | Chat about your day, hobbies, anything |
+| `intro` | Introduce yourself | Meet a new classmate |
+| `cafe` | Order at a café | Order a drink and food, then pay |
+| `restaurant` | At a restaurant | Get a table, order, ask for the bill |
+| `shop` | Shopping for clothes | Size, colour, price, trying on |
+| `directions` | Ask the way | Find the station, a bank or a shop |
+| `hotel` | Hotel check-in | Check in, breakfast and Wi-Fi |
+| `plans` | Weekend plans | Invite a friend, agree time and place |
+
+**Reminder injection.** `tutor.with_reminder` and `talk.with_reminder` append a short "note from the app" to the copy of the latest user message sent to the model, repeating the output format. The code comment records why: small models follow an instruction far more reliably when it sits next to the latest message. The stored message is unchanged.
+
+**Talk opening.** An empty Talk chat sends `talk.start_messages()` (a user-role note asking Sensei to start). When later turns are sent and the history begins with Sensei's message, the same note is prepended so that roles alternate; without it Gemini restarted the scene.
+
+### 10.4 Context and memory management
+
+Short-term memory is the last 20 messages of the chat (`HISTORY_LIMIT`); older messages stay in the database but are not sent. Long-term memory is the learner's structured progress, injected into the system prompt on every turn (kana, lesson completion, and for stories, the known-word list and grammar of completed lessons). Nothing is summarised, embedded or stored outside the learner's database.
+
+### 10.5 Guardrails and quality control
+
+- **Readings are never taken from the model.** All furigana and romaji in the page come from `furigana.annotate` and `story.romaji`; the persona forbids writing readings in brackets, and `talk.spoken` strips romaji in brackets from text sent to the voice.
+- **Hidden channel never shown.** `tutor.visible_part` holds back any text from `<corrections` onwards (and a half-written tag) while streaming, so the log never reaches the browser even mid-stream.
+- **Corrections must be real.** Only items whose `wrong` phrase appears in the learner's message are saved (`checks.appears_in`), at most 3 per reply, each field truncated to 300 characters. This rule was added after a small local model invented mistakes.
+- **Kana/romaji consistency.** `checks.romaji_mismatches` converts kana pairs in replies to romaji and returns `warnings` displayed with the message when the model's romaji disagrees.
+- **Stories are checked word by word.** At most 5% of words may fall outside the learner's known words plus the chosen new words, with up to 2 rewrite requests; comprehension questions are kept only if a second, independent model pass gives the same answer.
+- **Model reasoning hidden** (`<think>` blocks and forced-thinking templates).
+
+There is no automated evaluation suite for model quality. Quality was assessed manually with scratch scripts that run scripted conversations through the API (for example a café scenario with deliberate mistakes); building a repeatable evaluation set is **Proposed** (Article 17.4).
+
+### 10.6 Token and cost management
+
+No token counting, usage metering or per-learner limit exists in the code (**Planned** for the paid website: usage records per learner, fair-use caps). Cost is bounded only indirectly: 20-message history window, short-reply instructions, a cheaper fallback model under load, and Gemini's own account quotas. Reasoning ("thinking") token usage is not configured explicitly in requests.
+
+### 10.7 Error handling and safeguards
+
+Provider failures surface as `LLMError` with learner-readable messages (Table 39) and become SSE `error` events or `502` responses (stories). An empty reply raises an error instead of saving an empty message. Unparseable story JSON yields `502` with advice to retry or change the model. Unverifiable story questions are dropped silently. Prompt-injection resistance relies on the model following its system prompt; there is no input or output filtering beyond the format parsing above (Article 11.7).
+
+## Article 11 — Security Architecture
+
+### 11.1 Attack surface
+
+*Table 43 — Attack surface by edition.*
+
+| Surface | Local edition | Website edition |
+|---|---|---|
+| HTTP API (86 routes) | Loopback only | Internet-facing behind a planned proxy; session required except 2 public routes |
+| API documentation (`/docs`, `/redoc`, `/openapi.json`) | Loopback | Public (FastAPI default) |
+| File uploads | Recordings; backup restore (≤ 500 MB) | Recordings only (restore is local-only) |
+| Outbound requests | Gemini, Ollama, VOICEVOX, Hugging Face | Gemini, VOICEVOX |
+| Secrets | `.env` on the learner's PC | `.env` on the server |
+| Stored personal data | One learner's progress and chats | Every learner's progress and chats; emails |
+
+### 11.2 Secrets management
+
+API keys are read from environment variables loaded from `.env` (`app/config.py`). `.env` is git-ignored; only `.env.example`, with empty values, is versioned. Keys are used only in server-side `Authorization` headers (`llm._headers`) and are never included in responses: `/api/llm/status` reports only whether a provider is configured. A scan of every added line across the full git history (65 commits at the time of the scan) found no keys, tokens or private keys, and no committed database or `.env` file. Commit author emails were rewritten to a GitHub no-reply address before publication.
+
+### 11.3 Input validation
+
+- Every JSON body is a Pydantic model with length, range and pattern limits (Table 35); unknown content ids return `404`.
+- All SQL uses parameter binding (`?` placeholders). The only interpolated SQL is in `init_db`, where table and column names come from the constant `MIGRATIONS` list, never from requests.
+- Text sent to the engines is bounded (speech text ≤ 300 characters; furigana ≤ 5,000; chat messages ≤ 2,000).
+- Recordings are bounded by size (10 MB read limit, `413` beyond) and decoded by PyAV in memory; undecodable input returns `400`.
+
+### 11.4 Data protection and isolation
+
+- **Per-learner databases** make cross-learner access impossible through the API (Article 7.4); `NoLearner` prevents writes without a learner context.
+- **Session tokens** are stored as SHA-256 hashes only.
+- **Recordings are not stored**; they are processed in memory and discarded.
+- **Data at rest is not encrypted** by the application; it relies on the host's disk and file permissions.
+- **Data in transit** is plain HTTP on loopback in the local edition; TLS for the website is **Planned** at the reverse proxy.
+
+### 11.5 File upload security
+
+The restore upload (local edition only) is streamed to a temporary directory with a running size check (500 MB), validated (SQLite header, `PRAGMA integrity_check`, required tables) before use, applied with SQLite's backup API rather than by replacing files, and preceded by a safety copy. The temporary directory is deleted in a `finally` block. A malicious SQLite file could still exercise SQLite's parser; this is acceptable only because the route is local-only.
+
+### 11.6 Network security
+
+The local edition binds to `127.0.0.1`. No CORS middleware is installed, so browsers apply the same-origin policy and other sites cannot *read* API responses. They can still *send* "simple" requests (no preflight: `GET`/`POST` with a form, `text/plain` or `multipart` body) to `http://127.0.0.1:8000` from any page the learner visits. JSON endpoints are protected because a JSON body requires a preflight, but body-less `POST` routes and `POST /api/backup/restore` (which reads the raw body without checking its content type) are reachable this way. The server checks neither the `Origin` nor the `Host` header (finding S0). There is no rate limiting, no request-size limit at the HTTP layer (beyond endpoint checks), no security headers (CSP, HSTS, X-Frame-Options) and no TLS in the application itself; these belong to the planned website deployment.
+
+### 11.7 Known limitations and recommendations
+
+*Table 44 — Security findings and recommendations (all recommendations are Proposed unless stated).*
+
+| # | Finding | Risk | Recommendation |
+|---|---|---|---|
+| S0 | Cross-site requests to the local server: a page in the learner's browser can send simple requests to `127.0.0.1:8000`, e.g. `POST /api/backup/restore/{name}` (restore an older daily copy) or `POST /api/backup/restore` with a crafted database body; body-less routes such as `POST /api/chats` also run. A safety copy is saved before any restore. Some browsers now restrict public pages from reaching local addresses, but this cannot be relied on | High (local edition): progress replaced or rolled back | Reject state-changing requests whose `Origin` is not the app's own origin; allow-list the `Host` header (DNS rebinding); require a custom header or JSON content type on restore |
+| S1 | No rate limiting on AI, speech, synthesis and pitch routes | Cost and CPU exhaustion on the website | Per-learner and per-IP limits; usage metering (Planned) |
+| S2 | API docs public in production | Information disclosure | Disable `docs_url`/`redoc_url`/`openapi_url` when `CLOUD` |
+| S3 | Cookie attributes and CSRF strategy not yet defined | Session theft or forged writes once sign-in exists | `HttpOnly; Secure; SameSite=Lax` cookies; check `Origin` on state-changing requests |
+| S4 | `GET /api/tts` synthesises arbitrary text (≤ 300 chars) | CPU abuse; cache growth | Rate-limit; cache eviction; restrict to signed-in learners (already true on the website) |
+| S5 | Prompt injection can steer Sensei off-task | Use of the paid model as a general chatbot | Usage caps; topic reminder; monitoring |
+| S6 | No audit log or structured security logging | Incidents hard to investigate | Structured logs with learner id and route (Article 14) |
+| S7 | Expired sessions never purged | Table growth | Periodic purge |
+| S8 | Data at rest unencrypted | Exposure if the server disk is copied | Encrypted volumes and encrypted off-site backups |
+| S9 | Google Fonts loaded from Google | Visitor IPs sent to a third party | Self-host the fonts |
+| S10 | Session lookup on the event loop | Latency under load | Move to a thread or cache sessions briefly |
+
+## Article 12 — File and Storage Management
+
+### 12.1 Storage architecture
+
+All storage is local disk under `data/` (Table 7). There is no object storage in the code; pre-rendering fixed audio to object storage (Cloudflare R2) for the website is **Planned**.
+
+### 12.2 Uploads
+
+*Table 45 — File inputs.*
+
+| Input | Route | Format | Limit | Persistence |
+|---|---|---|---|---|
+| Speech recording | `POST /api/speech/transcribe` | multipart `audio` (WebM/Opus, Ogg, MP4, WAV) | 10 MB | None: in-memory |
+| Shadowing recording | `POST /api/pitch/{key}/check` | multipart `audio` | 10 MB | None: in-memory; only the score is stored |
+| Backup file | `POST /api/backup/restore` (local) | raw SQLite database | 500 MB | Temporary file, deleted after the restore |
+
+### 12.3 Downloads and generated files
+
+- **Database download** (`GET /api/backup/download`): a consistent copy made with SQLite's backup API in a new temporary directory, returned as `tutor-backup-YYYY-MM-DD-HHMM.db`; the directory is removed after the response by a `BackgroundTasks` callback.
+- **Speech audio** (`GET /api/tts`): WAV bytes from the cache, `Cache-Control: max-age=86400`.
+- **Static assets**: served by `StaticFiles` with `Cache-Control: no-cache` (revalidation on every load).
+
+### 12.4 Naming conventions
+
+| Files | Pattern |
+|---|---|
+| Learner databases | `data/tutor.db` (local), `data/users/<user id>.db` (website) |
+| Daily backups | `data/backups/tutor-YYYY-MM-DD.db` |
+| Pre-restore copies | `data/backups/tutor-YYYY-MM-DD-before-restore-HHMMSS.db` |
+| Speech cache | `data/tts_cache/<sha256("speaker|speed|text")>.wav` |
+| Whisper model | `data/models/**/faster-whisper-small*/model.bin` |
+| Dictionary indexes | `data/dict/jmdict.db`, `data/dict/kanji.json` |
+
+### 12.5 Retention and deletion
+
+Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_api._prune`). The speech cache and website learner files have no automatic deletion. Deleting a learner's chats, words, mistakes or stories removes the rows immediately; SQLite space is reused but the file is not compacted (`VACUUM` is never run).
+
+## Article 13 — Testing and Quality Assurance
+
+### 13.1 Testing architecture
+
+Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
+
+**Automated tests.** `tests/test_editions.py` uses only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing. Run with `python -m unittest`. The module points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before importing the app, never touches `data/`, and does not run the lifespan (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`.
+
+*Table 46 — Automated tests (8, all passing at the baseline commit).*
+
+| Test | Verifies |
+|---|---|
+| `LocalEdition.test_works_without_signing_in` | Local requests need no session; data lands in the local database; `/api/app` reports `local` |
+| `LocalEdition.test_local_settings_still_work` | Model settings, story writer and backup list remain available locally |
+| `WebsiteEdition.test_api_needs_signing_in` | API routes return `401` without a session; `/`, `/static`, `/api/credits` and `/api/app` stay public |
+| `WebsiteEdition.test_bad_sessions_are_refused` | Empty, unknown, signed-out and expired sessions are refused |
+| `WebsiteEdition.test_learners_only_see_their_own_data` | Two learners never see each other's chats, kana (thread-pool endpoint) or settings (async endpoint); separate files; local database untouched |
+| `WebsiteEdition.test_streamed_reply_is_saved_for_its_learner` | With a stub model, an SSE reply is saved to the right learner only |
+| `WebsiteEdition.test_download_is_your_own_data` | Each learner's database download contains only their data |
+| `WebsiteEdition.test_local_only_settings_are_refused` | Local-only routes return `403`; no server paths leak in the backup response |
+
+**Content self-checks.** Each content module has a `__main__` block that validates the hand-written data.
+
+*Table 47 — Content self-checks.*
+
+| Command | Checks |
+|---|---|
+| `python -m app.lessons` | Each example's romaji matches its kana; automatic furigana matches the given reading (150 lessons, 0 problems at the baseline) |
+| `python -m app.reading [--readings]` | Answers and choices are valid; prints furigana for proofreading |
+| `python -m app.listening [--readings]` | Choice counts per item type, unique choices; prints furigana |
+| `python -m app.mock [--readings]` | Grammar questions valid; builds a test per level; three consecutive tests share no material |
+| `python -m app.words` | Word list integrity; coverage of example sentences |
+| `python -m app.pitch` | With VOICEVOX running: phrases said by other voices with the right accent match, and with the accent moved are caught |
+| `python -m app.credits` | Regenerates `CREDITS.md` from `app/credits.py` |
+
+**Manual verification.** Feature work was verified in a browser on desktop and 375 px phone width, with scratch databases (`TUTOR_DB_PATH`), checking the console for errors. Results are not recorded in the repository.
+
+### 13.2 Critical scenarios and coverage
+
+The automated suite covers the riskiest property of the website edition, data isolation between learners, through thread-pool endpoints, async endpoints, streaming responses and downloads. There is no coverage measurement, so no coverage figure is given.
+
+### 13.3 Known testing gaps
+
+- No unit tests for domain logic (`srs`, `quiz`, `mock.score`, `plan`, `story.check_text`, `furigana` rules) beyond the content self-checks.
+- No front-end tests (the 4,988-line `app.js` is verified manually).
+- No end-to-end browser tests, and no tests of audio paths (Whisper, VOICEVOX, pitch) in the automated suite.
+- AI behaviour is tested only with stub models; there is no evaluation set for real model output.
+- No continuous integration: tests run only when a developer runs them.
+
+## Article 14 — Logging, Monitoring and Observability
+
+### 14.1 Current state
+
+*Table 48 — Observability at the baseline commit.*
+
+| Capability | Status | Details |
+|---|---|---|
+| Access logs | Implemented (default) | Uvicorn's access log to stdout (method, path, status) |
+| Application logs | Minimal | No `logging` module use; one `print` when a daily backup fails |
+| Error tracking | Not implemented | Unhandled exceptions produce `500` and a traceback on stdout |
+| Metrics | Not implemented | — |
+| Tracing | Not applicable / not implemented | Single process |
+| Health check | Partial | No dedicated route; `GET /api/app` (public, no database access when signed out) can serve as a liveness probe |
+| Client-side errors | Implemented (in page) | `showError` displays the message in the current view and logs to the browser console |
+| Model attribution | Implemented | Each assistant message stores the provider and model that wrote it |
+
+### 14.2 Recommendations (Proposed)
+
+For the website edition: structured JSON logs with request id, learner id, route, status and duration; AI usage records per call (model, input and output tokens, latency, fallback used); error tracking (for example Sentry's free tier); privacy-preserving page analytics; a `/healthz` route that checks the accounts database and VOICEVOX; and alerts on error rate, provider failures, AI spend and disk usage of `data/`.
+
+## Article 15 — CI/CD and Deployment Procedures
+
+### 15.1 Version control
+
+The code is in a Git repository hosted on GitHub (`Sghaier04Mouhanned/kotozuki`, private). Work happens on a single branch, `main`; there are no feature branches, pull requests or tags. At the baseline the history has 68 commits since 2026-11-20. Commit messages are imperative summaries with explanatory bodies; every change is committed and pushed after verification. `.gitattributes` normalises text files to LF (CRLF for `.bat`). The repository is licensed under the GNU AGPL-3.0 (`LICENSE`); `CONTRIBUTING.md` describes setup, checks and conventions; `CREDITS.md` lists third-party data, software and voices.
+
+### 15.2 Build and release
+
+There is no build step: the server runs from source and the front end is served as written. Dependencies are installed with `pip install -r requirements.txt` (10 pinned packages); `run.bat` automates this on Windows. There are no release artifacts, version numbers or changelog. Optional data (JMdict, KANJIDIC2, KanjiVG, VOICEVOX) is downloaded manually as described in the README.
+
+### 15.3 Pipeline
+
+*Figure 19 — Current delivery workflow and proposed CI/CD pipeline.*
+
+```mermaid
+flowchart TB
+  subgraph NOW["Current workflow (Implemented)"]
+    direction LR
+    D["Developer change"] --> C1["Content self-checks<br/>python -m app.*"] --> T["python -m unittest"] --> M["Manual browser check<br/>desktop + 375 px"] --> G["git commit + push<br/>(main)"]
+  end
+  subgraph NEXT["Proposed pipeline"]
+    direction LR
+    CI["CI: install dependencies,<br/>run tests and content checks"] --> IMG["Build container image"] --> ST["Deploy to beta server<br/>TUTOR_MODE=cloud"] --> SM["Smoke test /api/app,<br/>back up data/"]
+  end
+  NOW -. "on push (Proposed)" .-> NEXT
+```
+
+### 15.4 Deployment, migrations and rollback
+
+- **Deployment.** The local edition is "deployed" by pulling the repository and rerunning `run.bat`. No server deployment exists; a hosted beta is **Planned**.
+- **Environment variables.** Set in `.env` (Table 6); the website will need at least `TUTOR_MODE=cloud`, `TUTOR_DATA_DIR` and `GEMINI_API_KEY`.
+- **Database migrations.** Applied automatically: at start-up for the local database and on each website learner's first request (Article 5.8). Because they are additive, older code can usually still read a migrated database, but this is not tested.
+- **Rollback.** Code: revert or check out an earlier commit. Data (local): restore a daily copy from the Home page, which first saves the current database. Website data rollback is **Planned** together with server backups.
+
+## Article 16 — Performance, Scalability and Reliability
+
+### 16.1 Performance observations
+
+No benchmarks or load tests exist. The figures below are observations recorded during development on the maintainer's PC (32 GB RAM; Ollama on a 4 GB GPU) and are indicative only.
+
+*Table 49 — Observed latencies (development machine, not benchmarks).*
+
+| Operation | Observation | Source |
+|---|---|---|
+| VOICEVOX synthesis of a new sentence (CPU) | About 4 s; cached sentences are served from disk | Development notes |
+| Whisper `small` transcription of a short sentence (CPU, int8) | A few seconds | `app/speech.py` docstring |
+| Gemini Talk turn | 7–24 s per turn while the main model was overloaded and the lite fallback answered | Talk-mode test on 2026-12-03 |
+| Local 4B models via Ollama | About 10–20 s per reply after a model load of about 60 s | Development notes |
+| Typical JSON endpoints | Sub-second (single SQLite file, small tables) | Manual use |
+
+### 16.2 Caching
+
+*Table 50 — Caches.*
+
+| Cache | Scope | Key | Invalidation |
+|---|---|---|---|
+| Speech audio | Disk, all learners | SHA-256 of voice, speed and text | Never |
+| Pitch reference MFCCs | Process (`lru_cache`, 64) | Reference WAV bytes | Process restart |
+| Dictionary connection, kanji index, word lists, kana table, analyser | Process (`lru_cache(maxsize=1)`) | — | Restart; kanji index rebuilds when inputs change |
+| Word matching and example lookups | Process (`lru_cache`, 8,192–16,384 entries) | Word and reading | Restart |
+| Server model choice, forced-thinking flags, busy cooldowns | Process globals | Provider/model | Restart / 300 s |
+| Browser | HTTP cache | `/api/tts` 1 day; static files revalidated | Browser |
+
+None of these caches holds learner data, which matters for the website edition: all caches are safe to share between learners.
+
+### 16.3 Scalability
+
+- **Vertical.** The application runs in one process. CPU-heavy work (Whisper, pitch analysis, VOICEVOX) dominates; Whisper transcriptions are serialised by a lock, so a single process transcribes one recording at a time.
+- **Horizontal.** Because learners have separate databases, the website could be split across servers by user id. Running several Uvicorn workers on one server is possible for SQLite, but each worker would load its own Whisper model and the in-memory cooldowns would not be shared.
+- **Bottlenecks.** LLM latency (external), VOICEVOX CPU synthesis, Whisper on CPU, and the process-wide Whisper lock. SQLite is not expected to be the bottleneck at the planned beta scale (hundreds of learners, one file each).
+- **Planned mitigations.** Pre-render fixed audio to object storage; speech recognition in the browser for free features; send Talk audio directly to Gemini instead of server-side Whisper.
+
+### 16.4 Reliability, backup and disaster recovery
+
+- **Local edition.** Daily database copies (14 kept), on-demand download, restore with a safety copy, and automatic schema upgrade of older backups. Recovery point: up to one day, or the last manual download. Optional components fail independently without stopping the app.
+- **Website edition.** No server backup exists yet. **Proposed:** continuous or nightly copies of `data/users/` and `data/accounts.db` to off-site storage, encrypted, with a restore drill.
+- **Process failure.** A crash stops all features; VOICEVOX is terminated with the app by the job object. There is no supervisor in the repository (a service manager or container restart policy is **Proposed** for hosting).
+
+## Article 17 — Technical Limitations and Future Improvements
+
+### 17.1 Existing limitations
+
+1. **Website edition is incomplete.** No sign-in, sign-out, cookie issuance, account deletion, billing, usage limits or hosting configuration (Articles 7.3, 10.6).
+2. **Sensei's persona is personal.** `tutor._PERSONA` describes one specific learner ("knows some hiragana and roughly 30 words picked up from anime"); a multi-learner website needs a profile per learner.
+3. **Windows-specific engine management.** `tts._executable` looks for `run.exe` and `_kill_with_us` uses Windows job objects; other platforms must run VOICEVOX separately and set `VOICEVOX_URL`.
+4. **Mock timer is client-side.** Elapsed time is reported by the browser and not enforced.
+5. **Single-process assumptions.** Cooldowns, model choice and the Whisper model live in process memory.
+6. **No AI cost controls.** No metering, caps or per-learner quotas.
+7. **Expired sessions and old cache files are never purged;** SQLite files are never compacted.
+8. **`GET /api/plan` writes** the `plan_days` setting when a day is completed (a read endpoint with a side effect).
+9. **Content requires code changes.** Lessons and test items are Python modules; non-developers cannot edit them without a pull request.
+
+### 17.2 Technical debt
+
+| Item | Impact | Suggested direction |
+|---|---|---|
+| `app/static/app.js` is a single 4,988-line file | Harder navigation and review | Split into ES modules per view (still no build step) |
+| Responses are untyped dictionaries | No generated client types; API drift possible | Pydantic response models for stable routes |
+| Logging by `print` | No diagnosis in production | `logging` with structured output |
+| Backup routes tied to `DB_PATH` in the local edition | Website backup needs a separate design | Server-level backup job for `data/users/` |
+| Migrations are additive only | Renames and type changes need manual scripts | A numbered migration list with a schema version |
+| Large content modules (`reading.py` 5,538 lines, `listening.py` 4,769) | Slow reviews of content changes | Move content to data files (JSON/TOML) with schema checks |
+
+### 17.3 Identified risks
+
+| Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|
+| AI provider cost or quota changes | Medium | High for the paid tier | Metering, caps, fallback models, provider abstraction already in place |
+| Provider terms (age limits, data use, regional rules) | Medium | High | Paid tier from launch; review terms before launch (product plan) |
+| Model quality regressions after provider updates | Medium | Medium | Evaluation set (Proposed); model attribution stored per message |
+| A missed learner context in new code | Low | High | `NoLearner` fails closed; isolation tests; CONTRIBUTING rule to use `connect()` |
+| Single server failure (website) | Medium | High | Off-site backups and restart policy (Proposed) |
+| Dependency on third-party voices' terms | Low | Medium | Credits page; limit to voices whose terms allow commercial use |
+
+### 17.4 Proposed improvements and future evolution
+
+The product plan defines the next steps; none of them is implemented at the baseline.
+
+| Step | Content | Status |
+|---|---|---|
+| 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Planned |
+| 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Planned |
+| 4 | Server-rendered SEO pages for kanji, words and grammar; installable PWA; native-speaker content review | Planned |
+| — | `Origin`/`Host` checks against cross-site requests (finding S0, the most urgent); repeatable AI evaluation set; structured logging and error tracking; rate limiting; disabling API docs in production; off-site encrypted backups; per-learner Sensei profile | Proposed |
+
+Architecturally, the per-learner database design is expected to carry the website through its beta on one server. If the service outgrows one machine, the natural evolution is to partition learners across servers by id, move audio generation and speech recognition to separate services or to the client, and keep the accounts store as the only shared database.
+
+## Appendices
+
+### Appendix A — Glossary
+
+| Term | Definition |
+|---|---|
+| JLPT | Japanese-Language Proficiency Test; five levels from N5 (easiest) to N1 (hardest) |
+| Kana | The Japanese syllabaries: hiragana (native words, grammar) and katakana (loanwords) |
+| Kanji | Chinese characters used in Japanese; each has one or more readings |
+| Furigana | Small kana printed above kanji to show their reading; rendered with HTML `<ruby>` |
+| Romaji | Japanese written in Latin letters (e.g. *gakkou*) |
+| Mora | The unit of Japanese timing and pitch (e.g. が・っ・こ・う is four morae) |
+| Pitch accent | The high/low melody of Tokyo Japanese that distinguishes words like 雨 and 飴 |
+| Accent phrase | A word with its particles, the unit within which pitch rises and falls |
+| Shadowing | Repeating audio immediately after hearing it to copy its sound and melody |
+| SRS | Spaced-repetition system: reviews scheduled just before an item would be forgotten |
+| FSRS | Free Spaced Repetition Scheduler, the algorithm used by `app/srs.py` |
+| Sensei | The application's AI tutor persona (text chat and Talk mode) |
+| Talk mode | Spoken role-play conversation with Sensei |
+| Edition | Run mode selected by `TUTOR_MODE`: `local` (one learner) or `cloud` (website) |
+| Learner database | A learner's SQLite file: `data/tutor.db` or `data/users/<id>.db` |
+| SSE | Server-Sent Events: a streamed HTTP response of `data:` lines |
+| VOICEVOX | Free Japanese text-to-speech engine with character voices, run locally |
+| Whisper / faster-whisper | OpenAI's speech-recognition model and its CTranslate2 implementation |
+| UniDic / fugashi | Japanese morphological dictionary and the Python wrapper for MeCab that uses it |
+| JMdict / KANJIDIC2 / KanjiVG | Open Japanese–English dictionary, kanji dictionary and stroke-order data |
+| DTW | Dynamic time warping: aligns two recordings that were spoken at different speeds |
+| MFCC | Mel-frequency cepstral coefficients: features describing the sound of speech, used for alignment |
+| YIN | A pitch-detection algorithm used to track the learner's voice pitch |
+| Semitone | One twelfth of an octave; pitch differences are compared in semitones |
+| ASGI | Asynchronous Server Gateway Interface, the Python protocol between Uvicorn and FastAPI |
+
+### Appendix B — Technology stack
+
+*Table 51 — Runtime dependencies (`requirements.txt`, pinned).*
+
+| Package | Version | Role |
+|---|---|---|
+| fastapi | 0.165.0 | Web framework, validation (Pydantic), OpenAPI |
+| uvicorn[standard] | 0.54.0 | ASGI server |
+| fsrs | 6.3.3 | Spaced-repetition scheduler |
+| python-dotenv | 1.2.4 | Loads `.env` |
+| httpx | 0.28.1 | HTTP client for LLM providers and VOICEVOX; `TestClient` |
+| fugashi | 1.5.2 | MeCab wrapper for Japanese segmentation |
+| unidic-lite | 1.0.8 | UniDic dictionary for fugashi |
+| python-multipart | 0.0.34 | Multipart parsing for recordings |
+| faster-whisper | 1.2.1 | Speech recognition (pulls in CTranslate2 and NumPy) |
+| av | 19.0.2 | Audio decoding (PyAV, bundles FFmpeg); pinned because newer resolutions built from source on Windows |
+
+*Table 52 — Platform, services and front end.*
+
+| Layer | Technology |
+|---|---|
+| Language and runtime | Python 3.11+ (developed on 3.12), Windows 11 |
+| Storage | SQLite (Python `sqlite3`), JSON and TSV files |
+| Front end | HTML5, CSS custom properties, vanilla ES2020+ JavaScript, Web Audio, MediaRecorder, Web Speech synthesis, Canvas, SVG |
+| Fonts | IBM Plex Serif, Inter, JetBrains Mono, Noto Sans JP (Google Fonts) |
+| AI | Google Gemini API (OpenAI-compatible endpoint); Ollama (local) |
+| Speech | VOICEVOX engine (Windows CPU build; 0.26.2 on the development machine); faster-whisper `small` |
+| Tooling | Git, GitHub; `unittest`; content self-checks |
+
+### Appendix C — Configuration reference
+
+Environment variables are listed in Table 6. The following constants in code control behaviour and are the values to look for when tuning.
+
+*Table 53 — Important constants.*
+
+| Constant | Value | Location | Effect |
+|---|---|---|---|
+| `HISTORY_LIMIT` | 20 | `chat_api.py` | Messages sent to the model |
+| `BUSY_COOLDOWN` | 300 s | `chat_api.py`, `story.py` | How long an overloaded model is skipped |
+| `first_byte_timeout` | 20 s Gemini, 180 s Ollama, 60 s stories | `llm.py`, `story.py` | Read timeout for model responses |
+| `temperature` | 0.6 | `llm.stream_chat` | Sampling temperature |
+| `SESSION_COOKIE` / `SESSION_DAYS` | `kotozuki_session` / 30 | `accounts.py` | Website session cookie and lifetime |
+| `PUBLIC_API` | `/api/app`, `/api/credits` | `edition.py` | Routes open without a session |
+| `desired_retention` | 0.9 | `srs.py` | FSRS target recall |
+| `SLOW_ANSWER_MS` | 6,000 | `srs.py` | Kana answers slower than this rate `Hard` |
+| `REVIEW_GAP` | 12 h | `kanji_api.py` | Minimum gap before a drawing re-grades a kanji not yet due |
+| `NEW_WORDS` / `RETRIES` / `REVIEW_SECONDS` | 10 / 5 / 10 s | `plan_api.py` | Daily plan targets and estimates |
+| `MIN_KNOWN` / `NEW_WORDS` / `MAX_REWRITES` / `MAX_LISTED` / `MAX_OTHER` | 25 / 3 / 2 / 900 / 0.05 | `story.py` | Story unlock and verification |
+| `MAX_AUDIO_BYTES` | 10 MB | `speech_api.py` | Recording size limit |
+| `MODEL_SIZE` | `small` | `speech.py` | Whisper model |
+| `MATCH_ST` / `CLOSE_ST` / `SHAPE_R` / `SHAPE_RANGE` / `OFF_ST` | 1.5 / 2.5 / 0.8 / 0.4 / 2.0 | `pitch.py` | Pitch verdict thresholds |
+| `KEEP` / `KEEP_BEFORE_RESTORE` / `MAX_UPLOAD` | 14 / 5 / 500 MB | `backup_api.py` | Backup retention and restore limit |
+| `DEFAULT_SPEAKER_NAME` | 四国めたん | `tts.py` | Default VOICEVOX voice |
+| `ACTIVITY_DAYS` | 30 | `progress_api.py` | Days in the activity chart |
+
+### Appendix D — Directory and file map
+
+```
+.
+├── app/
+│   ├── main.py            FastAPI app: lifespan, middleware, routers, GET /
+│   ├── config.py          .env loading; TUTOR_MODE, data paths
+│   ├── db.py              learner schema, migrations, per-request database, connect()
+│   ├── edition.py         LearnerDatabase middleware, local_only, GET /api/app
+│   ├── accounts.py        website users and sessions (data/accounts.db)
+│   ├── chat_api.py        chats, Talk chats, SSE replies, model settings, furigana
+│   ├── llm.py             OpenAI-compatible streaming client (Gemini, Ollama)
+│   ├── tutor.py           Sensei's system prompt; mistake-log parsing
+│   ├── talk.py            Talk scenarios, spoken prompt, reply parsing
+│   ├── story.py, story_api.py          daily stories
+│   ├── kana.py, kana_api.py            kana tables, unlock, reviews
+│   ├── lessons.py, lessons_api.py      150 lessons
+│   ├── deck_api.py                     dictionary lookup, words, mistakes, reviews
+│   ├── kanji.py, kanji_meanings.py, kanji_api.py   kanji index and study
+│   ├── words.py, words_api.py, jlpt_words.tsv      JLPT word lists
+│   ├── reading.py, reading_api.py      reading passages
+│   ├── listening.py, listening_api.py  listening items
+│   ├── missed_api.py                   questions to retry
+│   ├── quiz.py, quiz_api.py            generated quizzes
+│   ├── mock.py, mock_api.py            mock tests
+│   ├── plan_api.py, progress_api.py    today's plan, dashboard
+│   ├── pitch.py, pitch_api.py          pitch-accent shadowing
+│   ├── speech.py, speech_api.py        Whisper transcription, comparison
+│   ├── tts.py, tts_api.py              VOICEVOX control, cached synthesis
+│   ├── furigana.py, dictionary.py, checks.py, srs.py
+│   ├── backup_api.py                   backups (local edition)
+│   ├── credits.py, credits_api.py      credits page, CREDITS.md
+│   └── static/            index.html, app.js, style.css, logo.svg
+├── tests/                 test_editions.py (python -m unittest)
+├── docs/                  this annex, its diagrams and build tools
+├── data/                  runtime data (git-ignored), see Table 7
+├── requirements.txt, run.bat, .env.example
+└── README.md, CONTRIBUTING.md, CREDITS.md, LICENSE (AGPL-3.0)
+```
+
+### Appendix E — Architectural decision records
+
+**ADR-01 FastAPI monolith serving a static SPA.** *Context:* the first users install the app on their own PC. *Decision:* one Python process serving both the API and the static front end, started by one command. *Consequences:* trivial installation and debugging; all features scale together; CPU-heavy features share the process with the API.
+
+**ADR-02 SQLite with schema in code.** *Context:* single-learner data, no administrator. *Decision:* SQLite via `sqlite3`, idempotent `SCHEMA` plus additive `MIGRATIONS`, applied automatically. *Consequences:* zero setup and easy backups (one file); limited migration expressiveness; no ORM layer to maintain.
+
+**ADR-03 One database per learner for the website.** *Context:* the website needs many learners; the code has more than 70 query sites without user filters. *Decision:* each learner gets their own SQLite file with the same schema; a shared `accounts.db` holds identities and sessions. *Alternatives:* PostgreSQL with a `user_id` on every table (rejected: rewrite of every query, risk of a missed filter, cost of a database server within a 30 USD/month budget). *Consequences:* isolation by construction; export or deletion is one file; cross-learner analytics need a script over files; scaling beyond one server means partitioning learners.
+
+**ADR-04 Edition switch through a context variable.** *Decision:* `TUTOR_MODE` selects the edition; an ASGI middleware sets a `ContextVar` with the learner's database for the whole request, and `connect()` reads it; without it, the website edition raises `NoLearner`. *Consequences:* no signature changes across the code; behaviour preserved in thread-pool endpoints and streams (tested); implicit context must be understood by contributors (documented in CONTRIBUTING.md).
+
+**ADR-05 One OpenAI-compatible client for all providers.** *Decision:* a small `httpx` client streams `chat/completions` from Gemini's OpenAI-compatible endpoint and from Ollama. *Context:* the official SDK's streaming hung with Gemini during development. *Consequences:* one code path, provider differences in a dataclass; provider-specific features (structured output, token usage reporting) are not used.
+
+**ADR-06 Readings from a morphological analyser.** *Decision:* every reading shown to the learner comes from fugashi/UniDic plus hand-written context rules, never from the language model; content modules carry full kana readings so the analyser's output can be checked. *Consequences:* reliable furigana and romaji; ongoing work to add rules for analyser mistakes (counters, dates, set phrases).
+
+**ADR-07 Local CPU speech engines.** *Decision:* VOICEVOX for synthesis and faster-whisper `small` in int8 on the CPU for recognition. *Consequences:* free, private and offline-capable; seconds of latency per new sentence; heavy downloads (≈ 4 GB engine, ≈ 480 MB model). For the website, pre-rendered audio and browser- or Gemini-based recognition are planned.
+
+**ADR-08 FSRS for spaced repetition.** *Decision:* the `fsrs` package with desired retention 0.9; the full card state is stored as JSON with `state`, `stability` and `due_ts` copied to columns for queries. *Consequences:* modern scheduling with little code; ratings derived from correctness and answer time for kana, self-ratings elsewhere.
+
+### Appendix F — Document generation and references
+
+This annex is maintained as Markdown (`docs/TECHNICAL_ANNEX.md`) with Mermaid diagrams, which GitHub renders directly. The PDF (`docs/TECHNICAL_ANNEX.pdf`) is generated by `docs/tools/build_annex.py`: it converts the Markdown to HTML with Python-Markdown, renders the Mermaid diagrams in headless Microsoft Edge or Google Chrome, prints A4 pages through the browser's DevTools protocol, adds the table of contents page numbers, running header and footer and PDF bookmarks with PyMuPDF, and exports each diagram's source (`.mmd`) and rendering (`.svg`) to `docs/diagrams/`.
+
+**References.**
+
+- Source code at the baseline commit, in particular `app/db.py`, `app/edition.py`, `app/accounts.py`, `app/chat_api.py`, `app/llm.py`.
+- `README.md` (features, setup), `CONTRIBUTING.md` (checks, conventions), `CREDITS.md` (licences), `.env.example` (configuration).
+- FastAPI, Starlette, SQLite, FSRS, faster-whisper and VOICEVOX documentation for the libraries named in Appendix B.

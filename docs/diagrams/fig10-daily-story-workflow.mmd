@@ -1,0 +1,11 @@
+flowchart TB
+  A["POST /api/story {topic?}"] --> B{"≥ 25 saved words?"}
+  B -- no --> E1["400 Save at least 25 words first"]
+  B -- yes --> C["pick 3 new words at the learner's level<br/>prompt with up to 900 known words + topic"]
+  C --> D["AI writes story JSON<br/>(lines, translations, 4-choice questions)"]
+  D --> F["check_text: analyse every word;<br/>particles, endings, numbers, names are free"]
+  F --> G{"unknown words > 5%<br/>and rewrites < 2?"}
+  G -- yes --> H["ask the AI to replace the listed words"] --> D
+  G -- no --> I["keep the best attempt"]
+  I --> J["verify_questions: AI answers again from the story alone;<br/>keep only questions answered identically"]
+  J --> K["INSERT stories (data, coverage, level)"]

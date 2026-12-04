@@ -1,0 +1,16 @@
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant A as pitch_api.check
+  participant T as tts / VOICEVOX
+  participant P as pitch.analyse
+  participant D as Learner DB
+  B->>A: multipart audio for unit key (e.g. ame-0, n5-03-1)
+  A->>T: target(text, speaker): /audio_query → accent phrases, mora pitches
+  A->>T: synthesize(text, speaker, speed) → model WAV (cached)
+  A->>P: analyse(target, model WAV, recording)
+  P->>P: decode → trim to speech → MFCC + DTW alignment → YIN pitch per mora
+  P->>P: compare each phrase in semitones (centred): match / close / off
+  P-->>A: phrases, contour, score 0–100
+  A->>D: INSERT pitch_attempts(ref, score)
+  A-->>B: {score, best, phrases, contour}

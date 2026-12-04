@@ -1,0 +1,20 @@
+sequenceDiagram
+  autonumber
+  participant U as Learner
+  participant B as Browser (renderTalkChat)
+  participant S as /api/speech/transcribe
+  participant C as /api/chats/{id}/messages
+  participant V as /api/tts (VOICEVOX)
+  U->>B: speaks
+  B->>B: recordTurn(): MediaRecorder + AnalyserNode VAD<br/>stop after 1.3 s pause (10 s silence gives up, 25 s max)
+  B->>S: multipart audio (≤ 10 MB)
+  S-->>B: {"text", "segments"}
+  B->>C: POST {content: text}
+  loop SSE deltas
+    C-->>B: delta text
+    B->>B: extract the JA: part, queue each complete sentence
+    B->>V: GET /api/tts?text=sentence (in order)
+    V-->>B: WAV (browser voice if the engine is down)
+  end
+  C-->>B: done {message.talk: ja, en, say, tip, segments, romaji}
+  B->>B: speech queue finishes → listen again

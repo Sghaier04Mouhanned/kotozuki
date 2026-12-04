@@ -375,6 +375,7 @@ app/
   static/       web UI (HTML/CSS/JS)
 data/           your progress database (git-ignored)
 tests/          tests for the two editions (python -m unittest)
+docs/           technical annex (TECHNICAL_ANNEX.md and .pdf), its diagrams and build tools
 ```
 
 ## Contributing

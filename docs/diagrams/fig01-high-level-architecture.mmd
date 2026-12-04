@@ -1,0 +1,15 @@
+flowchart LR
+  B["<b>Learner's browser</b><br/>single-page app<br/>MediaRecorder<br/>Web Speech (fallback voice)"]
+  subgraph S["Uvicorn process · FastAPI app"]
+    MW["Middleware<br/>LearnerDatabase<br/>cache revalidation"] --> API["86 JSON API routes<br/>20 routers"]
+    API --> DOM["Domain modules<br/>lessons · srs · quiz<br/>mock · story · pitch"]
+    API --> LANG["Language services<br/>furigana · dictionary"]
+    API --> STT["Speech recognition<br/>faster-whisper (CPU)"]
+  end
+  B -- "JSON · SSE · audio" --> MW
+  DOM --> DB[("data/tutor.db")]
+  LANG --> REF[("jmdict.db · kanji.json<br/>KanjiVG")]
+  API ---> CACHE[("data/tts_cache")]
+  API --->|"HTTP"| VV["VOICEVOX engine<br/>:50021"]
+  API --->|"HTTPS"| GEM["Google Gemini API"]
+  API --->|"HTTP"| OLL["Ollama :11434"]

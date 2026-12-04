@@ -1,0 +1,13 @@
+flowchart LR
+  K["Kana trainer<br/>unlock group"] --> RV
+  LS["Lesson<br/>complete"] -- "lesson vocabulary" --> RV
+  WL["Word lists<br/>learn"] -- "vocab (source jlpt)" --> RV
+  KJ["Kanji<br/>learn"] --> RV
+  DI["Dictionary lookup<br/>save word"] --> RV
+  SE["Sensei / Talk<br/>corrections"] -- "mistakes" --> RV
+  RV["Review deck<br/>FSRS schedule"] --> PR
+  PR["Practice<br/>reading · listening · quiz · stories · pitch"] -- "missed words, key words" --> RV
+  PR --> MT["Mock test<br/>estimated JLPT score"]
+  MT -- "wrong answers" --> MS["Mistakes page<br/>retry"]
+  PR -- "wrong answers" --> MS
+  PL["Today's plan"] -. "reads progress" .-> K & LS & WL & RV & PR & MS

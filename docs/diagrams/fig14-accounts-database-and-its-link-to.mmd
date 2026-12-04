@@ -1,0 +1,17 @@
+erDiagram
+  users ||--o{ sessions : "user_id (cascade)"
+  users ||..|| LEARNER_DB_FILE : "data/users/{id}.db"
+  users {
+    INTEGER id PK
+    TEXT email UK "COLLATE NOCASE"
+    REAL created_at
+  }
+  sessions {
+    TEXT token_hash PK "sha256 of the cookie token"
+    INTEGER user_id FK
+    REAL created_at
+    REAL expires_at
+  }
+  LEARNER_DB_FILE {
+    file schema "same 19 tables as tutor.db"
+  }

@@ -1,0 +1,15 @@
+flowchart TB
+  A["Learner message stored"] --> B["Load last 20 messages"]
+  B --> C{"Talk chat?"}
+  C -- no --> D["tutor.system_prompt:<br/>persona + kana/lesson progress<br/>+ level rule + romaji rule<br/>(+ lesson brief)"]
+  C -- yes --> E["talk.system_prompt:<br/>scene + spoken style + format<br/>+ corrections rules"]
+  D --> F["append reminder to the last user message<br/>(copy sent to the model only)"]
+  E --> F
+  F --> G["choose model: learner setting (local)<br/>or server_choice (website)"]
+  G --> H["stream_chat → provider"]
+  H --> I["hide reasoning and mistake log while streaming"]
+  I --> J{"retryable error before any text?"}
+  J -- yes --> K["fallback model, 300 s cooldown"] --> H
+  J -- no --> L["split_corrections → reply + corrections"]
+  L --> M["keep corrections whose 'wrong' text is in the learner's message (max 3)"]
+  M --> N["save reply; save mistakes + review cards"]

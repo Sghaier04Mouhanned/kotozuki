@@ -1,0 +1,11 @@
+stateDiagram-v2
+  [*] --> Waiting: lifespan start (local edition)
+  Waiting --> Checking: every 3600 s
+  Checking --> Skipped: today's copy exists or no database yet
+  Checking --> Copying: sqlite3 backup API to tutor-YYYY-MM-DD.db.part
+  Copying --> Pruning: rename .part → .db
+  Pruning --> Waiting: keep newest 14
+  Skipped --> Waiting
+  Copying --> Failed: exception
+  Failed --> Waiting: print error, continue
+  Waiting --> [*]: lifespan shutdown (task cancelled)

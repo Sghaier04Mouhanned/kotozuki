@@ -1,0 +1,6 @@
+stateDiagram-v2
+  [*] --> Started: POST /api/mock/{level}/start<br/>build(), store data, return public copy
+  Started --> Finished: POST /api/mock/{id}/submit<br/>score(), store result, log attempts
+  Started --> Started: abandoned (still counts as "seen")
+  Finished --> Finished: second submit → 409
+  Finished --> [*]: GET /api/mock/{id} (review)
