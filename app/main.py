@@ -23,7 +23,7 @@ async def lifespan(_app: FastAPI):
     tts.stop()
 
 
-app = FastAPI(title="Japanese Tutor", lifespan=lifespan)
+app = FastAPI(title="Kotozuki", lifespan=lifespan)
 
 
 @app.middleware("http")

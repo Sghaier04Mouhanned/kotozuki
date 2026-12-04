@@ -10,7 +10,8 @@ from . import listening, tts
 from .config import ROOT
 
 LICENCE = {"name": "GNU AGPL-3.0", "url": "https://www.gnu.org/licenses/agpl-3.0.html"}
-INTRO = ("This app is free software under the GNU AGPL-3.0. It is built on the work of the people "
+SOURCE = "https://github.com/Sghaier04Mouhanned/kotozuki"
+INTRO = ("Kotozuki is free software under the GNU AGPL-3.0. It is built on the work of the people "
          "and projects below. Thank you to all of them.")
 
 

@@ -4955,7 +4955,8 @@ async function renderCredits() {
   const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
   body.replaceChildren(
     el("h2", {}, "Credits"),
-    el("p", { class: "muted credits-intro" }, data.intro, " Licence: ", link(data.licence.url, data.licence.name), "."),
+    el("p", { class: "muted credits-intro" }, data.intro, " Licence: ", link(data.licence.url, data.licence.name),
+      ". Source code: ", link(data.source, data.source.replace("https://", "")), "."),
     ...data.sections.map(section => el("section", { class: "credits-section" },
       el("h3", {}, section.title),
       section.note ? el("p", { class: "hint" }, section.note) : "",

@@ -1,7 +1,8 @@
-# 日本語 Tutor
+# Kotozuki 言月
 
-A personal Japanese tutor that runs in the browser, built for going from zero to
-passing the JLPT (N5, then N4, N3, N2 and N1), powered by a free AI API or a local model.
+Kotozuki (言月, "word moon") is a Japanese tutor that runs in the browser, built for going
+from zero to passing the JLPT (N5, then N4, N3, N2 and N1), powered by a free AI API or a
+local model.
 
 ## Features
 

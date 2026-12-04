@@ -18,5 +18,5 @@ async def get_credits():
                 selected = next((v["name"] for v in await tts.speakers() if v["id"] == speaker), None)
         except httpx.HTTPError:
             pass
-    return {"intro": credits.INTRO, "licence": credits.LICENCE, "sections": credits.SECTIONS,
+    return {"intro": credits.INTRO, "licence": credits.LICENCE, "source": credits.SOURCE, "sections": credits.SECTIONS,
             "voices": credits.voice_names(selected)}
