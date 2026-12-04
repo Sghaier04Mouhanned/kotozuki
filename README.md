@@ -345,6 +345,7 @@ app/
   story_api.py  write, read, answer and save words from daily stories
   pitch.py      pitch-accent shadowing: model melody, pitch tracking, alignment, comparison
   pitch_api.py  word pairs and lesson lines to shadow; checks a recording
+  credits.py    who and what the app is built on: the Credits page and CREDITS.md (+ credits_api.py)
   talk.py       talk mode: scenarios, the spoken-conversation prompt, reply parsing
   speech.py     Whisper transcription and shadowing comparison (+ speech_api.py)
   tts.py        VOICEVOX engine control and cached speech synthesis (+ tts_api.py)
@@ -356,3 +357,14 @@ app/
   static/       web UI (HTML/CSS/JS)
 data/           your progress database (git-ignored)
 ```
+
+## Contributing
+
+Fixes to readings, voices and content are very welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+The app is free software under the [GNU AGPL-3.0](LICENSE): you may use, change and share it,
+and if you run a changed version for other people, for example as a website, you must offer
+them its source code under the same licence. It is built on the work of many people and
+projects; see [CREDITS.md](CREDITS.md), also shown on the app's Credits page.

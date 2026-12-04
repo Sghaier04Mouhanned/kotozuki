@@ -267,6 +267,7 @@ const views = {
   story: renderStory,
   pitch: renderPitch,
   talk: renderTalk,
+  credits: renderCredits,
 };
 
 let lastHash = null;
@@ -4944,6 +4945,24 @@ function voiceSettingsRow() {
       credit);
   })();
   return row;
+}
+
+/* ================= credits ================= */
+
+async function renderCredits() {
+  const body = $("#credits-body");
+  const data = await api.get("/api/credits");
+  const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
+  body.replaceChildren(
+    el("h2", {}, "Credits"),
+    el("p", { class: "muted credits-intro" }, data.intro, " Licence: ", link(data.licence.url, data.licence.name), "."),
+    ...data.sections.map(section => el("section", { class: "credits-section" },
+      el("h3", {}, section.title),
+      section.note ? el("p", { class: "hint" }, section.note) : "",
+      section.voices ? el("p", { class: "credits-voices", lang: "ja" }, data.voices.map(v => `VOICEVOX:${v}`).join("、")) : "",
+      el("ul", { class: "credits-list" }, section.items.map(item => el("li", {},
+        link(item.url, item.name), " ", el("span", { class: "muted" }, `by ${item.by}`), ": ", item.use, ".",
+        el("span", { class: "credits-licence" }, item.licence)))))));
 }
 
 /* ================= boot ================= */

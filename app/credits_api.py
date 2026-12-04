@@ -1,0 +1,22 @@
+"""The Credits page: what the app is built on (app/credits.py) and the voices it speaks with."""
+
+import httpx
+from fastapi import APIRouter
+
+from . import credits, tts, tts_api
+
+router = APIRouter(prefix="/api/credits", tags=["credits"])
+
+
+@router.get("")
+async def get_credits():
+    speaker, _speed = tts_api._settings()
+    selected = None
+    if speaker is not None:
+        try:
+            if await tts.running():
+                selected = next((v["name"] for v in await tts.speakers() if v["id"] == speaker), None)
+        except httpx.HTTPError:
+            pass
+    return {"intro": credits.INTRO, "licence": credits.LICENCE, "sections": credits.SECTIONS,
+            "voices": credits.voice_names(selected)}

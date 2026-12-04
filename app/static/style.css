@@ -769,6 +769,26 @@ kbd {
 .story-page.no-romaji .story-romaji, .story-page.no-english .story-en { display: none; }
 .story-say { padding: .25rem .5rem; }
 
+/* credits */
+.site-footer {
+  max-width: 1040px; margin: 0 auto; padding: 0 1rem 2rem;
+  display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; justify-content: center;
+  color: var(--muted-page); font-size: .8rem;
+}
+.site-footer a { color: var(--muted-page); }
+.site-footer a:hover { color: var(--accent); }
+.credits-intro { max-width: 46rem; margin: .5rem 0 0; }
+.credits-section { margin-top: 1.75rem; }
+.credits-section h3 { margin: 0; font-size: 1.05rem; }
+.credits-voices { font-family: var(--jp); margin: .6rem 0 0; line-height: 1.8; }
+.credits-list { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; gap: .55rem; }
+.credits-list li { line-height: 1.5; font-size: .92rem; }
+.credits-list a { color: var(--accent); }
+.credits-licence {
+  display: inline-block; margin-left: .5rem; padding: .05rem .45rem; border-radius: 6px;
+  font-family: var(--mono); font-size: .7rem; color: var(--muted); background: var(--surface-2);
+}
+
 /* talk mode */
 .talk-invite {
   display: flex; align-items: center; gap: .8rem; margin-top: .75rem; padding: .8rem 1rem; text-align: left;

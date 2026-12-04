@@ -1,0 +1,55 @@
+# Credits
+
+This app is free software under the GNU AGPL-3.0 (see [LICENSE](LICENSE)). It is built on the work of the people and projects below. Thank you to all of them.
+
+## Voices
+
+Each VOICEVOX character's voice has its own terms, and they ask to be credited like this:
+
+VOICEVOX:四国めたん、VOICEVOX:九州そら、VOICEVOX:春日部つむぎ、VOICEVOX:玄野武宏、VOICEVOX:青山龍星, and VOICEVOX:(character name) for the voice picked in Sensei's ⚙ settings.
+
+- [VOICEVOX](https://voicevox.hiroshiba.jp/) by Hiroshiba and the VOICEVOX contributors: reads lessons, listening items and Sensei's replies aloud. Licence: engine LGPL-3.0; voices under each character's terms.
+
+## Dictionary and study data
+
+The app's cleaned JLPT word list (app/jlpt_words.tsv) combines the lists below with JMdict and is shared under CC BY-SA 4.0.
+
+- [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project) by the Electronic Dictionary Research and Development Group (EDRDG): word lookups, readings and meanings. Licence: CC BY-SA 4.0.
+- [KANJIDIC2](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project) by EDRDG: kanji readings, meanings and stroke counts. Licence: CC BY-SA 4.0.
+- [KanjiVG](https://kanjivg.tagaini.net/) by Ulrich Apel and contributors: kanji stroke order. Licence: CC BY-SA 3.0.
+- [JLPT vocabulary lists](http://www.tanos.co.uk/jlpt/) by Jonathan Waller (tanos.co.uk): the N5–N1 word lists. Licence: CC BY.
+- [open-anki-jlpt-decks](https://github.com/jamsinclair/open-anki-jlpt-decks) by jamsinclair: the word lists in a machine-readable form. Licence: MIT.
+
+## Speech and Japanese text
+
+- [Whisper](https://github.com/openai/whisper) by OpenAI: speech recognition for the 🎤 buttons and Talk. Licence: MIT.
+- [faster-whisper](https://github.com/SYSTRAN/faster-whisper) by SYSTRAN: runs Whisper on your own computer. Licence: MIT.
+- [fugashi](https://github.com/polm/fugashi) by Paul O'Leary McCann: splits Japanese into words for furigana, romaji and word checks. Licence: MIT.
+- [UniDic (unidic-lite)](https://github.com/polm/unidic-lite) by NINJAL, packaged by Paul O'Leary McCann: the dictionary behind fugashi. Licence: BSD.
+- [FSRS](https://github.com/open-spaced-repetition/py-fsrs) by Open Spaced Repetition: schedules your reviews. Licence: MIT.
+
+## AI models
+
+- [Google Gemini](https://ai.google.dev/gemini-api/terms) by Google: Sensei and daily stories, when Gemini is chosen. Licence: Gemini API terms.
+- [Ollama](https://ollama.com) by Ollama: runs local models on your own computer. Licence: MIT; each model has its own licence.
+
+## Software
+
+- [FastAPI](https://fastapi.tiangolo.com) by Sebastián Ramírez: the web framework. Licence: MIT.
+- [Uvicorn](https://www.uvicorn.org) by Encode: the web server. Licence: BSD-3-Clause.
+- [HTTPX](https://www.python-httpx.org) by Encode: talks to the AI and voice engines. Licence: BSD-3-Clause.
+- [NumPy](https://numpy.org) by the NumPy developers: pitch tracking and audio maths. Licence: BSD-3-Clause.
+- [PyAV](https://github.com/PyAV-Org/PyAV) by the PyAV contributors: decodes recordings (it includes FFmpeg, LGPL). Licence: BSD-3-Clause.
+- [python-multipart](https://github.com/Kludex/python-multipart) by Andrew Dunham and Marcelo Trylesinski: reads uploaded recordings. Licence: Apache-2.0.
+- [python-dotenv](https://github.com/theskumar/python-dotenv) by Saurabh Kumar and contributors: reads settings from .env. Licence: BSD-3-Clause.
+
+## Fonts
+
+Served by Google Fonts.
+
+- [Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP) by Google and Adobe: Japanese text. Licence: SIL Open Font License 1.1.
+- [Inter](https://rsms.me/inter/) by Rasmus Andersson: English text. Licence: SIL Open Font License 1.1.
+- [IBM Plex Serif](https://github.com/IBM/plex) by IBM: headings. Licence: SIL Open Font License 1.1.
+- [JetBrains Mono](https://www.jetbrains.com/lp/mono/) by JetBrains: labels and figures. Licence: SIL Open Font License 1.1.
+
+This file is written by `python -m app.credits` from app/credits.py, which also feeds the app's Credits page.
