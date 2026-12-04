@@ -323,11 +323,28 @@ Then open http://127.0.0.1:8000.
 Audio uses your browser's built-in Japanese voice. Microsoft Edge has the best
 ones on Windows; in Chrome, the "Google 日本語" voice works well.
 
+## Local app and website
+
+The same code runs in two editions, chosen with `TUTOR_MODE` in `.env`:
+
+- **local** (the default): the app on your own computer, as described above. Nothing to sign
+  in to; your progress is in `data/tutor.db`, and you choose the AI models and manage backups.
+- **cloud**: the website. Each signed-in learner gets a database of their own
+  (`data/users/<id>.db`, with the same tables as `tutor.db`), so one learner's data can never
+  show up for another. The server chooses the AI model, and the settings that only make sense
+  on your own computer (models, restoring a database file) are switched off. Learners can
+  still download their data.
+
+`python -m unittest` checks both editions, including that two website learners never see
+each other's data.
+
 ## Project layout
 
 ```
 app/
   main.py       FastAPI app
+  edition.py    local app or website: routes each website request to its learner's database
+  accounts.py   website learners and sign-in sessions (data/accounts.db)
   chat_api.py   Sensei chat endpoints (chats, streaming replies, model settings)
   tutor.py      Sensei's instructions, built from your progress
   llm.py        OpenAI-compatible client for Gemini and Ollama
@@ -354,9 +371,10 @@ app/
   kana_api.py   kana endpoints (groups, unlock, review, stats)
   kana.py       kana tables and answer checking
   srs.py        FSRS spaced-repetition wrapper
-  db.py         SQLite schema
+  db.py         SQLite schema; which database the current request uses
   static/       web UI (HTML/CSS/JS)
 data/           your progress database (git-ignored)
+tests/          tests for the two editions (python -m unittest)
 ```
 
 ## Contributing

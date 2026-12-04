@@ -149,6 +149,21 @@ async def default_model(provider: Provider) -> str | None:
     return models[0] if models else None
 
 
+_server_model: str | None = None
+
+
+async def server_choice() -> tuple[Provider, str]:
+    """The website's model, the same for every learner: Gemini, with GEMINI_MODEL or the
+    preferred Flash model (looked up once)."""
+    global _server_model
+    provider = PROVIDERS["gemini"]
+    if not _server_model:
+        _server_model = await default_model(provider)
+        if not _server_model:
+            raise LLMError("Sensei isn't available right now. Try again in a few minutes.")
+    return provider, _server_model
+
+
 _THINK_TAG = "<think>"
 
 

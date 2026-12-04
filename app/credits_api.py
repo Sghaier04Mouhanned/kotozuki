@@ -3,14 +3,14 @@
 import httpx
 from fastapi import APIRouter
 
-from . import credits, tts, tts_api
+from . import credits, db, tts, tts_api
 
 router = APIRouter(prefix="/api/credits", tags=["credits"])
 
 
 @router.get("")
 async def get_credits():
-    speaker, _speed = tts_api._settings()
+    speaker = tts_api._settings()[0] if db.has_database() else None
     selected = None
     if speaker is not None:
         try:

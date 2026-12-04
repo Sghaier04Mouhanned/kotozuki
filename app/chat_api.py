@@ -1,11 +1,12 @@
 import json
 import time
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import checks, deck_api, furigana, lessons, llm, story, talk, tutor
+from . import checks, config, deck_api, furigana, lessons, llm, story, talk, tutor
+from .edition import local_only
 from .db import connect, get_setting, set_setting
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -19,6 +20,8 @@ _busy_until: dict[tuple[str, str], float] = {}
 # ---------- provider settings ----------
 
 async def _current_llm() -> tuple[llm.Provider, str]:
+    if config.CLOUD:
+        return await llm.server_choice()
     with connect() as conn:
         provider_id = get_setting(conn, "llm.provider", "gemini")
         model = get_setting(conn, "llm.model")
@@ -34,6 +37,10 @@ async def _current_llm() -> tuple[llm.Provider, str]:
 
 @router.get("/llm/status")
 def llm_status():
+    if config.CLOUD:  # the server chooses; learners only see which AI Sensei uses
+        gemini = llm.PROVIDERS["gemini"]
+        return {"providers": [{"id": "gemini", "label": "Google Gemini", "configured": llm.is_configured(gemini)}],
+                "current": {"provider": "gemini", "model": None}, "locked": True}
     with connect() as conn:
         current = {
             "provider": get_setting(conn, "llm.provider", "gemini"),
@@ -45,10 +52,11 @@ def llm_status():
             for p in llm.PROVIDERS.values()
         ],
         "current": current,
+        "locked": False,
     }
 
 
-@router.get("/llm/models")
+@router.get("/llm/models", dependencies=[Depends(local_only)])
 async def llm_models(provider: str):
     if provider not in llm.PROVIDERS:
         raise HTTPException(404, "unknown provider")
@@ -63,7 +71,7 @@ class LLMSettings(BaseModel):
     model: str = Field(min_length=1, max_length=200)
 
 
-@router.put("/llm/settings")
+@router.put("/llm/settings", dependencies=[Depends(local_only)])
 def llm_settings(body: LLMSettings):
     if body.provider not in llm.PROVIDERS:
         raise HTTPException(404, "unknown provider")

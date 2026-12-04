@@ -5,11 +5,12 @@ import json
 import random
 import time
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import furigana, llm, story, words
+from . import config, furigana, llm, story, words
 from .db import connect, get_setting, set_setting
+from .edition import local_only
 from .lessons_api import add_words
 from .listening_api import voices
 from .plan_api import _level, _start_of_today
@@ -50,6 +51,7 @@ def status(conn) -> dict:
             "writer": "gemini" if choice == "gemini" and gemini_ready else "chat",
             "gemini_ready": gemini_ready,
             "chat_model": get_setting(conn, "llm.model") or chat.label,
+            "choose_writer": not config.CLOUD,
             "today": _summary(today) if today else None}
 
 
@@ -93,7 +95,7 @@ class Writer(BaseModel):
     writer: str = Field(pattern="^(gemini|chat)$")
 
 
-@router.post("/writer")
+@router.post("/writer", dependencies=[Depends(local_only)])
 def set_writer(body: Writer):
     with connect() as conn:
         set_setting(conn, "story.writer", body.writer)

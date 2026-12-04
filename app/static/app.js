@@ -541,6 +541,17 @@ function fileSize(bytes) {
 async function renderBackups() {
   const data = await api.get("/api/backup");
   const panel = $("#backup-panel");
+  if (data.website) {
+    panel.replaceChildren(
+      el("div", { class: "panel-head" },
+        el("h2", {}, "Your data"),
+        el("span", { class: "muted" }, fileSize(data.size))),
+      el("p", { class: "muted" }, "Your progress is saved to your account. You can download a copy of it at any time."),
+      el("div", { class: "btn-row backup-actions" },
+        el("a", { class: "btn btn-primary", href: "/api/backup/download", download: "" },
+          el("span", { class: "arrow" }, "Download my data"))));
+    return;
+  }
   const status = el("p", { class: "backup-status", role: "status" });
   const fileInput = el("input", { type: "file", accept: ".db,application/vnd.sqlite3", hidden: true });
 
@@ -2218,7 +2229,7 @@ async function renderStory() {
         : el("p", {}, `A short story using only the ${info.known} words you've studied, plus 3 new ones. ` +
             "Pick a topic or let Sensei choose."),
       chips, topic,
-      el("div", { class: "btn-row" }, write, storyWriterRow(info)),
+      el("div", { class: "btn-row" }, write, info.choose_writer ? storyWriterRow(info) : ""),
       status);
   }
 
@@ -4865,6 +4876,10 @@ async function toggleLlmSettings() {
   panel.hidden = false;
 
   const status = await refreshLlmLabel();
+  if (status.locked) {
+    panel.replaceChildren(el("div", { class: "status muted" }, "Sensei runs on Google Gemini."), voiceSettingsRow());
+    return;
+  }
   const providerSel = el("select", {}, status.providers.map(p =>
     el("option", { value: p.id, selected: p.id === status.current.provider },
       p.configured ? p.label : `${p.label} — no API key`)));

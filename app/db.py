@@ -1,9 +1,12 @@
 import json
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
+from contextvars import ContextVar
+from pathlib import Path
 
-from .config import DB_PATH
+from . import config
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS kana_cards (
@@ -208,18 +211,70 @@ MIGRATIONS = [
 ]
 
 
-def init_db() -> None:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with connect() as conn:
-        had_attempts = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'question_attempts'").fetchone()
-        conn.executescript(SCHEMA)
-        if not had_attempts:
-            _backfill_attempts(conn)
-        for table, column, definition in MIGRATIONS:
-            existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
-            if column not in existing:
-                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+# The database this request reads and writes. The local edition has one (DB_PATH); on the
+# website each request runs against the signed-in learner's own file (app/edition.py).
+_database: ContextVar[Path | None] = ContextVar("database", default=None)
+_ready: set[Path] = set()  # databases whose tables were brought up to date by this process
+_ready_lock = threading.Lock()
+
+
+class NoLearner(RuntimeError):
+    """Website edition, but nobody is signed in for this request."""
+
+
+def database_path() -> Path:
+    path = _database.get()
+    if path is not None:
+        return path
+    if config.CLOUD:
+        raise NoLearner("no learner is signed in for this request")
+    return config.DB_PATH
+
+
+def has_database() -> bool:
+    return _database.get() is not None or not config.CLOUD
+
+
+def ready_database() -> Path:
+    """This request's database, with its tables created or upgraded on first use."""
+    path = database_path()
+    if path not in _ready:
+        init_db(path)
+    return path
+
+
+@contextmanager
+def learner_database(path: Path):
+    """Run the code inside against one learner's database (the website edition)."""
+    token = _database.set(path)
+    try:
+        yield
+    finally:
+        _database.reset(token)
+
+
+def init_db(path: Path | None = None) -> None:
+    """Create the tables, or upgrade a database made by an older version of the app."""
+    path = path or database_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _ready_lock:
+        conn = _open(path)
+        try:
+            if config.CLOUD:
+                conn.execute("PRAGMA journal_mode = WAL")  # readers don't wait for a writer
+            had_attempts = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'question_attempts'").fetchone()
+            conn.executescript(SCHEMA)
+            if not had_attempts:
+                _backfill_attempts(conn)
+            for table, column, definition in MIGRATIONS:
+                existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+                if column not in existing:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+            conn.commit()
+        finally:
+            conn.close()
+        _ready.add(path)
 
 
 def record_attempts(conn, kind: str, source: str, answers: list[tuple[str, int, bool]]) -> None:
@@ -262,11 +317,16 @@ def set_setting(conn, key: str, value: str) -> None:
     )
 
 
-@contextmanager
-def connect():
-    conn = sqlite3.connect(DB_PATH)
+def _open(path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(path, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+@contextmanager
+def connect():
+    conn = _open(ready_database())
     try:
         yield conn
         conn.commit()

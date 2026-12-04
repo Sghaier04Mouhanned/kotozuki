@@ -11,11 +11,13 @@ import time
 from datetime import date, datetime
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 
+from . import config
 from .config import DB_PATH
-from .db import init_db
+from .db import init_db, ready_database
+from .edition import local_only
 
 router = APIRouter(prefix="/api/backup", tags=["backup"])
 
@@ -111,9 +113,12 @@ def _info(p: Path) -> dict:
 
 @router.get("")
 def list_backups():
+    if config.CLOUD:  # the server keeps its own backups; learners can download their data
+        return {"website": True, "size": ready_database().stat().st_size}
     files = sorted((p for p in BACKUP_DIR.glob("tutor-*.db") if _NAME.match(p.name)) if BACKUP_DIR.exists() else [],
                    key=lambda p: p.stat().st_mtime, reverse=True)
     return {
+        "website": False,
         "size": DB_PATH.stat().st_size if DB_PATH.exists() else 0,
         "folder": str(BACKUP_DIR),
         "keep": KEEP,
@@ -124,13 +129,13 @@ def list_backups():
 @router.get("/download")
 def download(background: BackgroundTasks):
     tmp = Path(tempfile.mkdtemp()) / "tutor.db"
-    _copy(DB_PATH, tmp)
+    _copy(ready_database(), tmp)
     background.add_task(shutil.rmtree, tmp.parent, True)
     return FileResponse(tmp, media_type="application/vnd.sqlite3",
                         filename=f"tutor-backup-{datetime.now():%Y-%m-%d-%H%M}.db")
 
 
-@router.post("/restore")
+@router.post("/restore", dependencies=[Depends(local_only)])
 async def restore_upload(request: Request):
     """Restore from a downloaded backup, sent as the raw request body."""
     folder = Path(tempfile.mkdtemp())
@@ -151,7 +156,7 @@ async def restore_upload(request: Request):
     return {"ok": True, "saved_as": saved, "restored_at": time.time()}
 
 
-@router.post("/restore/{name}")
+@router.post("/restore/{name}", dependencies=[Depends(local_only)])
 def restore_daily(name: str):
     """Restore one of the copies in data/backups."""
     if not _NAME.match(name) or not (BACKUP_DIR / name).is_file():

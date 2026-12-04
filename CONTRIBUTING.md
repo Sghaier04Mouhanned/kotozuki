@@ -36,6 +36,12 @@ The study content is written by hand and checked by code. Run the checks for wha
 | the JLPT word list | `python -m app.words` |
 | pitch-accent analysis | `python -m app.pitch` (needs the VOICEVOX engine running) |
 | the credits list | `python -m app.credits` (rewrites CREDITS.md) |
+| anything that reads or writes progress | `python -m unittest` |
+
+The app runs as the local app or as the website (see [Local app and website](README.md#local-app-and-website)).
+Code that stores progress must use `connect()` from `app/db.py`, which opens the right
+learner's database; never open a database file directly. A setting that only makes sense on
+your own computer gets `dependencies=[Depends(local_only)]` from `app/edition.py`.
 
 ## Japanese content
 
