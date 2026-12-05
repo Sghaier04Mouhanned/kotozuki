@@ -29,6 +29,11 @@ from app.main import app  # noqa: E402
 # Without `with TestClient(...)`, the app's startup (VOICEVOX, daily backups) doesn't run.
 
 
+def local_client(**kwargs) -> TestClient:
+    """A test client at the local app's own address (the Host check refuses other names)."""
+    return TestClient(app, base_url="http://127.0.0.1:8000", **kwargs)
+
+
 def tearDownModule():
     shutil.rmtree(_TMP, ignore_errors=True)
 
@@ -43,7 +48,7 @@ def _rows(path: Path, sql: str) -> list[tuple]:
 
 class LocalEdition(unittest.TestCase):
     def test_works_without_signing_in(self):
-        client = TestClient(app)
+        client = local_client()
         chat = client.post("/api/chats").json()
         self.assertIn(chat["id"], [c["id"] for c in client.get("/api/chats").json()["chats"]])
         self.assertEqual(client.get("/api/app").json(), {"edition": "local", "signed_in": True})
@@ -51,7 +56,7 @@ class LocalEdition(unittest.TestCase):
         self.assertTrue(_rows(config.DB_PATH, f"SELECT 1 FROM chats WHERE id = {chat['id']}"))
 
     def test_local_settings_still_work(self):
-        client = TestClient(app)
+        client = local_client()
         self.assertFalse(client.get("/api/llm/status").json()["locked"])
         self.assertEqual(client.put("/api/llm/settings", json={"provider": "gemini", "model": "x"}).status_code, 200)
         self.assertEqual(client.post("/api/story/writer", json={"writer": "gemini"}).status_code, 200)
@@ -65,11 +70,11 @@ class WebsiteEdition(unittest.TestCase):
     def learner(self, name: str) -> tuple[TestClient, int]:
         """A signed-in learner with a fresh account."""
         user = accounts.find_or_create_user(f"{name}-{time.time_ns()}@example.com")
-        client = TestClient(app, cookies={accounts.SESSION_COOKIE: accounts.start_session(user)})
+        client = local_client(cookies={accounts.SESSION_COOKIE: accounts.start_session(user)})
         return client, user
 
     def test_api_needs_signing_in(self):
-        client = TestClient(app)
+        client = local_client()
         for path in ("/api/chats", "/api/plan", "/api/vocab", "/api/backup/download"):
             self.assertEqual(client.get(path).status_code, 401, path)
         self.assertEqual(client.post("/api/chats").status_code, 401)
@@ -82,11 +87,11 @@ class WebsiteEdition(unittest.TestCase):
     def test_bad_sessions_are_refused(self):
         _client, user = self.learner("sam")
         for token in ("", "not-a-session"):
-            client = TestClient(app, cookies={accounts.SESSION_COOKIE: token})
+            client = local_client(cookies={accounts.SESSION_COOKIE: token})
             self.assertEqual(client.get("/api/chats").status_code, 401)
 
         token = accounts.start_session(user)
-        client = TestClient(app, cookies={accounts.SESSION_COOKIE: token})
+        client = local_client(cookies={accounts.SESSION_COOKIE: token})
         self.assertEqual(client.get("/api/chats").status_code, 200)
         accounts.end_session(token)  # signed out
         self.assertEqual(client.get("/api/chats").status_code, 401)
@@ -94,7 +99,7 @@ class WebsiteEdition(unittest.TestCase):
         token = accounts.start_session(user)
         with accounts.connect() as conn:
             conn.execute("UPDATE sessions SET expires_at = ? WHERE token_hash = ?", (time.time() - 1, accounts._hash(token)))
-        client = TestClient(app, cookies={accounts.SESSION_COOKIE: token})
+        client = local_client(cookies={accounts.SESSION_COOKIE: token})
         self.assertEqual(client.get("/api/chats").status_code, 401)
 
     def test_learners_only_see_their_own_data(self):

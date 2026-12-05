@@ -3,7 +3,7 @@ import io
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from . import furigana, lessons, speech
+from . import config, furigana, lessons, speech
 
 router = APIRouter(prefix="/api/speech", tags=["speech"])
 
@@ -15,9 +15,15 @@ def status():
     return speech.status()
 
 
+def _prepare() -> None:
+    # On the website the operator installs the model; a visitor must not start a 480 MB download.
+    if not config.CLOUD:
+        speech.prepare_in_background()
+
+
 @router.post("/prepare")
 def prepare():
-    speech.prepare_in_background()
+    _prepare()
     return speech.status()
 
 
@@ -26,8 +32,8 @@ def transcribe(audio: UploadFile = File(...)):
     if not speech.available():
         raise HTTPException(503, "Speech recognition isn't installed yet.")
     if not speech.status()["model_ready"]:
-        speech.prepare_in_background()
-        raise HTTPException(503, "The speech model is still downloading. Try again in a few minutes.")
+        _prepare()
+        raise HTTPException(503, "Speech recognition isn't ready yet. Try again in a few minutes.")
     data = audio.file.read(MAX_AUDIO_BYTES + 1)
     if len(data) > MAX_AUDIO_BYTES:
         raise HTTPException(413, "Recording is too long.")

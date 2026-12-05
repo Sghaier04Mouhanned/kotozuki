@@ -8,8 +8,8 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.0 |
-| **Document date** | 4 December 2026 |
+| **Document version** | 1.1 |
+| **Document date** | 5 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
 | **Intended audience** | Software engineers, technical leads, contributors and future maintainers |
@@ -21,6 +21,7 @@
 | Version | Date | Author | Changes |
 |---|---|---|---|
 | 1.0 | 2026-12-04 | Project maintainer | First issue, written from the code at commit `c87b96b`. |
+| 1.1 | 2026-12-05 | Project maintainer | Findings S0 and S2 fixed (`app/security.py`, API docs hidden on the website); Articles 2.4, 11 and 17 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -397,7 +398,8 @@ flowchart LR
 | `/static/*` | Starlette `StaticFiles` (`app/static/`) | Public |
 | `/api/app`, `/api/credits` | `app/edition.py`, `app/credits_api.py` | Public (`PUBLIC_API`) |
 | `/api/*` (all other 84 routes) | Routers in `app/*_api.py` | Valid session required (`401` otherwise) |
-| `/docs`, `/redoc`, `/openapi.json` | FastAPI's built-in API documentation | Public (FastAPI default; see Article 11.6) |
+| `/docs`, `/redoc`, `/openapi.json` | FastAPI's built-in API documentation | Not served (disabled when `TUTOR_MODE=cloud`, since v1.1) |
+| `/favicon.ico` | `app/main.py::favicon` → `static/logo.svg` | Public |
 
 ### 2.5 Environment configuration
 
@@ -1776,7 +1778,7 @@ Provider failures surface as `LLMError` with learner-readable messages (Table 39
 | Surface | Local edition | Website edition |
 |---|---|---|
 | HTTP API (86 routes) | Loopback only | Internet-facing behind a planned proxy; session required except 2 public routes |
-| API documentation (`/docs`, `/redoc`, `/openapi.json`) | Loopback | Public (FastAPI default) |
+| API documentation (`/docs`, `/redoc`, `/openapi.json`) | Loopback | Disabled |
 | File uploads | Recordings; backup restore (≤ 500 MB) | Recordings only (restore is local-only) |
 | Outbound requests | Gemini, Ollama, VOICEVOX, Hugging Face | Gemini, VOICEVOX |
 | Secrets | `.env` on the learner's PC | `.env` on the server |
@@ -1807,7 +1809,7 @@ The restore upload (local edition only) is streamed to a temporary directory wit
 
 ### 11.6 Network security
 
-The local edition binds to `127.0.0.1`. No CORS middleware is installed, so browsers apply the same-origin policy and other sites cannot *read* API responses. They can still *send* "simple" requests (no preflight: `GET`/`POST` with a form, `text/plain` or `multipart` body) to `http://127.0.0.1:8000` from any page the learner visits. JSON endpoints are protected because a JSON body requires a preflight, but body-less `POST` routes and `POST /api/backup/restore` (which reads the raw body without checking its content type) are reachable this way. The server checks neither the `Origin` nor the `Host` header (finding S0). There is no rate limiting, no request-size limit at the HTTP layer (beyond endpoint checks), no security headers (CSP, HSTS, X-Frame-Options) and no TLS in the application itself; these belong to the planned website deployment.
+The local edition binds to `127.0.0.1`. No CORS middleware is installed, so browsers apply the same-origin policy and other sites cannot *read* API responses. They can still *send* "simple" requests (no preflight: `GET`/`POST` with a form, `text/plain` or `multipart` body) to `http://127.0.0.1:8000` from any page the learner visits. JSON endpoints are protected because a JSON body requires a preflight, but body-less `POST` routes and `POST /api/backup/restore` (which reads the raw body without checking its content type) are reachable this way. Since v1.1 the `RequestGuard` middleware (`app/security.py`) closes this gap: for `POST`, `PUT`, `PATCH` and `DELETE` it refuses (`403`) requests whose `Origin` is not the app's own address (or is `null`) and requests marked `Sec-Fetch-Site: cross-site` or `same-site`; requests carrying neither header (scripts, tests) pass. It also refuses (`400`) any `Host` other than `127.0.0.1`, `localhost` or `[::1]` in the local edition, and outside `TUTOR_ALLOWED_HOSTS` on the website when that variable is set, which stops DNS rebinding. Covered by `tests/test_security.py`. There is no rate limiting, no request-size limit at the HTTP layer (beyond endpoint checks), no security headers (CSP, HSTS, X-Frame-Options) and no TLS in the application itself; these belong to the planned website deployment.
 
 ### 11.7 Known limitations and recommendations
 
@@ -1815,9 +1817,9 @@ The local edition binds to `127.0.0.1`. No CORS middleware is installed, so brow
 
 | # | Finding | Risk | Recommendation |
 |---|---|---|---|
-| S0 | Cross-site requests to the local server: a page in the learner's browser can send simple requests to `127.0.0.1:8000`, e.g. `POST /api/backup/restore/{name}` (restore an older daily copy) or `POST /api/backup/restore` with a crafted database body; body-less routes such as `POST /api/chats` also run. A safety copy is saved before any restore. Some browsers now restrict public pages from reaching local addresses, but this cannot be relied on | High (local edition): progress replaced or rolled back | Reject state-changing requests whose `Origin` is not the app's own origin; allow-list the `Host` header (DNS rebinding); require a custom header or JSON content type on restore |
+| S0 | Cross-site requests to the local server: a page in the learner's browser can send simple requests to `127.0.0.1:8000`, e.g. `POST /api/backup/restore/{name}` (restore an older daily copy) or `POST /api/backup/restore` with a crafted database body; body-less routes such as `POST /api/chats` also run. A safety copy is saved before any restore. Some browsers now restrict public pages from reaching local addresses, but this cannot be relied on | High (local edition): progress replaced or rolled back | **Fixed in v1.1** by `security.RequestGuard` (`Origin`, `Sec-Fetch-Site` and `Host` checks) |
 | S1 | No rate limiting on AI, speech, synthesis and pitch routes | Cost and CPU exhaustion on the website | Per-learner and per-IP limits; usage metering (Planned) |
-| S2 | API docs public in production | Information disclosure | Disable `docs_url`/`redoc_url`/`openapi_url` when `CLOUD` |
+| S2 | API docs public in production | Information disclosure | **Fixed in v1.1**: disabled when `TUTOR_MODE=cloud` |
 | S3 | Cookie attributes and CSRF strategy not yet defined | Session theft or forged writes once sign-in exists | `HttpOnly; Secure; SameSite=Lax` cookies; check `Origin` on state-changing requests |
 | S4 | `GET /api/tts` synthesises arbitrary text (≤ 300 chars) | CPU abuse; cache growth | Rate-limit; cache eviction; restrict to signed-in learners (already true on the website) |
 | S5 | Prompt injection can steer Sensei off-task | Use of the paid model as a general chatbot | Usage caps; topic reminder; monitoring |
@@ -2057,7 +2059,7 @@ The product plan defines the next steps; none of them is implemented at the base
 | 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Planned |
 | 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Planned |
 | 4 | Server-rendered SEO pages for kanji, words and grammar; installable PWA; native-speaker content review | Planned |
-| — | `Origin`/`Host` checks against cross-site requests (finding S0, the most urgent); repeatable AI evaluation set; structured logging and error tracking; rate limiting; disabling API docs in production; off-site encrypted backups; per-learner Sensei profile | Proposed |
+| — | Repeatable AI evaluation set; structured logging and error tracking; rate limiting; off-site encrypted backups; per-learner Sensei profile (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
 
 Architecturally, the per-learner database design is expected to carry the website through its beta on one server. If the service outgrows one machine, the natural evolution is to partition learners across servers by id, move audio generation and speech recognition to separate services or to the client, and keep the accounts store as the only shared database.
 
