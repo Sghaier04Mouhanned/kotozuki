@@ -338,6 +338,30 @@ The same code runs in two editions, chosen with `TUTOR_MODE` in `.env`:
 `python -m unittest` checks both editions, including that two website learners never see
 each other's data.
 
+## Run the website with Docker
+
+The website edition runs on a Linux server with Docker: the app, the VOICEVOX voice engine and
+Caddy, which gets the HTTPS certificate.
+
+```bash
+cp .env.example .env    # set DOMAIN and GEMINI_API_KEY
+docker compose up -d --build
+```
+
+Point the domain's DNS at the server first. Learner data stays in `./data` on the server. Install
+the Whisper model once (website visitors can't start the download):
+
+```bash
+docker compose run --rm app python -c "from app import speech; speech._load()"
+```
+
+## Continuous integration
+
+Every push to `main` and every pull request runs `.github/workflows/ci.yml` on GitHub: the tests,
+the content checks and a check that `CREDITS.md` is up to date, then a build of the Docker image
+with smoke tests of the website edition (sign-in required, API docs hidden, other websites'
+requests refused, health check passing).
+
 ## Project layout
 
 ```
@@ -375,7 +399,10 @@ app/
   static/       web UI (HTML/CSS/JS)
 data/           your progress database (git-ignored)
 tests/          tests for the two editions (python -m unittest)
-docs/           technical annex (TECHNICAL_ANNEX.md and .pdf), its diagrams and build tools
+docs/           technical annex (TECHNICAL_ANNEX.md and .pdf), roadmap, diagrams and build tools
+deploy/         Caddyfile (HTTPS for the website)
+Dockerfile, docker-compose.yml   the website on a Linux server
+.github/workflows/ci.yml         tests, content checks and Docker build on every push
 ```
 
 ## Contributing

@@ -11,6 +11,7 @@ Dates are a target, not a promise: a day that runs over simply moves the rest.
 | Day | Date | Tasks | Owner |
 |---|---|---|---|
 | 1 | Sat 5 Dec | Block cross-site requests to the local app (security finding S0: check `Origin`, `Sec-Fetch-Site` and `Host`); hide the API docs on the website; no speech-model downloads triggered by website visitors; serve `/favicon.ico`; tests | Dev |
+| 1b | Sat 5 Dec | Continuous integration on GitHub (tests, content checks, Docker build and smoke tests on every push); Dockerfile, Compose file (app + VOICEVOX + Caddy) and Caddyfile for the website | Dev |
 | 2 | Sun 6 Dec | Email sign-in, server side: sign-in links (single use, 15 min), session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` on the website), sign-out; until email sending exists, links are written to the server log; tests | Dev |
 | 3 | Mon 7 Dec | Sign-in in the page: signed-out screen, "check your email" step, account menu (email, sign out), handling of `401` everywhere | Dev |
 | 4 | Tue 8 Dec | Account page: download my data, delete my account (removes the learner's database); session clean-up | Dev |
@@ -34,9 +35,9 @@ Dates are a target, not a promise: a day that runs over simply moves the rest.
 |---|---|---|---|
 | 11 | Tue 15 Dec | Landing page for signed-out visitors; pricing section; credits link | Dev |
 | 12 | Wed 16 Dec | Privacy policy and terms drafts (18+ age rule, no recordings kept, data export/deletion) for you to review | Dev + You |
-| 13 | Thu 17 Dec | Dockerfile and Compose file (app, VOICEVOX, Caddy for HTTPS), health-check route, production settings | Dev |
+| 13 | Thu 17 Dec | Production extras for the Docker setup: a health route that checks the databases and VOICEVOX, Whisper model setup, trusted proxy settings for the per-IP limits, image published to GitHub's registry | Dev |
 | 14 | Fri 18 Dec | Server backups: nightly copies of `data/users` and `accounts.db` to off-site storage, plus a written restore drill | Dev |
-| 15 | Sat 19 Dec | Rent the server, point the domain, deploy the beta, smoke-test everything; real email sending (Resend) | Dev + You |
+| 15 | Sat 19 Dec | Rent the server, point the domain, deploy the beta, smoke-test everything; real email sending (Resend); automatic delivery (CD): a green CI run on `main` updates the server | Dev + You |
 | 16 | Sun 20 Dec | Structured logs and error tracking; fix what the beta shows | Dev |
 
 ## Week 4 — Payments and growth
@@ -57,3 +58,4 @@ weekly fixes from feedback, then the July 2027 JLPT season.
 | Day | Status | Commit |
 |---|---|---|
 | 1 | Done: request guard, docs hidden on the website, favicon, speech-download rule; 14 tests pass | see git log |
+| 1b | Done: CI workflow (tests, content checks, Docker build + smoke tests); Dockerfile, Compose, Caddyfile; image smoke-tested locally | see git log |

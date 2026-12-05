@@ -14,7 +14,8 @@ Requests without either header (curl, scripts, tests) are allowed: browsers alwa
 
 It also checks the `Host` header, which stops DNS rebinding (an attacker's domain pointed at
 127.0.0.1): the local app answers only to localhost names, the website only to the names in
-TUTOR_ALLOWED_HOSTS when that is set.
+TUTOR_ALLOWED_HOSTS when that is set (plus the loopback names, which only the server itself can
+use: Docker's health check calls http://127.0.0.1:8000).
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ def allowed_hosts() -> set[str] | None:
     if not config.CLOUD:
         return LOCAL_HOSTS
     names = {h.strip().lower() for h in os.getenv("TUTOR_ALLOWED_HOSTS", "").split(",") if h.strip()}
-    return names or None
+    return names | LOCAL_HOSTS if names else None
 
 
 def _host_name(host: str) -> str:

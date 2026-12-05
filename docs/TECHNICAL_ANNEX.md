@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.1 |
+| **Document version** | 1.2 |
 | **Document date** | 5 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
@@ -22,6 +22,7 @@
 |---|---|---|---|
 | 1.0 | 2026-12-04 | Project maintainer | First issue, written from the code at commit `c87b96b`. |
 | 1.1 | 2026-12-05 | Project maintainer | Findings S0 and S2 fixed (`app/security.py`, API docs hidden on the website); Articles 2.4, 11 and 17 updated. |
+| 1.2 | 2026-12-05 | Project maintainer | Continuous integration (GitHub Actions) and the Docker deployment files added; Articles 2, 13, 15 and 16 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -316,7 +317,7 @@ flowchart LR
 
 ### 2.1 Current deployment: local edition
 
-The only deployment that exists today is the local edition on the learner's Windows PC. There is no Dockerfile, container orchestration, reverse proxy or infrastructure-as-code in the repository. The application is started by `run.bat`, which creates a virtual environment if needed, installs `requirements.txt`, opens the browser and runs:
+The only deployment in use today is the local edition on the learner's Windows PC (the Docker files for the website are described in 2.3). The application is started by `run.bat`, which creates a virtual environment if needed, installs `requirements.txt`, opens the browser and runs:
 
 ```
 .venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
@@ -371,7 +372,16 @@ The website edition is selected with `TUTOR_MODE=cloud` (`app/config.py`). In co
 - start-up does not open a default database or start the daily backup task;
 - the server, not the learner, chooses the AI model (`app/llm.py::server_choice`); local-only routes return `403`.
 
-No hosting configuration exists yet. Figure 4 shows the request routing that **is implemented**; the hosting around it is **Planned** (product plan: one virtual private server running the application and VOICEVOX behind a TLS-terminating reverse proxy, with fixed audio pre-rendered to object storage).
+**Container deployment (Implemented, not yet deployed).** Since v1.2 the repository describes the website host as code:
+
+| File | Content |
+|---|---|
+| `Dockerfile` | `python:3.12.15-slim-bookworm`; installs `requirements.txt`, copies `app/`; runs Uvicorn on port 8000 as the unprivileged user `kotozuki` (uid 1000); `TUTOR_DATA_DIR=/app/data` as a volume; a health check calls `GET /api/app` every 30 s |
+| `.dockerignore` | Only `requirements.txt` and `app/` enter the image (no `.env`, `data/`, `.git` or docs) |
+| `docker-compose.yml` | Project `kotozuki` with three services: `app` (built image, `TUTOR_MODE=cloud`, `VOICEVOX_URL=http://voicevox:50021`, `TUTOR_ALLOWED_HOSTS=${DOMAIN}`, `./data` mounted at `/app/data`), `voicevox` (`voicevox/voicevox_engine:cpu-0.26.2`) and `caddy` (`caddy:2.11.8-alpine`, ports 80/443); all `restart: unless-stopped` |
+| `deploy/Caddyfile` | Automatic HTTPS certificate for `$DOMAIN`, compression, security headers (HSTS, `nosniff`, `X-Frame-Options: DENY`, referrer and permissions policies), request bodies limited to 12 MB, reverse proxy to `app:8000` |
+
+Only Caddy publishes ports; the app and VOICEVOX are reachable only on the Compose network. Settings come from `.env` on the server (`DOMAIN`, `GEMINI_API_KEY`). The Whisper model is not downloaded by website visitors (Article 8.4); the operator installs it into `data/models` once. No server runs this yet: renting it and deploying the beta are **Planned** (roadmap Day 15). Figure 4 shows the request routing inside the app.
 
 *Figure 4 — Website edition: per-request database selection (implemented) inside a planned host.*
 
@@ -438,7 +448,7 @@ All runtime data lives under `data/`, which is excluded from version control (`.
 
 ### 2.7 Environments
 
-Only a development environment exists: the maintainer's PC, which is also the production environment of the local edition. There is no staging or production server, no deployment pipeline and no environment-specific configuration other than `.env`. Tests run against temporary directories (`tests/test_editions.py`), and manual testing uses a scratch database through `TUTOR_DB_PATH`. A hosted beta environment is **Planned** (Article 15.4).
+Only a development environment exists: the maintainer's PC, which is also the production environment of the local edition. There is no staging or production server and no deployment pipeline yet; environment-specific configuration is `.env` (and, for the website, the Compose file of Article 2.3). Tests run against temporary directories (`tests/test_editions.py`), and manual testing uses a scratch database through `TUTOR_DB_PATH`. A hosted beta environment is **Planned** (Article 15.4).
 
 ## Article 3 — Detailed Component and Module Specifications
 
@@ -1913,7 +1923,7 @@ The automated suite covers the riskiest property of the website edition, data is
 - No front-end tests (the 4,988-line `app.js` is verified manually).
 - No end-to-end browser tests, and no tests of audio paths (Whisper, VOICEVOX, pitch) in the automated suite.
 - AI behaviour is tested only with stub models; there is no evaluation set for real model output.
-- No continuous integration: tests run only when a developer runs them.
+- Continuous integration runs the tests on GitHub's Linux machines only, not on Windows, where the local edition runs (Article 15.3).
 
 ## Article 14 — Logging, Monitoring and Observability
 
@@ -1944,28 +1954,42 @@ The code is in a Git repository hosted on GitHub (`Sghaier04Mouhanned/kotozuki`,
 
 ### 15.2 Build and release
 
-There is no build step: the server runs from source and the front end is served as written. Dependencies are installed with `pip install -r requirements.txt` (10 pinned packages); `run.bat` automates this on Windows. There are no release artifacts, version numbers or changelog. Optional data (JMdict, KANJIDIC2, KanjiVG, VOICEVOX) is downloaded manually as described in the README.
+There is no build step for the local edition: the server runs from source and the front end is served as written. The website edition is packaged as a Docker image (Article 2.3), built and smoke-tested by CI. Dependencies are installed with `pip install -r requirements.txt` (10 pinned packages); `run.bat` automates this on Windows. There are no release artifacts, version numbers or changelog. Optional data (JMdict, KANJIDIC2, KanjiVG, VOICEVOX) is downloaded manually as described in the README.
 
 ### 15.3 Pipeline
 
-*Figure 19 — Current delivery workflow and proposed CI/CD pipeline.*
+*Figure 19 — Delivery workflow: developer checks, continuous integration and planned delivery.*
 
 ```mermaid
 flowchart TB
-  subgraph NOW["Current workflow (Implemented)"]
+  subgraph DEV["Developer (Implemented)"]
     direction LR
-    D["Developer change"] --> C1["Content self-checks<br/>python -m app.*"] --> T["python -m unittest"] --> M["Manual browser check<br/>desktop + 375 px"] --> G["git commit + push<br/>(main)"]
+    D["Change"] --> T["Local tests and checks"] --> M["Manual browser check<br/>desktop + 375 px"] --> G["git push (main)"]
   end
-  subgraph NEXT["Proposed pipeline"]
+  subgraph CI["GitHub Actions: .github/workflows/ci.yml (Implemented)"]
     direction LR
-    CI["CI: install dependencies,<br/>run tests and content checks"] --> IMG["Build container image"] --> ST["Deploy to beta server<br/>TUTOR_MODE=cloud"] --> SM["Smoke test /api/app,<br/>back up data/"]
+    J1["Job test: pip install,<br/>python -m unittest,<br/>content checks, CREDITS.md"] --> J2["Job docker: build image,<br/>start website edition,<br/>smoke tests, health check"]
   end
-  NOW -. "on push (Proposed)" .-> NEXT
+  subgraph CD["Delivery (Planned, roadmap Day 15)"]
+    direction LR
+    P["Push image to a registry"] --> S["Pull and restart on the server<br/>docker compose up -d"] --> B["Smoke test, back up data/"]
+  end
+  DEV --> CI
+  CI -. "on main" .-> CD
 ```
+
+**Continuous integration (Implemented).** `.github/workflows/ci.yml` runs on every push to `main` and every pull request, on `ubuntu-24.04`, with read-only repository permissions and older runs of the same branch cancelled:
+
+| Job | Steps | Fails when |
+|---|---|---|
+| `test` | Python 3.12 with pip cache; `pip install -r requirements.txt`; `python -m unittest -v`; `python -m app.lessons`, `app.reading`, `app.listening`, `app.mock`, `app.words`; regenerate `CREDITS.md` and `git diff --exit-code` | A test fails, a content check reports problems, or `CREDITS.md` is out of date |
+| `docker` (after `test`) | `docker build`; run the image with `TUTOR_MODE=cloud`; check `/api/app` reports `website`, `/` is served, `/api/plan` returns `401`, `/docs` returns `404`, a cross-site `POST` returns `403`, and the container becomes `healthy`; print the container log | The image does not build or start, or any check above fails |
+
+The content checks need no downloaded dictionaries, so CI runs them on a clean machine. Delivery to a server (CD) is not automated yet.
 
 ### 15.4 Deployment, migrations and rollback
 
-- **Deployment.** The local edition is "deployed" by pulling the repository and rerunning `run.bat`. No server deployment exists; a hosted beta is **Planned**.
+- **Deployment.** The local edition is "deployed" by pulling the repository and rerunning `run.bat`. The website edition will be deployed with `docker compose up -d --build` on the server (Article 2.3); no server exists yet and automated delivery is **Planned**.
 - **Environment variables.** Set in `.env` (Table 6); the website will need at least `TUTOR_MODE=cloud`, `TUTOR_DATA_DIR` and `GEMINI_API_KEY`.
 - **Database migrations.** Applied automatically: at start-up for the local database and on each website learner's first request (Article 5.8). Because they are additive, older code can usually still read a migrated database, but this is not tested.
 - **Rollback.** Code: revert or check out an earlier commit. Data (local): restore a daily copy from the Home page, which first saves the current database. Website data rollback is **Planned** together with server backups.
@@ -2012,7 +2036,7 @@ None of these caches holds learner data, which matters for the website edition: 
 
 - **Local edition.** Daily database copies (14 kept), on-demand download, restore with a safety copy, and automatic schema upgrade of older backups. Recovery point: up to one day, or the last manual download. Optional components fail independently without stopping the app.
 - **Website edition.** No server backup exists yet. **Proposed:** continuous or nightly copies of `data/users/` and `data/accounts.db` to off-site storage, encrypted, with a restore drill.
-- **Process failure.** A crash stops all features; VOICEVOX is terminated with the app by the job object. There is no supervisor in the repository (a service manager or container restart policy is **Proposed** for hosting).
+- **Process failure.** A crash stops all features; VOICEVOX is terminated with the app by the job object. For the website, the Compose services use `restart: unless-stopped` and the app container has a health check (Article 2.3).
 
 ## Article 17 — Technical Limitations and Future Improvements
 

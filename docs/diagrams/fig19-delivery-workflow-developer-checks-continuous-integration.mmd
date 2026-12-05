@@ -1,0 +1,15 @@
+flowchart TB
+  subgraph DEV["Developer (Implemented)"]
+    direction LR
+    D["Change"] --> T["Local tests and checks"] --> M["Manual browser check<br/>desktop + 375 px"] --> G["git push (main)"]
+  end
+  subgraph CI["GitHub Actions: .github/workflows/ci.yml (Implemented)"]
+    direction LR
+    J1["Job test: pip install,<br/>python -m unittest,<br/>content checks, CREDITS.md"] --> J2["Job docker: build image,<br/>start website edition,<br/>smoke tests, health check"]
+  end
+  subgraph CD["Delivery (Planned, roadmap Day 15)"]
+    direction LR
+    P["Push image to a registry"] --> S["Pull and restart on the server<br/>docker compose up -d"] --> B["Smoke test, back up data/"]
+  end
+  DEV --> CI
+  CI -. "on main" .-> CD

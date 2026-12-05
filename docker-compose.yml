@@ -1,0 +1,49 @@
+# The Kotozuki website on one server: the app, the VOICEVOX voice engine and Caddy, which gets
+# the HTTPS certificate for DOMAIN and forwards requests to the app.
+#
+#   cp .env.example .env        then set DOMAIN and GEMINI_API_KEY in .env
+#   docker compose up -d --build
+#
+# Learner databases and other runtime data stay in ./data on the server.
+# ENV_FILE lets a test run use another settings file instead of .env.
+
+name: kotozuki
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: ${ENV_FILE:-.env}
+    environment:
+      TUTOR_MODE: cloud
+      TUTOR_DATA_DIR: /app/data
+      VOICEVOX_URL: http://voicevox:50021
+      TUTOR_ALLOWED_HOSTS: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      - voicevox
+
+  voicevox:
+    image: voicevox/voicevox_engine:cpu-0.26.2
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.11.8-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  caddy_data:
+  caddy_config:

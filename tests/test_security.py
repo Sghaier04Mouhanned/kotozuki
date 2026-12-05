@@ -73,6 +73,8 @@ class CrossSiteRequests(unittest.TestCase):
                 self.assertEqual(site.get("/api/app").status_code, 200)
                 other = TestClient(app, base_url="https://kotozuki.example")
                 self.assertEqual(other.get("/api/app").status_code, 400)
+                health = TestClient(app, base_url="http://127.0.0.1:8000")  # the container's health check
+                self.assertEqual(health.get("/api/app").status_code, 200)
 
 
 class SmallThings(unittest.TestCase):

@@ -38,6 +38,9 @@ The study content is written by hand and checked by code. Run the checks for wha
 | the credits list | `python -m app.credits` (rewrites CREDITS.md) |
 | anything that reads or writes progress | `python -m unittest` |
 
+GitHub runs the tests, the content checks and a Docker build on every push and pull request
+(`.github/workflows/ci.yml`); a pull request needs a green run.
+
 The app runs as the local app or as the website (see [Local app and website](README.md#local-app-and-website)).
 Code that stores progress must use `connect()` from `app/db.py`, which opens the right
 learner's database; never open a database file directly. A setting that only makes sense on

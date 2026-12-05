@@ -1,0 +1,20 @@
+# HTTPS for the website: Caddy gets and renews the certificate for $DOMAIN automatically.
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
+		-Server
+	}
+
+	# Recordings are at most 10 MB; nothing larger needs to reach the app on the website.
+	request_body {
+		max_size 12MB
+	}
+
+	reverse_proxy app:8000
+}
