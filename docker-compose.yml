@@ -19,6 +19,7 @@ services:
       TUTOR_DATA_DIR: /app/data
       VOICEVOX_URL: http://voicevox:50021
       TUTOR_ALLOWED_HOSTS: ${DOMAIN:?set DOMAIN in .env}
+      TUTOR_PUBLIC_URL: https://${DOMAIN}
     volumes:
       - ./data:/app/data
     depends_on:

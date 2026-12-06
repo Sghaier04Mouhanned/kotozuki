@@ -1,7 +1,7 @@
 flowchart LR
   B["<b>Learner's browser</b><br/>single-page app<br/>MediaRecorder<br/>Web Speech (fallback voice)"]
   subgraph S["Uvicorn process · FastAPI app"]
-    MW["Middleware<br/>LearnerDatabase<br/>cache revalidation"] --> API["86 JSON API routes<br/>20 routers"]
+    MW["Middleware<br/>LearnerDatabase<br/>cache revalidation"] --> API["89 JSON API routes<br/>21 routers"]
     API --> DOM["Domain modules<br/>lessons · srs · quiz<br/>mock · story · pitch"]
     API --> LANG["Language services<br/>furigana · dictionary"]
     API --> STT["Speech recognition<br/>faster-whisper (CPU)"]

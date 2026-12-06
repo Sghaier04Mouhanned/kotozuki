@@ -2,8 +2,11 @@
 
 Each learner's progress lives in a database of its own (data/users/<id>.db) with the same
 tables as the local app's tutor.db, so one learner's data can never show up for another, and
-exporting or deleting someone's data is one file. Signing in (email links, Google) builds on
-this module: it finds or creates the learner, then starts a session for their cookie.
+exporting or deleting someone's data is one file.
+
+Signing in is passwordless (app/auth_api.py): the learner asks for a link, the email holds a
+single-use token valid for 15 minutes, and opening it starts a 30-day session for their cookie.
+Tokens of both kinds are stored only as SHA-256 hashes.
 """
 
 from __future__ import annotations
@@ -20,6 +23,8 @@ from . import config
 
 SESSION_COOKIE = "kotozuki_session"
 SESSION_DAYS = 30
+LINK_MINUTES = 15
+LINKS_PER_HOUR = 5  # per email address; more requests are accepted but send nothing
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -36,6 +41,16 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at  REAL    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
+
+-- Sign-in links sent by email: single use (used_at), short-lived (expires_at).
+CREATE TABLE IF NOT EXISTS sign_in_links (
+    token_hash  TEXT    PRIMARY KEY,
+    email       TEXT    NOT NULL COLLATE NOCASE,
+    created_at  REAL    NOT NULL,
+    expires_at  REAL    NOT NULL,
+    used_at     REAL
+);
+CREATE INDEX IF NOT EXISTS idx_sign_in_links_email ON sign_in_links (email, created_at);
 """
 
 _ready: set[Path] = set()
@@ -103,6 +118,40 @@ def user_for_session(token: str | None) -> int | None:
     if row is None or row["expires_at"] < time.time():
         return None
     return row["user_id"]
+
+
+def email_of(user_id: int) -> str | None:
+    with connect() as conn:
+        row = conn.execute("SELECT email FROM users WHERE id = ?", (user_id,)).fetchone()
+    return row["email"] if row else None
+
+
+def create_sign_in_link(email: str) -> str | None:
+    """A token for a sign-in link to `email`, or None when this address already had
+    LINKS_PER_HOUR links in the last hour (so nobody can flood an inbox)."""
+    email, now = email.strip().lower(), time.time()
+    with connect() as conn:
+        conn.execute("DELETE FROM sign_in_links WHERE expires_at < ?", (now - 86400,))
+        recent = conn.execute("SELECT COUNT(*) FROM sign_in_links WHERE email = ? AND created_at > ?",
+                              (email, now - 3600)).fetchone()[0]
+        if recent >= LINKS_PER_HOUR:
+            return None
+        token = secrets.token_urlsafe(32)
+        conn.execute("INSERT INTO sign_in_links (token_hash, email, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                     (_hash(token), email, now, now + LINK_MINUTES * 60))
+    return token
+
+
+def redeem_sign_in_link(token: str | None) -> int | None:
+    """The learner (created on first sign-in) for a valid, unused, unexpired link token, which
+    is used up; None otherwise."""
+    if not token:
+        return None
+    now = time.time()
+    with connect() as conn:
+        used = conn.execute("UPDATE sign_in_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL "
+                            "AND expires_at > ? RETURNING email", (now, _hash(token), now)).fetchone()
+    return find_or_create_user(used["email"]) if used else None
 
 
 def database_for(user_id: int) -> Path:

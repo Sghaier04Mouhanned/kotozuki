@@ -1,0 +1,24 @@
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant S as auth_api
+  participant A as accounts.py
+  participant E as mailer
+  participant M as LearnerDatabase
+  participant R as Routers
+  B->>S: POST /api/auth/request {email}
+  S->>A: create_sign_in_link(email), at most 5 an hour
+  S->>E: send the link (server log until Day 15)
+  S-->>B: 200, same message for every address
+  B->>S: GET /api/auth/verify?token= (from the email)
+  S->>A: redeem_sign_in_link: single use, 15 minutes
+  S->>A: find_or_create_user, start_session → token
+  S-->>B: 303 to / with Set-Cookie (HttpOnly, SameSite=Lax, Secure)
+  B->>M: any /api request with the cookie
+  M->>A: user_for_session(token)
+  alt valid
+    M->>R: run inside learner_database(users/{id}.db)
+    R-->>B: response
+  else missing / unknown / expired
+    M-->>B: 401 Sign in to continue.
+  end

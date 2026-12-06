@@ -59,3 +59,4 @@ weekly fixes from feedback, then the July 2027 JLPT season.
 |---|---|---|
 | 1 | Done: request guard, docs hidden on the website, favicon, speech-download rule; 14 tests pass | see git log |
 | 1b | Done: CI workflow (tests, content checks, Docker build + smoke tests); Dockerfile, Compose, Caddyfile; image smoke-tested locally | see git log |
+| 2 | Done: email-link sign-in (single use, 15 min, 5 an hour per address), HttpOnly/SameSite/Secure session cookie, sign-out, email in `/api/app`; tests isolated per module; 20 tests pass | see git log |

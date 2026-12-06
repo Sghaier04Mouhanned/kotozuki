@@ -8,8 +8,8 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.2 |
-| **Document date** | 5 December 2026 |
+| **Document version** | 1.3 |
+| **Document date** | 6 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
 | **Intended audience** | Software engineers, technical leads, contributors and future maintainers |
@@ -23,6 +23,7 @@
 | 1.0 | 2026-12-04 | Project maintainer | First issue, written from the code at commit `c87b96b`. |
 | 1.1 | 2026-12-05 | Project maintainer | Findings S0 and S2 fixed (`app/security.py`, API docs hidden on the website); Articles 2.4, 11 and 17 updated. |
 | 1.2 | 2026-12-05 | Project maintainer | Continuous integration (GitHub Actions) and the Docker deployment files added; Articles 2, 13, 15 and 16 updated. |
+| 1.3 | 2026-12-06 | Project maintainer | Email-link sign-in (`app/auth_api.py`, `sign_in_links` table, three routes); Articles 5, 6, 7 and 11 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -100,7 +101,7 @@
   - [6.6 Status codes](#66-status-codes)
 - [Article 7 — Authentication, Authorization and User Management](#article-7--authentication-authorization-and-user-management)
   - [7.1 Local edition](#71-local-edition)
-  - [7.2 Website edition: sessions (Implemented)](#72-website-edition-sessions-implemented)
+  - [7.2 Website edition: sign-in and sessions (Implemented)](#72-website-edition-sign-in-and-sessions-implemented)
   - [7.3 What is not implemented](#73-what-is-not-implemented)
   - [7.4 Authorization model](#74-authorization-model)
   - [7.5 Account lifecycle](#75-account-lifecycle)
@@ -229,7 +230,7 @@ The system is a monolith: one Uvicorn process hosts the API, serves the front en
 flowchart LR
   B["<b>Learner's browser</b><br/>single-page app<br/>MediaRecorder<br/>Web Speech (fallback voice)"]
   subgraph S["Uvicorn process · FastAPI app"]
-    MW["Middleware<br/>LearnerDatabase<br/>cache revalidation"] --> API["86 JSON API routes<br/>20 routers"]
+    MW["Middleware<br/>LearnerDatabase<br/>cache revalidation"] --> API["89 JSON API routes<br/>21 routers"]
     API --> DOM["Domain modules<br/>lessons · srs · quiz<br/>mock · story · pitch"]
     API --> LANG["Language services<br/>furigana · dictionary"]
     API --> STT["Speech recognition<br/>faster-whisper (CPU)"]
@@ -406,7 +407,7 @@ flowchart LR
 |---|---|---|
 | `/` | `app/main.py::index` → `static/index.html` | Public |
 | `/static/*` | Starlette `StaticFiles` (`app/static/`) | Public |
-| `/api/app`, `/api/credits` | `app/edition.py`, `app/credits_api.py` | Public (`PUBLIC_API`) |
+| `/api/app`, `/api/credits`, `/api/auth/request`, `/api/auth/verify`, `/api/auth/logout` | `app/edition.py`, `app/credits_api.py`, `app/auth_api.py` | Public (`PUBLIC_API`) |
 | `/api/*` (all other 84 routes) | Routers in `app/*_api.py` | Valid session required (`401` otherwise) |
 | `/docs`, `/redoc`, `/openapi.json` | FastAPI's built-in API documentation | Not served (disabled when `TUTOR_MODE=cloud`, since v1.1) |
 | `/favicon.ico` | `app/main.py::favicon` → `static/logo.svg` | Public |
@@ -427,6 +428,10 @@ Configuration is read from environment variables, loaded from a git-ignored `.en
 | `OLLAMA_BASE_URL` | Ollama's OpenAI-compatible endpoint | No | `http://localhost:11434/v1` |
 | `OLLAMA_MODEL` | Forces an Ollama model | No | `qwen3:4b` |
 | `VOICEVOX_URL` | VOICEVOX engine address | No | `http://127.0.0.1:50021` |
+| `DOMAIN` | Website: domain for the HTTPS certificate (Compose interpolates it into `TUTOR_ALLOWED_HOSTS` and `TUTOR_PUBLIC_URL`) | Website | `kotozuki.com` |
+| `TUTOR_ALLOWED_HOSTS` | Website: host names the app answers to (comma-separated; loopback names always allowed) | No | `kotozuki.com,www.kotozuki.com` |
+| `TUTOR_PUBLIC_URL` | Website: base address used in emailed sign-in links | Website | `https://kotozuki.com` |
+| `TUTOR_COOKIE_SECURE` | `0` drops the `Secure` flag on the session cookie, for plain-HTTP testing only | No | `1` |
 
 ### 2.6 Persistent storage
 
@@ -1144,7 +1149,7 @@ erDiagram
   }
 ```
 
-*Table 26 — `users` and `sessions` (`app/accounts.py::SCHEMA`).*
+*Table 26 — `users`, `sessions` and `sign_in_links` (`app/accounts.py::SCHEMA`).*
 
 | Table.Field | Type | Constraints | Description |
 |---|---|---|---|
@@ -1155,6 +1160,10 @@ erDiagram
 | `sessions.user_id` | INTEGER | NN; FK → `users(id)` ON DELETE CASCADE; index `idx_sessions_user` | |
 | `sessions.created_at` | REAL | NN | |
 | `sessions.expires_at` | REAL | NN | `created_at` + 30 days (`SESSION_DAYS`) |
+| `sign_in_links.token_hash` | TEXT | PK | SHA-256 hex of the emailed link's token |
+| `sign_in_links.email` | TEXT | NN COLLATE NOCASE; index (`email`, `created_at`) | Address the link was sent to (lower case) |
+| `sign_in_links.created_at`, `expires_at` | REAL | NN | Valid for 15 minutes (`LINK_MINUTES`); rows deleted a day after expiry |
+| `sign_in_links.used_at` | REAL | NULL until used | Single use: redeemed by one `UPDATE … WHERE used_at IS NULL` |
 
 ### 5.6 Reference data stores
 
@@ -1217,7 +1226,7 @@ Validation happens in Pydantic request models and in code (lengths of correction
 | Edition | Rule | Implementation |
 |---|---|---|
 | Local | No authentication; the server listens on `127.0.0.1` only | `run.bat` |
-| Website | Every `/api/*` route needs a valid `kotozuki_session` cookie except `GET /api/app` and `GET /api/credits` | `edition.LearnerDatabase`, `PUBLIC_API` |
+| Website | Every `/api/*` route needs a valid `kotozuki_session` cookie except `GET /api/app`, `GET /api/credits` and the three sign-in routes under `/api/auth` | `edition.LearnerDatabase`, `PUBLIC_API` |
 | Website | Routes marked **local-only** return `403 {"detail": "This isn't available on the website."}` | `Depends(edition.local_only)` |
 
 There are no roles: every signed-in learner can call every non-local-only route, and isolation comes from each learner having their own database (Article 7.4).
@@ -1248,13 +1257,16 @@ sequenceDiagram
 
 ### 6.3 Endpoint summary
 
-The following tables list all 86 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
+The following tables list all 89 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
 
 *Table 28 — Platform, credits and Sensei (`app/edition.py`, `app/credits_api.py`, `app/chat_api.py`).*
 
 | Method | Path | Handler | Purpose | Website |
 |---|---|---|---|---|
-| GET | `/api/app` | `edition.app_info` | `{"edition": "local"\|"website", "signed_in": bool}` | Public |
+| GET | `/api/app` | `edition.app_info` | `{"edition": "local"\|"website", "signed_in": bool, "email": str\|null}` | Public |
+| POST | `/api/auth/request` | `auth_api.request_link` | Email a sign-in link `{email}`; same answer whether or not the address has an account; 404 locally | Public |
+| GET | `/api/auth/verify?token=` | `auth_api.verify` | The emailed link: start a session, set the cookie, `303` to `/` (or `/?signin=expired`); 404 locally | Public |
+| POST | `/api/auth/logout` | `auth_api.logout` | End the session and clear the cookie; 404 locally | Public |
 | GET | `/api/credits` | `credits_api.get_credits` | Credits page data and the VOICEVOX voices in use | Public |
 | GET | `/api/llm/status` | `llm_status` | Providers, configured flags, current model, `locked` | Session |
 | GET | `/api/llm/models?provider=` | `llm_models` | Models offered by a provider | Local-only |
@@ -1512,7 +1524,9 @@ Raw request body (the downloaded `.db` file, ≤ 500 MB). The server streams it 
 
 The local edition has no user accounts, no authentication and no authorization: it serves exactly one learner, and every request reads and writes `data/tutor.db`. Access control is provided by the network binding (`--host 127.0.0.1` in `run.bat`), which makes the server unreachable from other machines. Starting Uvicorn with `--host 0.0.0.0` would expose the whole API, including backup download and restore, to the local network; this is not done anywhere in the repository. The binding does not stop web pages open in the learner's own browser from sending requests to the local server; see finding S0 in Article 11.7.
 
-### 7.2 Website edition: sessions (Implemented)
+### 7.2 Website edition: sign-in and sessions (Implemented)
+
+Signing in is passwordless (`app/auth_api.py`, since v1.3). The learner submits an email address to `POST /api/auth/request`; the server creates a single-use token valid for 15 minutes (`accounts.create_sign_in_link`, at most 5 per address per hour; further requests get the same answer but send nothing) and emails the link `${TUTOR_PUBLIC_URL}/api/auth/verify?token=…` (`app/mailer.py` writes it to the server log until real sending exists, roadmap Day 15). The answer is the same whether or not the address has an account. Opening the link redeems the token atomically (`redeem_sign_in_link`), creates the learner on first sign-in, starts a session and sets the cookie `kotozuki_session` with `HttpOnly`, `SameSite=Lax`, `Secure` (unless `TUTOR_COOKIE_SECURE=0` for plain-HTTP testing), `Path=/` and a 30-day `Max-Age`, then redirects to `/`; an unknown, used or expired token redirects to `/?signin=expired`. `POST /api/auth/logout` deletes the session row and clears the cookie. The three routes return `404` in the local edition. Links are built from `TUTOR_PUBLIC_URL`, never from the request's `Host` header, so a forged header cannot redirect a sign-in link. Covered by `tests/test_auth.py`.
 
 Website learners are identified by an opaque session token carried in the `kotozuki_session` cookie.
 
@@ -1527,23 +1541,25 @@ Website learners are identified by an opaque session token carried in the `kotoz
 | Revocation | `end_session(token)` deletes the row (sign-out) |
 | Learner mapping | `database_for(user_id)` → `data/users/<id>.db` |
 
-*Figure 16 — Authentication workflow: implemented session validation, and the planned sign-in that will create sessions.*
+*Figure 16 — Authentication workflow: email-link sign-in and session validation.*
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant B as Browser
-  participant S as Sign-in routes (Planned)
+  participant S as auth_api
   participant A as accounts.py
+  participant E as mailer
   participant M as LearnerDatabase
   participant R as Routers
-  rect rgb(240, 240, 240)
-    note over B,S: Planned (step 2): email link and/or Google
-    B->>S: request sign-in for email
-    S->>A: find_or_create_user(email)
-    S->>A: start_session(user_id) → token
-    S-->>B: Set-Cookie kotozuki_session=token
-  end
+  B->>S: POST /api/auth/request {email}
+  S->>A: create_sign_in_link(email), at most 5 an hour
+  S->>E: send the link (server log until Day 15)
+  S-->>B: 200, same message for every address
+  B->>S: GET /api/auth/verify?token= (from the email)
+  S->>A: redeem_sign_in_link: single use, 15 minutes
+  S->>A: find_or_create_user, start_session → token
+  S-->>B: 303 to / with Set-Cookie (HttpOnly, SameSite=Lax, Secure)
   B->>M: any /api request with the cookie
   M->>A: user_for_session(token)
   alt valid
@@ -1556,11 +1572,11 @@ sequenceDiagram
 
 ### 7.3 What is not implemented
 
-- **No sign-in or sign-out endpoints.** No route calls `find_or_create_user`, `start_session` or `end_session`, and no response sets the cookie. Sessions can currently be created only from code (as the tests do). Email-link sign-in, with possibly Google sign-in, is **Planned**.
-- **No passwords.** There is no password storage or hashing, and none is planned: the planned sign-in is passwordless.
-- **No email verification, account deletion or data export endpoint** for website accounts (the learner's own data can be downloaded through `GET /api/backup/download`).
+- **No page for signing in yet.** The routes exist; the signed-out screen and account menu in the browser are **Planned** (roadmap Day 3). Google sign-in is undecided.
+- **No real email sending.** Links are written to the server log (roadmap Day 15).
+- **No passwords.** There is no password storage or hashing, and none is planned.
+- **No account deletion or separate data export endpoint** for website accounts yet (roadmap Day 4); the learner's own data can be downloaded through `GET /api/backup/download`. Opening the emailed link proves the address.
 - **No roles or administrator interface.**
-- **Cookie attributes** (`HttpOnly`, `Secure`, `SameSite`) will be set by the sign-in route when it exists (**Planned**).
 
 ### 7.4 Authorization model
 
@@ -1572,15 +1588,16 @@ Edition-level permissions are declarative: routes with `dependencies=[Depends(lo
 
 | Stage | Status | Mechanism |
 |---|---|---|
-| Creation | Partial | `find_or_create_user(email)`: idempotent; email unique, case-insensitive |
+| Creation | Implemented | On first sign-in by link (`find_or_create_user`): idempotent; email unique, case-insensitive |
 | Learner database creation | Implemented | Lazily, on the learner's first API request (`db.ready_database`) |
-| Sign-in / sign-out | Planned | Will call `start_session` / `end_session` |
+| Sign-in / sign-out | Implemented (API) | `auth_api.verify` / `auth_api.logout`; page in roadmap Day 3 |
 | Session expiry | Implemented | Expired sessions rejected; rows not purged |
 | Deletion | Planned | Would delete the `users` row (sessions cascade) and the learner's file |
 
 ### 7.6 Security considerations
 
-- Without the planned cookie attributes and a CSRF strategy, state-changing requests could be forged from other sites once sign-in exists; `SameSite=Lax` or `Strict` cookies plus same-origin checks are **Proposed** (Article 11.7).
+- Forged requests from other sites are blocked twice: the session cookie is `SameSite=Lax` (not sent with cross-site `POST` requests) and `RequestGuard` refuses cross-site state-changing requests (Article 11.6).
+- Login CSRF (a page signing the visitor in to the attacker's account through a link) remains possible, as with most email-link sign-ins; the page will show the signed-in email (Day 3) so a learner can notice.
 - The session lookup is a synchronous SQLite query inside the async middleware. It is a primary-key lookup and fast, but it runs on the event loop.
 - Tokens are compared by looking up their hash as a primary key, so there is no string comparison of secrets in Python.
 
@@ -1787,7 +1804,7 @@ Provider failures surface as `LLMError` with learner-readable messages (Table 39
 
 | Surface | Local edition | Website edition |
 |---|---|---|
-| HTTP API (86 routes) | Loopback only | Internet-facing behind a planned proxy; session required except 2 public routes |
+| HTTP API (89 routes) | Loopback only | Internet-facing behind a planned proxy; session required except 5 public routes |
 | API documentation (`/docs`, `/redoc`, `/openapi.json`) | Loopback | Disabled |
 | File uploads | Recordings; backup restore (≤ 500 MB) | Recordings only (restore is local-only) |
 | Outbound requests | Gemini, Ollama, VOICEVOX, Hugging Face | Gemini, VOICEVOX |
@@ -1830,7 +1847,7 @@ The local edition binds to `127.0.0.1`. No CORS middleware is installed, so brow
 | S0 | Cross-site requests to the local server: a page in the learner's browser can send simple requests to `127.0.0.1:8000`, e.g. `POST /api/backup/restore/{name}` (restore an older daily copy) or `POST /api/backup/restore` with a crafted database body; body-less routes such as `POST /api/chats` also run. A safety copy is saved before any restore. Some browsers now restrict public pages from reaching local addresses, but this cannot be relied on | High (local edition): progress replaced or rolled back | **Fixed in v1.1** by `security.RequestGuard` (`Origin`, `Sec-Fetch-Site` and `Host` checks) |
 | S1 | No rate limiting on AI, speech, synthesis and pitch routes | Cost and CPU exhaustion on the website | Per-learner and per-IP limits; usage metering (Planned) |
 | S2 | API docs public in production | Information disclosure | **Fixed in v1.1**: disabled when `TUTOR_MODE=cloud` |
-| S3 | Cookie attributes and CSRF strategy not yet defined | Session theft or forged writes once sign-in exists | `HttpOnly; Secure; SameSite=Lax` cookies; check `Origin` on state-changing requests |
+| S3 | Cookie attributes and CSRF strategy | Session theft or forged writes | **Fixed in v1.3**: `HttpOnly; Secure; SameSite=Lax` cookie and `Origin` checks |
 | S4 | `GET /api/tts` synthesises arbitrary text (≤ 300 chars) | CPU abuse; cache growth | Rate-limit; cache eviction; restrict to signed-in learners (already true on the website) |
 | S5 | Prompt injection can steer Sensei off-task | Use of the paid model as a general chatbot | Usage caps; topic reminder; monitoring |
 | S6 | No audit log or structured security logging | Incidents hard to investigate | Structured logs with learner id and route (Article 14) |
@@ -2161,7 +2178,8 @@ Environment variables are listed in Table 6. The following constants in code con
 | `first_byte_timeout` | 20 s Gemini, 180 s Ollama, 60 s stories | `llm.py`, `story.py` | Read timeout for model responses |
 | `temperature` | 0.6 | `llm.stream_chat` | Sampling temperature |
 | `SESSION_COOKIE` / `SESSION_DAYS` | `kotozuki_session` / 30 | `accounts.py` | Website session cookie and lifetime |
-| `PUBLIC_API` | `/api/app`, `/api/credits` | `edition.py` | Routes open without a session |
+| `PUBLIC_API` | `/api/app`, `/api/credits`, the three `/api/auth/*` routes | `edition.py` | Routes open without a session |
+| `LINK_MINUTES` / `LINKS_PER_HOUR` | 15 / 5 | `accounts.py` | Sign-in link lifetime and per-address limit |
 | `desired_retention` | 0.9 | `srs.py` | FSRS target recall |
 | `SLOW_ANSWER_MS` | 6,000 | `srs.py` | Kana answers slower than this rate `Hard` |
 | `REVIEW_GAP` | 12 h | `kanji_api.py` | Minimum gap before a drawing re-grades a kanji not yet due |

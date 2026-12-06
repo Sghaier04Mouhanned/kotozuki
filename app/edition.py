@@ -7,6 +7,8 @@
   your own computer are refused.
 """
 
+from contextvars import ContextVar
+
 from fastapi import APIRouter, HTTPException
 from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse
@@ -16,7 +18,10 @@ from . import accounts, config, db
 router = APIRouter(prefix="/api/app", tags=["app"])
 
 # API paths anyone may use on the website without signing in.
-PUBLIC_API = {"/api/app", "/api/credits"}
+PUBLIC_API = {"/api/app", "/api/credits", "/api/auth/request", "/api/auth/verify", "/api/auth/logout"}
+
+# The signed-in learner's user id during a website request.
+_user: ContextVar[int | None] = ContextVar("user", default=None)
 
 
 def local_only() -> None:
@@ -48,10 +53,16 @@ class LearnerDatabase:
             else:
                 await self.app(scope, receive, send)
             return
-        with db.learner_database(accounts.database_for(user)):
-            await self.app(scope, receive, send)
+        token = _user.set(user)
+        try:
+            with db.learner_database(accounts.database_for(user)):
+                await self.app(scope, receive, send)
+        finally:
+            _user.reset(token)
 
 
 @router.get("")
 def app_info():
-    return {"edition": "website" if config.CLOUD else "local", "signed_in": db.has_database()}
+    user = _user.get()
+    return {"edition": "website" if config.CLOUD else "local", "signed_in": db.has_database(),
+            "email": accounts.email_of(user) if user else None}

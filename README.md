@@ -348,8 +348,10 @@ cp .env.example .env    # set DOMAIN and GEMINI_API_KEY
 docker compose up -d --build
 ```
 
-Point the domain's DNS at the server first. Learner data stays in `./data` on the server. Install
-the Whisper model once (website visitors can't start the download):
+Point the domain's DNS at the server first. Learner data stays in `./data` on the server.
+Learners sign in with a link sent by email; until email sending is set up, the links appear in
+`docker compose logs app`. Install the Whisper model once (website visitors can't start the
+download):
 
 ```bash
 docker compose run --rm app python -c "from app import speech; speech._load()"

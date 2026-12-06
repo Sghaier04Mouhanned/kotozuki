@@ -7,19 +7,15 @@ settings which only make sense on your own computer are refused on the website.
 Everything runs in a temporary folder, never in data/.
 """
 
-import os
-import shutil
 import sqlite3
-import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-_TMP = Path(tempfile.mkdtemp(prefix="kotozuki-tests-"))
-os.environ["TUTOR_MODE"] = "local"
-os.environ["TUTOR_DATA_DIR"] = str(_TMP)
-os.environ["TUTOR_DB_PATH"] = str(_TMP / "local.db")
+from tests.support import isolate
+
+_TMP, setUpModule, tearDownModule = isolate("editions")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -32,10 +28,6 @@ from app.main import app  # noqa: E402
 def local_client(**kwargs) -> TestClient:
     """A test client at the local app's own address (the Host check refuses other names)."""
     return TestClient(app, base_url="http://127.0.0.1:8000", **kwargs)
-
-
-def tearDownModule():
-    shutil.rmtree(_TMP, ignore_errors=True)
 
 
 def _rows(path: Path, sql: str) -> list[tuple]:
@@ -51,7 +43,7 @@ class LocalEdition(unittest.TestCase):
         client = local_client()
         chat = client.post("/api/chats").json()
         self.assertIn(chat["id"], [c["id"] for c in client.get("/api/chats").json()["chats"]])
-        self.assertEqual(client.get("/api/app").json(), {"edition": "local", "signed_in": True})
+        self.assertEqual(client.get("/api/app").json(), {"edition": "local", "signed_in": True, "email": None})
         # Everything lands in the local database.
         self.assertTrue(_rows(config.DB_PATH, f"SELECT 1 FROM chats WHERE id = {chat['id']}"))
 
@@ -82,7 +74,7 @@ class WebsiteEdition(unittest.TestCase):
         self.assertEqual(client.get("/").status_code, 200)
         self.assertEqual(client.get("/static/app.js").status_code, 200)
         self.assertEqual(client.get("/api/credits").status_code, 200)
-        self.assertEqual(client.get("/api/app").json(), {"edition": "website", "signed_in": False})
+        self.assertEqual(client.get("/api/app").json(), {"edition": "website", "signed_in": False, "email": None})
 
     def test_bad_sessions_are_refused(self):
         _client, user = self.learner("sam")
@@ -105,7 +97,8 @@ class WebsiteEdition(unittest.TestCase):
     def test_learners_only_see_their_own_data(self):
         aiko, aiko_id = self.learner("aiko")
         ben, ben_id = self.learner("ben")
-        self.assertEqual(aiko.get("/api/app").json(), {"edition": "website", "signed_in": True})
+        self.assertEqual(aiko.get("/api/app").json()["signed_in"], True)
+        self.assertTrue(aiko.get("/api/app").json()["email"].startswith("aiko-"))
 
         chat = aiko.post("/api/chats").json()
         self.assertEqual(len(aiko.get("/api/chats").json()["chats"]), 1)

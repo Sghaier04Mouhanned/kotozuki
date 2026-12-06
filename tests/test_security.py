@@ -5,15 +5,12 @@ keeps its API docs and the speech-model download to itself.
 """
 
 import os
-import shutil
-import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 
-_TMP = Path(tempfile.mkdtemp(prefix="kotozuki-security-"))
-if "TUTOR_DB_PATH" not in os.environ:  # run on its own: same isolation as test_editions
-    os.environ.update(TUTOR_MODE="local", TUTOR_DATA_DIR=str(_TMP), TUTOR_DB_PATH=str(_TMP / "local.db"))
+from tests.support import isolate
+
+_TMP, setUpModule, tearDownModule = isolate("security")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -21,19 +18,6 @@ from app import config, speech  # noqa: E402
 from app.main import app  # noqa: E402
 
 LOCAL = "http://127.0.0.1:8000"
-
-
-_paths = mock.patch.multiple(config, DB_PATH=_TMP / "local.db", USERS_DIR=_TMP / "users",
-                             ACCOUNTS_DB=_TMP / "accounts.db")
-
-
-def setUpModule():
-    _paths.start()  # our own files, whichever test module imported the app first
-
-
-def tearDownModule():
-    _paths.stop()
-    shutil.rmtree(_TMP, ignore_errors=True)
 
 
 class CrossSiteRequests(unittest.TestCase):
