@@ -50,7 +50,22 @@ Dates are a target, not a promise: a day that runs over simply moves the rest.
 | 20 | Thu 24 Dec | Installable app (PWA manifest, offline page) | Dev |
 | 21 | Fri 25 Dec | Make the repository public, write the launch posts, final check of the technical annex | Dev + You |
 
-After launch: native-speaker review of lessons and Sensei, an evaluation set for AI quality,
+## Week 5 — Sensei's whiteboard (first update after launch, premium)
+
+The learner asks a question ("why は and not が here?", "how do I write 曜?") and Sensei answers
+on a whiteboard, step by step, while speaking: the sentence written out, particles circled,
+arrows from words to their roles, conjugation tables filled in a row at a time, kanji drawn
+stroke by stroke from KanjiVG, pitch-accent lines over words. The model never draws freely; it
+writes a short list of board steps (write, circle, arrow, table row, kanji, pitch) that the page
+animates, so every board is cheap (one text answer) and the Japanese on it is checked.
+
+| Day | Date | Tasks | Owner |
+|---|---|---|---|
+| 22 | Sat 26 Dec | Board format: the list of step types, a validator (real kanji only, furigana from the dictionary, size limits), the Sensei prompt that writes a board instead of text; tests on twenty typical questions | Dev |
+| 23 | Sun 27 Dec | Board player in the page: SVG drawing of each step, KanjiVG stroke animation, pitch lines, play / pause / step back, Sensei's voice in time with the steps (VOICEVOX for Japanese, the browser's voice for English) | Dev |
+| 24 | Mon 28 Dec | Premium gate and limits (boards count towards the daily fair-use cap), a few free sample boards on the landing page, save boards to the learner's notes, works on phones | Dev |
+
+After that: native-speaker review of lessons and Sensei, an evaluation set for AI quality,
 weekly fixes from feedback, then the July 2027 JLPT season.
 
 ## Progress
