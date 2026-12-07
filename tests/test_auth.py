@@ -59,7 +59,7 @@ class SignIn(unittest.TestCase):
         self.assertTrue(link.startswith(f"{SITE}/api/auth/verify?token="))  # TUTOR_PUBLIC_URL, not the Host header
 
         r = client.get(urlsplit(link).path + "?" + urlsplit(link).query)
-        self.assertEqual((r.status_code, r.headers["location"]), (303, "/"))
+        self.assertEqual((r.status_code, r.headers["location"]), (303, "/?signin=done"))
         cookie = r.headers["set-cookie"].lower()
         for flag in ("kotozuki_session=", "httponly", "samesite=lax", "secure", "max-age=2592000", "path=/"):
             self.assertIn(flag, cookie)
@@ -77,7 +77,7 @@ class SignIn(unittest.TestCase):
         client = browser()
         link = self.request_link(client)
         path = urlsplit(link).path + "?" + urlsplit(link).query
-        self.assertEqual(client.get(path).headers["location"], "/")
+        self.assertEqual(client.get(path).headers["location"], "/?signin=done")
         again = browser().get(path)  # used already
         self.assertEqual(again.headers["location"], "/?signin=expired")
         self.assertNotIn("set-cookie", again.headers)

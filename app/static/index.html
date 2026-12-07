@@ -21,13 +21,17 @@
       <a href="#quiz" data-view="quiz">Quiz</a>
       <a href="#review" data-view="review">Review <span class="badge" id="due-badge" hidden></span></a>
     </nav>
-    <nav class="topbar-end" aria-label="More">
-      <a href="#words" data-view="words">Words</a>
-      <a href="#kanji" data-view="kanji">Kanji</a>
-      <a href="#reading" data-view="reading">Read &amp; listen</a>
-      <a href="#learn" data-view="learn">Kana</a>
-      <a href="#notebook" data-view="notebook">Notebook</a>
-    </nav>
+    <div class="topbar-side">
+      <nav class="topbar-end" aria-label="More">
+        <a href="#words" data-view="words">Words</a>
+        <a href="#kanji" data-view="kanji">Kanji</a>
+        <a href="#reading" data-view="reading">Read &amp; listen</a>
+        <a href="#learn" data-view="learn">Kana</a>
+        <a href="#notebook" data-view="notebook">Notebook</a>
+      </nav>
+      <!-- Website only: the signed-in learner's menu, or a sign-in button (app.js) -->
+      <div class="account" id="account" hidden></div>
+    </div>
   </header>
 
   <main class="container">
@@ -278,6 +282,11 @@
     <!-- MOCK TESTS -->
     <section class="view" id="view-mock" hidden>
       <div class="panel" id="mock-body"></div>
+    </section>
+
+    <!-- SIGN IN (website only) -->
+    <section class="view" id="view-signin" hidden>
+      <div class="panel signin" id="signin-body"></div>
     </section>
 
     <!-- CREDITS -->

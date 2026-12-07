@@ -8,8 +8,8 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.3 |
-| **Document date** | 6 December 2026 |
+| **Document version** | 1.4 |
+| **Document date** | 7 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
 | **Intended audience** | Software engineers, technical leads, contributors and future maintainers |
@@ -24,6 +24,7 @@
 | 1.1 | 2026-12-05 | Project maintainer | Findings S0 and S2 fixed (`app/security.py`, API docs hidden on the website); Articles 2.4, 11 and 17 updated. |
 | 1.2 | 2026-12-05 | Project maintainer | Continuous integration (GitHub Actions) and the Docker deployment files added; Articles 2, 13, 15 and 16 updated. |
 | 1.3 | 2026-12-06 | Project maintainer | Email-link sign-in (`app/auth_api.py`, `sign_in_links` table, three routes); Articles 5, 6, 7 and 11 updated. |
+| 1.4 | 2026-12-07 | Project maintainer | Sign-in page, account menu and ended-session handling in the browser; Articles 3, 6, 7 and 11 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -585,14 +586,16 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 
 | File | Lines | Role |
 |---|---|---|
-| `app/static/index.html` | 311 | Shell: top bar, 18 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
-| `app/static/app.js` | 4,988 | All behaviour: 131 top-level functions in 27 sections (helpers, speech, microphone, routing, views, charts) |
-| `app/static/style.css` | 1,061 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
+| `app/static/index.html` | 320 | Shell: top bar (with the website's account slot), 19 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
+| `app/static/app.js` | 5,174 | All behaviour: 141 top-level functions in 28 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
+| `app/static/style.css` | 1,105 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 
-**Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (18 views: home, tutor, talk, learn, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits). Errors in a view are caught by `showError`.
+**Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (19 views: home, tutor, talk, learn, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits, signin). Errors in a view are caught by `showError`.
 
-**Helpers.** `el(tag, attrs, ...children)` builds DOM nodes (skipping `null` children); `api.get/post/put/delete` wrap `fetch` and raise the server's `detail` message; `prefs` stores per-browser conveniences in `localStorage` inside `try/catch` (for example `furigana`, `review.writeKanji`, `words.level`).
+**Start-up and the website.** `boot()` asks `GET /api/app` for the edition before the first `route()`. In the local edition nothing else changes (the `signin` view cannot be reached). On the website, while no learner is signed in, `route()` shows the `signin` view for every hash except `#credits` and hides both navigation bars; the header's account slot shows the signed-in email (initial in a round button, full address in its menu, with **Sign out**). `boot()` also reads the `?signin=` value left by the server or by signing out (`done` shows a "Signed in as …" notice, `expired` and `out` show a message on the sign-in page) and removes it from the address bar.
+
+**Helpers.** `el(tag, attrs, ...children)` builds DOM nodes (skipping `null` children); every server call goes through `apiFetch`, which notices a `401` on the website and returns the page to sign-in with "Your session has ended"; `api.get/post/put/delete` wrap it and raise the server's `detail` message (marked `signedOut`, which `showError` ignores, for a `401`); `prefs` stores per-browser conveniences in `localStorage` inside `try/catch` (for example `furigana`, `review.writeKanji`, `words.level`).
 
 **Streaming.** Sensei replies are read with `fetch` and `response.body.getReader()`, parsing `data:` lines into events (not `EventSource`, because the request is a `POST` with a JSON body).
 
@@ -1265,7 +1268,7 @@ The following tables list all 89 API routes, grouped by domain. "Website" gives 
 |---|---|---|---|---|
 | GET | `/api/app` | `edition.app_info` | `{"edition": "local"\|"website", "signed_in": bool, "email": str\|null}` | Public |
 | POST | `/api/auth/request` | `auth_api.request_link` | Email a sign-in link `{email}`; same answer whether or not the address has an account; 404 locally | Public |
-| GET | `/api/auth/verify?token=` | `auth_api.verify` | The emailed link: start a session, set the cookie, `303` to `/` (or `/?signin=expired`); 404 locally | Public |
+| GET | `/api/auth/verify?token=` | `auth_api.verify` | The emailed link: start a session, set the cookie, `303` to `/?signin=done` (or `/?signin=expired`); 404 locally | Public |
 | POST | `/api/auth/logout` | `auth_api.logout` | End the session and clear the cookie; 404 locally | Public |
 | GET | `/api/credits` | `credits_api.get_credits` | Credits page data and the VOICEVOX voices in use | Public |
 | GET | `/api/llm/status` | `llm_status` | Providers, configured flags, current model, `locked` | Session |
@@ -1526,7 +1529,7 @@ The local edition has no user accounts, no authentication and no authorization: 
 
 ### 7.2 Website edition: sign-in and sessions (Implemented)
 
-Signing in is passwordless (`app/auth_api.py`, since v1.3). The learner submits an email address to `POST /api/auth/request`; the server creates a single-use token valid for 15 minutes (`accounts.create_sign_in_link`, at most 5 per address per hour; further requests get the same answer but send nothing) and emails the link `${TUTOR_PUBLIC_URL}/api/auth/verify?token=…` (`app/mailer.py` writes it to the server log until real sending exists, roadmap Day 15). The answer is the same whether or not the address has an account. Opening the link redeems the token atomically (`redeem_sign_in_link`), creates the learner on first sign-in, starts a session and sets the cookie `kotozuki_session` with `HttpOnly`, `SameSite=Lax`, `Secure` (unless `TUTOR_COOKIE_SECURE=0` for plain-HTTP testing), `Path=/` and a 30-day `Max-Age`, then redirects to `/`; an unknown, used or expired token redirects to `/?signin=expired`. `POST /api/auth/logout` deletes the session row and clears the cookie. The three routes return `404` in the local edition. Links are built from `TUTOR_PUBLIC_URL`, never from the request's `Host` header, so a forged header cannot redirect a sign-in link. Covered by `tests/test_auth.py`.
+Signing in is passwordless (`app/auth_api.py`, since v1.3). The learner submits an email address to `POST /api/auth/request`; the server creates a single-use token valid for 15 minutes (`accounts.create_sign_in_link`, at most 5 per address per hour; further requests get the same answer but send nothing) and emails the link `${TUTOR_PUBLIC_URL}/api/auth/verify?token=…` (`app/mailer.py` writes it to the server log until real sending exists, roadmap Day 15). The answer is the same whether or not the address has an account. Opening the link redeems the token atomically (`redeem_sign_in_link`), creates the learner on first sign-in, starts a session and sets the cookie `kotozuki_session` with `HttpOnly`, `SameSite=Lax`, `Secure` (unless `TUTOR_COOKIE_SECURE=0` for plain-HTTP testing), `Path=/` and a 30-day `Max-Age`, then redirects to `/?signin=done`; an unknown, used or expired token redirects to `/?signin=expired`. `POST /api/auth/logout` deletes the session row and clears the cookie. The three routes return `404` in the local edition. Links are built from `TUTOR_PUBLIC_URL`, never from the request's `Host` header, so a forged header cannot redirect a sign-in link. Covered by `tests/test_auth.py`.
 
 Website learners are identified by an opaque session token carried in the `kotozuki_session` cookie.
 
@@ -1559,7 +1562,7 @@ sequenceDiagram
   B->>S: GET /api/auth/verify?token= (from the email)
   S->>A: redeem_sign_in_link: single use, 15 minutes
   S->>A: find_or_create_user, start_session → token
-  S-->>B: 303 to / with Set-Cookie (HttpOnly, SameSite=Lax, Secure)
+  S-->>B: 303 to /?signin=done with Set-Cookie (HttpOnly, SameSite=Lax, Secure)
   B->>M: any /api request with the cookie
   M->>A: user_for_session(token)
   alt valid
@@ -1572,7 +1575,7 @@ sequenceDiagram
 
 ### 7.3 What is not implemented
 
-- **No page for signing in yet.** The routes exist; the signed-out screen and account menu in the browser are **Planned** (roadmap Day 3). Google sign-in is undecided.
+- **The sign-in page** (since v1.4, Article 3.8): an email field, then a "Check your email" step with **Send another link** (after 30 seconds) and **Use a different email**. That step asks `GET /api/app` every 3 seconds, so when the link is opened in another tab of the same browser the waiting tab carries on signed in. Signing out reloads the page at `/?signin=out`, so nothing of the learner's stays in memory. Google sign-in is undecided.
 - **No real email sending.** Links are written to the server log (roadmap Day 15).
 - **No passwords.** There is no password storage or hashing, and none is planned.
 - **No account deletion or separate data export endpoint** for website accounts yet (roadmap Day 4); the learner's own data can be downloaded through `GET /api/backup/download`. Opening the emailed link proves the address.
@@ -1590,14 +1593,14 @@ Edition-level permissions are declarative: routes with `dependencies=[Depends(lo
 |---|---|---|
 | Creation | Implemented | On first sign-in by link (`find_or_create_user`): idempotent; email unique, case-insensitive |
 | Learner database creation | Implemented | Lazily, on the learner's first API request (`db.ready_database`) |
-| Sign-in / sign-out | Implemented (API) | `auth_api.verify` / `auth_api.logout`; page in roadmap Day 3 |
+| Sign-in / sign-out | Implemented | `auth_api.verify` / `auth_api.logout`; sign-in page and account menu in `app.js` |
 | Session expiry | Implemented | Expired sessions rejected; rows not purged |
 | Deletion | Planned | Would delete the `users` row (sessions cascade) and the learner's file |
 
 ### 7.6 Security considerations
 
 - Forged requests from other sites are blocked twice: the session cookie is `SameSite=Lax` (not sent with cross-site `POST` requests) and `RequestGuard` refuses cross-site state-changing requests (Article 11.6).
-- Login CSRF (a page signing the visitor in to the attacker's account through a link) remains possible, as with most email-link sign-ins; the page will show the signed-in email (Day 3) so a learner can notice.
+- Login CSRF (a page signing the visitor in to the attacker's account through a link) remains possible, as with most email-link sign-ins; the page shows "Signed in as …" after every sign-in and keeps the address in the account menu, so a learner can notice.
 - The session lookup is a synchronous SQLite query inside the async middleware. It is a primary-key lookup and fast, but it runs on the event loop.
 - Tokens are compared by looking up their hash as a primary key, so there is no string comparison of secrets in Python.
 
@@ -1937,7 +1940,7 @@ The automated suite covers the riskiest property of the website edition, data is
 ### 13.3 Known testing gaps
 
 - No unit tests for domain logic (`srs`, `quiz`, `mock.score`, `plan`, `story.check_text`, `furigana` rules) beyond the content self-checks.
-- No front-end tests (the 4,988-line `app.js` is verified manually).
+- No front-end tests (the 5,174-line `app.js` is verified manually).
 - No end-to-end browser tests, and no tests of audio paths (Whisper, VOICEVOX, pitch) in the automated suite.
 - AI behaviour is tested only with stub models; there is no evaluation set for real model output.
 - Continuous integration runs the tests on GitHub's Linux machines only, not on Windows, where the local edition runs (Article 15.3).
@@ -2073,7 +2076,7 @@ None of these caches holds learner data, which matters for the website edition: 
 
 | Item | Impact | Suggested direction |
 |---|---|---|
-| `app/static/app.js` is a single 4,988-line file | Harder navigation and review | Split into ES modules per view (still no build step) |
+| `app/static/app.js` is a single 5,174-line file | Harder navigation and review | Split into ES modules per view (still no build step) |
 | Responses are untyped dictionaries | No generated client types; API drift possible | Pydantic response models for stable routes |
 | Logging by `print` | No diagnosis in production | `logging` with structured output |
 | Backup routes tied to `DB_PATH` in the local edition | Website backup needs a separate design | Server-level backup job for `data/users/` |

@@ -13,7 +13,7 @@ sequenceDiagram
   B->>S: GET /api/auth/verify?token= (from the email)
   S->>A: redeem_sign_in_link: single use, 15 minutes
   S->>A: find_or_create_user, start_session → token
-  S-->>B: 303 to / with Set-Cookie (HttpOnly, SameSite=Lax, Secure)
+  S-->>B: 303 to /?signin=done with Set-Cookie (HttpOnly, SameSite=Lax, Secure)
   B->>M: any /api request with the cookie
   M->>A: user_for_session(token)
   alt valid

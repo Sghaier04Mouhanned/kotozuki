@@ -3,7 +3,8 @@
     POST /api/auth/request  {"email"}   send a sign-in link; the answer never says whether the
                                         address has an account
     GET  /api/auth/verify?token=...     the link itself: starts a session, sets the cookie and
-                                        goes to the app (or back with ?signin=expired)
+                                        goes to the app with ?signin=done, which shows the
+                                        address now signed in (or back with ?signin=expired)
     POST /api/auth/logout               ends the session and clears the cookie
 
 The local edition has nothing to sign in to: these routes answer 404 there.
@@ -63,7 +64,7 @@ def verify(token: str = ""):
     user = accounts.redeem_sign_in_link(token[:100])
     if user is None:
         return RedirectResponse("/?signin=expired", status_code=303)
-    response = RedirectResponse("/", status_code=303)
+    response = RedirectResponse("/?signin=done", status_code=303)
     response.set_cookie(accounts.SESSION_COOKIE, accounts.start_session(user),
                         max_age=accounts.SESSION_DAYS * 86400, path="/",
                         httponly=True, samesite="lax", secure=_secure_cookie())

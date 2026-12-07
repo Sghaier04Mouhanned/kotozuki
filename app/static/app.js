@@ -19,13 +19,27 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+// The website edition needs a signed-in learner; the local app has no accounts (see boot()).
+const account = { website: false, signedIn: true, email: null, notice: null };
+
+// Every call to the server goes through here, so an ended session is noticed wherever it happens.
+async function apiFetch(path, options) {
+  const r = await fetch(path, options);
+  if (r.status === 401 && account.website) sessionEnded();
+  return r;
+}
+
 async function request(method, path, body) {
-  const r = await fetch(path, body === undefined ? { method } : {
+  const r = await apiFetch(path, body === undefined ? { method } : {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  if (!r.ok) {
+    const err = new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    err.signedOut = r.status === 401 && account.website;  // the sign-in page says so already
+    throw err;
+  }
   return r.json();
 }
 
@@ -139,7 +153,7 @@ function prefetchSpeech(texts) {
     if (!text || text.length > 300) continue;
     prefetchQueue = prefetchQueue
       .then(() => ttsChecked)  // pages can open before we know whether the engine is up
-      .then(() => tts.running && fetch(`/api/tts?text=${encodeURIComponent(text)}`))
+      .then(() => tts.running && apiFetch(`/api/tts?text=${encodeURIComponent(text)}`))
       .catch(() => {});
   }
 }
@@ -186,7 +200,7 @@ async function startRecording() {
 async function transcribeBlob(blob) {
   const form = new FormData();
   form.append("audio", blob, "speech.webm");
-  const r = await fetch("/api/speech/transcribe", { method: "POST", body: form });
+  const r = await apiFetch("/api/speech/transcribe", { method: "POST", body: form });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
@@ -268,6 +282,7 @@ const views = {
   pitch: renderPitch,
   talk: renderTalk,
   credits: renderCredits,
+  signin: renderSignIn,
 };
 
 let lastHash = null;
@@ -277,7 +292,13 @@ function route() {
   cleanups = [];
   // "#lessons/n5-03" -> view "lessons", argument "n5-03"
   const [hashName, ...rest] = location.hash.slice(1).split("/");
-  const name = views[hashName] ? hashName : "home";
+  let name = views[hashName] ? hashName : "home";
+  // The website shows the sign-in page until a learner is signed in; the credits stay public.
+  const signedOut = account.website && !account.signedIn;
+  if (signedOut && name !== "credits") name = "signin";
+  else if (name === "signin" && !signedOut) name = "home";
+  document.body.classList.toggle("signed-out", signedOut);
+  document.body.classList.toggle("on-signin", name === "signin");
   routeArg = rest.join("/") || null;
   // A new page starts at the top; re-rendering the same page (a script toggle) keeps its place.
   if (location.hash !== lastHash) window.scrollTo(0, 0);
@@ -292,10 +313,11 @@ function route() {
   }
   closeWordPopup();
   views[name]().catch(showError);
-  if (name !== "home") refreshBadge();
+  if (name !== "home" && !signedOut) refreshBadge();
 }
 
 function showError(err) {
+  if (err.signedOut) return;
   console.error(err);
   const section = document.querySelector(".view:not([hidden]) .panel") || $("main");
   section.append(el("p", { class: "feedback bad" }, `Something went wrong: ${err.message}`));
@@ -580,7 +602,7 @@ async function renderBackups() {
     fileInput.value = "";
     if (!file) return;
     restore(`the backup "${file.name}"`, async () => {
-      const r = await fetch("/api/backup/restore", { method: "POST",
+      const r = await apiFetch("/api/backup/restore", { method: "POST",
         headers: { "Content-Type": "application/octet-stream" }, body: file });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     });
@@ -2034,7 +2056,7 @@ async function renderListeningItem(body, id, opts = {}) {
     playBtn.disabled = true;
     for (let i = 0; i < item.script.length; i++) {
       status.textContent = `Preparing audio… ${i + 1} / ${item.script.length}`;
-      try { await fetch(dialogueUrl(item.script[i], item.voices)); } catch { /* playing will fall back */ }
+      try { await apiFetch(dialogueUrl(item.script[i], item.voices)); } catch { /* playing will fall back */ }
       if (!body.isConnected) return;
     }
     playBtn.disabled = false;
@@ -2461,7 +2483,7 @@ function pitchLegend() {
 async function pitchCheck(key, blob) {
   const form = new FormData();
   form.append("audio", blob, "voice.webm");
-  const r = await fetch(`/api/pitch/${encodeURIComponent(key)}/check`, { method: "POST", body: form });
+  const r = await apiFetch(`/api/pitch/${encodeURIComponent(key)}/check`, { method: "POST", body: form });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
@@ -3596,7 +3618,7 @@ function prefetchMockAudio(test) {
     chain = chain.then(async () => {
       if (!test.voices) return;
       for (const line of it.script) {
-        try { await fetch(dialogueUrl(line, test.voices)); } catch { /* playing falls back to the browser voice */ }
+        try { await apiFetch(dialogueUrl(line, test.voices)); } catch { /* playing falls back to the browser voice */ }
       }
     });
     ready[it.qid] = chain;
@@ -4397,7 +4419,7 @@ async function sendMessage(text) {
     box.append(pending);
     scrollMessages(true);
 
-    const res = await fetch(`/api/chats/${tutor.chatId}/messages`, {
+    const res = await apiFetch(`/api/chats/${tutor.chatId}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content: text }),
@@ -4537,7 +4559,7 @@ function speechQueue() {
       text = text.trim();
       if (!text || stopped) return;
       const blob = tts.running && text.length <= 300
-        ? fetch(`/api/tts?text=${encodeURIComponent(text)}`).then(r => r.ok ? r.blob() : null).catch(() => null)
+        ? apiFetch(`/api/tts?text=${encodeURIComponent(text)}`).then(r => r.ok ? r.blob() : null).catch(() => null)
         : Promise.resolve(null);
       chain = chain.then(async () => play(text, await blob));
     },
@@ -4717,7 +4739,7 @@ async function renderTalkChat(body, id) {
     };
     try {
       state.abort = new AbortController();
-      const res = await fetch(`/api/chats/${id}/messages`, { method: "POST", signal: state.abort.signal,
+      const res = await apiFetch(`/api/chats/${id}/messages`, { method: "POST", signal: state.abort.signal,
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
       const reader = res.body.getReader();
@@ -4981,8 +5003,172 @@ async function renderCredits() {
         el("span", { class: "credits-licence" }, item.licence)))))));
 }
 
+/* ================= sign-in and account (website only) ================= */
+
+const SIGN_IN_NOTICES = {
+  expired: ["bad", "That sign-in link has expired or was already used. Ask for a new one below."],
+  ended: ["bad", "Your session has ended. Sign in again to carry on where you left off."],
+  out: ["ok", "You're signed out. See you next time!"],
+};
+
+function toast(message) {
+  const node = el("div", { class: "toast", role: "status" }, message);
+  document.body.append(node);
+  setTimeout(() => node.remove(), 6000);
+}
+
+const signInHead = (title, text) => el("div", { class: "signin-head" },
+  el("img", { class: "signin-logo", src: "/static/logo.svg", alt: "", width: 44, height: 44 }),
+  el("h1", { class: "signin-title" }, title),
+  text ? el("p", { class: "muted" }, text) : "");
+
+async function renderSignIn(email = "") {
+  const body = $("#signin-body");
+  const notice = SIGN_IN_NOTICES[account.notice];
+  const error = el("p", { class: "feedback bad signin-error", role: "alert" });
+  const input = el("input", { class: "signin-input", type: "email", name: "email", autocomplete: "email",
+    required: true, maxlength: 254, placeholder: "you@example.com", value: email, "aria-label": "Email address" });
+  const submit = el("button", { class: "btn btn-primary", type: "submit" }, el("span", { class: "arrow" }, "Email me a link"));
+  const form = el("form", { class: "signin-form", onsubmit: async e => {
+    e.preventDefault();
+    submit.disabled = true;
+    error.textContent = "";
+    try {
+      const address = input.value.trim();
+      await api.post("/api/auth/request", { email: address });
+      account.notice = null;
+      showLinkSent(address);
+    } catch (err) {
+      error.textContent = err.message;
+      submit.disabled = false;
+      input.focus();
+    }
+  } }, input, submit);
+  body.replaceChildren(
+    signInHead("Sign in to Kotozuki",
+      "Enter your email and we'll send you a link. No password to remember: the first link also creates your account."),
+    notice ? el("p", { class: `signin-notice ${notice[0]}`, role: "status" }, notice[1]) : "",
+    form, error,
+    el("p", { class: "hint" }, "Your progress is saved to your account, so you can carry on from any device."));
+  input.focus();
+}
+
+function showLinkSent(email) {
+  const body = $("#signin-body");
+  const status = el("p", { class: "muted signin-status", role: "status" });
+  const again = el("button", { class: "btn", type: "button" });
+  let wait = 0;
+  const showWait = () => {
+    again.disabled = wait > 0;
+    again.textContent = wait > 0 ? `Send another link (${wait}s)` : "Send another link";
+  };
+  const timer = setInterval(() => { if (wait > 0) { wait--; showWait(); } }, 1000);
+  // Opening the link in another tab of this browser signs this tab in too: carry on here when it does.
+  const poll = setInterval(async () => {
+    try {
+      const info = await api.get("/api/app");
+      if (info.signed_in) { stop(); signedIn(info.email); }
+    } catch { /* keep waiting */ }
+  }, 3000);
+  const stop = () => { clearInterval(timer); clearInterval(poll); };
+  onCleanup(stop);
+
+  again.addEventListener("click", async () => {
+    wait = 30;
+    showWait();
+    try {
+      await api.post("/api/auth/request", { email });
+      status.textContent = "Another link is on its way. Use the newest one.";
+    } catch (err) { status.textContent = err.message; }
+  });
+  body.replaceChildren(
+    signInHead("Check your email"),
+    el("p", {}, "We sent a sign-in link to ", el("strong", {}, email), ". It works once, for the next 15 minutes."),
+    el("p", { class: "muted" }, "Open it on this device or another one. If you open it in this browser, this page carries on by itself."),
+    el("div", { class: "btn-row" }, again,
+      el("button", { class: "btn btn-ghost", type: "button", onclick: () => { stop(); renderSignIn(email); } }, "Use a different email")),
+    status,
+    el("p", { class: "hint" }, "Nothing after a few minutes? Check your spam folder and the spelling of the address."));
+  wait = 30;
+  showWait();
+}
+
+function signedIn(email) {
+  Object.assign(account, { signedIn: true, email, notice: null });
+  renderAccount();
+  toast(`Signed in as ${email}`);
+  route();
+}
+
+function sessionEnded() {
+  if (!account.signedIn) return;
+  Object.assign(account, { signedIn: false, email: null, notice: "ended" });
+  renderAccount();
+  route();
+}
+
+async function signOut() {
+  try { await api.post("/api/auth/logout"); } catch { /* signed out below either way */ }
+  // A fresh page, so nothing of the learner's stays in memory on a shared computer.
+  location.replace("/?signin=out");
+}
+
+function closeAccountMenu(focusButton = false) {
+  const menu = $("#account-menu");
+  if (!menu || menu.hidden) return;
+  menu.hidden = true;
+  const button = $("#account .account-button");
+  button.setAttribute("aria-expanded", "false");
+  if (focusButton) button.focus();
+}
+
+// The header shows who is signed in (so a learner notices a wrong account) and the way out.
+function renderAccount() {
+  const slot = $("#account");
+  slot.hidden = !account.website;
+  if (!account.website) return;
+  if (!account.signedIn) {
+    slot.replaceChildren(el("a", { class: "btn btn-primary account-signin", href: "#home" }, "Sign in"));
+    return;
+  }
+  const menu = el("div", { class: "account-menu", id: "account-menu", hidden: true },
+    el("p", { class: "account-label" }, "Signed in as"),
+    el("p", { class: "account-email" }, account.email),
+    el("button", { class: "btn account-signout", type: "button", onclick: signOut }, "Sign out"));
+  const button = el("button", { class: "account-button", type: "button", title: account.email,
+    "aria-label": `Account: ${account.email}`, "aria-haspopup": "true", "aria-expanded": "false",
+    "aria-controls": "account-menu", onclick: () => {
+      if (!menu.hidden) return closeAccountMenu();
+      menu.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+      menu.querySelector("button").focus();
+    } }, (account.email || "?")[0].toUpperCase());
+  slot.replaceChildren(button, menu);
+}
+
+document.addEventListener("click", e => { if (!e.target.closest("#account")) closeAccountMenu(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeAccountMenu(true); });
+
 /* ================= boot ================= */
 
-window.addEventListener("hashchange", route);
-syncToggles();
-route();
+async function boot() {
+  try {
+    const info = await api.get("/api/app");
+    Object.assign(account, { website: info.edition === "website", signedIn: info.signed_in, email: info.email });
+  } catch { /* no answer: carry on as the local app */ }
+  // Set by the sign-in link (?signin=done or expired) and by signing out (?signin=out).
+  const signin = new URLSearchParams(location.search).get("signin");
+  if (signin) history.replaceState(null, "", location.pathname + location.hash);
+  if (account.website) {
+    if (signin === "done" && account.signedIn) toast(`Signed in as ${account.email}`);
+    if (!account.signedIn && SIGN_IN_NOTICES[signin]) account.notice = signin;
+    $(".hero-text").replaceChildren("Lessons, reviews and a ", el("span", { class: "underline" }, "patient"),
+      " sensei, wherever you study.");
+  }
+  renderAccount();
+  window.addEventListener("hashchange", route);
+  syncToggles();
+  route();
+}
+
+boot();
