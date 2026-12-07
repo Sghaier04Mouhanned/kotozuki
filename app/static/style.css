@@ -598,7 +598,7 @@ kbd {
 .kanji-tile .r { font-family: var(--ui); font-size: .62rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kanji-detail { display: grid; grid-template-columns: auto 1fr; gap: 2rem; align-items: start; }
 .kanji-stage { display: flex; flex-direction: column; align-items: center; gap: .5rem; }
-.kanji-stage svg, .kanji-review-answer svg {
+.kanji-stage svg, .kanji-review-answer svg, .kana-diagrams svg {
   background: var(--deep); border: 1px solid var(--border); border-radius: 12px; max-width: 100%; height: auto;
 }
 .stroke-grid { stroke: rgba(255, 255, 255, .07); stroke-width: .5; stroke-dasharray: 2 2; fill: none; }
@@ -779,6 +779,15 @@ kbd {
 .site-footer a { color: var(--muted-page); }
 .site-footer a:hover { color: var(--accent); }
 .credits-intro { max-width: 46rem; margin: .5rem 0 0; }
+
+/* kana: how to write it (study card) */
+.kana-write { width: 100%; margin-top: 1rem; }
+.kana-write:empty { display: none; }
+.kana-write-head { font-weight: 600; font-size: .9rem; }
+.kana-diagrams { display: flex; justify-content: center; gap: .75rem; margin-top: .6rem; flex-wrap: wrap; }
+.kana-diagrams svg { max-width: 42vw; }
+.kana-write .btn-row { margin-top: .5rem; }
+.kana-write-pad .write-wrap { margin-top: .75rem; }
 
 /* website: sign-in page and account menu */
 .signed-out .nav, .signed-out .topbar-end, .on-signin .account { display: none; }

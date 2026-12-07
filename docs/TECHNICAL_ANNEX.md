@@ -24,7 +24,7 @@
 | 1.1 | 2026-12-05 | Project maintainer | Findings S0 and S2 fixed (`app/security.py`, API docs hidden on the website); Articles 2.4, 11 and 17 updated. |
 | 1.2 | 2026-12-05 | Project maintainer | Continuous integration (GitHub Actions) and the Docker deployment files added; Articles 2, 13, 15 and 16 updated. |
 | 1.3 | 2026-12-06 | Project maintainer | Email-link sign-in (`app/auth_api.py`, `sign_in_links` table, three routes); Articles 5, 6, 7 and 11 updated. |
-| 1.4 | 2026-12-07 | Project maintainer | Sign-in page, account menu and ended-session handling in the browser; Articles 3, 6, 7 and 11 updated. |
+| 1.4 | 2026-12-07 | Project maintainer | Sign-in page, account menu and ended-session handling in the browser; kana stroke order and writing practice (`GET /api/kana/strokes`); Articles 1, 3, 6, 7 and 11 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -189,7 +189,7 @@ The intended commercial model is freemium: all study features free, Sensei (chat
 
 | Capability | Description | Main modules | Status |
 |---|---|---|---|
-| Kana trainer | Hiragana and katakana in 18 ordered groups each (104 characters per script), unlocked in order and reviewed with FSRS | `app/kana.py`, `app/kana_api.py` | Implemented |
+| Kana trainer | Hiragana and katakana in 18 ordered groups each (104 characters per script), unlocked in order and reviewed with FSRS; stroke-order animation on each study card, a writing pad (trace or from memory) and a "Write it" practice mode, graded stroke by stroke like kanji | `app/kana.py`, `app/kana_api.py` | Implemented (stroke order needs KanjiVG) |
 | Lessons | 150 hand-written grammar lessons (30 per level N5–N1) with 596 examples and 776 vocabulary items | `app/lessons.py`, `app/lessons_api.py` | Implemented |
 | Reviews (SRS) | Spaced repetition for kana, saved words, Sensei's corrections and kanji (FSRS, desired retention 0.9) | `app/srs.py`, `app/deck_api.py`, `app/kanji_api.py` | Implemented |
 | Dictionary | Click any Japanese word to look it up in JMdict and save it | `app/dictionary.py`, `app/deck_api.py` | Implemented (needs JMdict download) |
@@ -231,7 +231,7 @@ The system is a monolith: one Uvicorn process hosts the API, serves the front en
 flowchart LR
   B["<b>Learner's browser</b><br/>single-page app<br/>MediaRecorder<br/>Web Speech (fallback voice)"]
   subgraph S["Uvicorn process · FastAPI app"]
-    MW["Middleware<br/>LearnerDatabase<br/>cache revalidation"] --> API["89 JSON API routes<br/>21 routers"]
+    MW["Middleware<br/>LearnerDatabase<br/>cache revalidation"] --> API["90 JSON API routes<br/>21 routers"]
     API --> DOM["Domain modules<br/>lessons · srs · quiz<br/>mock · story · pitch"]
     API --> LANG["Language services<br/>furigana · dictionary"]
     API --> STT["Speech recognition<br/>faster-whisper (CPU)"]
@@ -587,8 +587,8 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 | File | Lines | Role |
 |---|---|---|
 | `app/static/index.html` | 320 | Shell: top bar (with the website's account slot), 19 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
-| `app/static/app.js` | 5,174 | All behaviour: 141 top-level functions in 28 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
-| `app/static/style.css` | 1,105 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
+| `app/static/app.js` | 5,273 | All behaviour: 144 top-level functions in 28 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
+| `app/static/style.css` | 1,114 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 
 **Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (19 views: home, tutor, talk, learn, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits, signin). Errors in a view are caught by `showError`.
@@ -1260,7 +1260,7 @@ sequenceDiagram
 
 ### 6.3 Endpoint summary
 
-The following tables list all 89 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
+The following tables list all 90 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
 
 *Table 28 — Platform, credits and Sensei (`app/edition.py`, `app/credits_api.py`, `app/chat_api.py`).*
 
@@ -1310,6 +1310,7 @@ The following tables list all 89 API routes, grouped by domain. "Website" gives 
 | GET | `/api/kana/review?limit=50` | `get_review` | Due kana, most overdue first | Session |
 | POST | `/api/kana/review` | `post_review` | Answer a kana card `{card_id, answer, elapsed_ms}` | Session |
 | GET | `/api/kana/stats` | `get_stats` | Per-script counts, due counts, streak, today's accuracy | Session |
+| GET | `/api/kana/strokes?text=` | `get_strokes` | Stroke paths (KanjiVG, 109×109) for each kana in `text` (at most 300 characters; other characters ignored); empty without KanjiVG | Session |
 | GET | `/api/kanji` | `list_kanji` | Kanji by group with status | Session |
 | GET | `/api/kanji/review?limit=50` | `kanji_review` | Due kanji with readings, examples, stroke paths | Session |
 | POST | `/api/kanji/review` | `kanji_answer` | Rate a kanji card | Session |
@@ -1807,7 +1808,7 @@ Provider failures surface as `LLMError` with learner-readable messages (Table 39
 
 | Surface | Local edition | Website edition |
 |---|---|---|
-| HTTP API (89 routes) | Loopback only | Internet-facing behind a planned proxy; session required except 5 public routes |
+| HTTP API (90 routes) | Loopback only | Internet-facing behind a planned proxy; session required except 5 public routes |
 | API documentation (`/docs`, `/redoc`, `/openapi.json`) | Loopback | Disabled |
 | File uploads | Recordings; backup restore (≤ 500 MB) | Recordings only (restore is local-only) |
 | Outbound requests | Gemini, Ollama, VOICEVOX, Hugging Face | Gemini, VOICEVOX |
@@ -1940,7 +1941,7 @@ The automated suite covers the riskiest property of the website edition, data is
 ### 13.3 Known testing gaps
 
 - No unit tests for domain logic (`srs`, `quiz`, `mock.score`, `plan`, `story.check_text`, `furigana` rules) beyond the content self-checks.
-- No front-end tests (the 5,174-line `app.js` is verified manually).
+- No front-end tests (the 5,273-line `app.js` is verified manually).
 - No end-to-end browser tests, and no tests of audio paths (Whisper, VOICEVOX, pitch) in the automated suite.
 - AI behaviour is tested only with stub models; there is no evaluation set for real model output.
 - Continuous integration runs the tests on GitHub's Linux machines only, not on Windows, where the local edition runs (Article 15.3).
@@ -2076,7 +2077,7 @@ None of these caches holds learner data, which matters for the website edition: 
 
 | Item | Impact | Suggested direction |
 |---|---|---|
-| `app/static/app.js` is a single 5,174-line file | Harder navigation and review | Split into ES modules per view (still no build step) |
+| `app/static/app.js` is a single 5,273-line file | Harder navigation and review | Split into ES modules per view (still no build step) |
 | Responses are untyped dictionaries | No generated client types; API drift possible | Pydantic response models for stable routes |
 | Logging by `print` | No diagnosis in production | `logging` with structured output |
 | Backup routes tied to `DB_PATH` in the local edition | Website backup needs a separate design | Server-level backup job for `data/users/` |
@@ -2228,7 +2229,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── backup_api.py                   backups (local edition)
 │   ├── credits.py, credits_api.py      credits page, CREDITS.md
 │   └── static/            index.html, app.js, style.css, logo.svg
-├── tests/                 test_editions.py (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_kana_writing.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

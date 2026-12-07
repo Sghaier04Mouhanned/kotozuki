@@ -912,15 +912,23 @@ function studyStep(body, script, group, position) {
     else checkStep(body, script, group);
   }
 
+  // Stroke order for the whole set, fetched once; the card fills it in when it arrives.
+  const strokes = kanaStrokes(group.items.map(it => it.kana).join(""));
+
   function show(n) {
     i = Math.max(0, Math.min(group.items.length - 1, n));
     const item = group.items[i];
+    const writing = el("div", { class: "kana-write" });
     stage.replaceChildren(
       el("div", { class: "card-meta" }, `${i + 1} / ${group.items.length}`, speakButton(item.kana)),
       el("div", { class: "big-kana", lang: "ja" }, item.kana),
       el("div", { class: "big-romaji" }, item.romaji),
       item.note ? el("div", { class: "note" }, item.note) : "",
+      writing,
     );
+    strokes.then(found => {
+      if (group.items[i] === item) writing.replaceChildren(...kanaWritingGuide(item.kana, found));
+    });
     dots.replaceChildren(...group.items.map((it, n2) =>
       el("button", { class: n2 === i ? "active" : "", lang: "ja", onclick: () => show(n2) }, it.kana)));
     prevBtn.disabled = i === 0;
@@ -1403,7 +1411,8 @@ async function renderPractice() {
 
   const modeToggle = el("div", { class: "segmented" },
     el("button", { "data-mode": "type", type: "button" }, "Type the reading"),
-    el("button", { "data-mode": "pick", type: "button" }, "Pick the kana"));
+    el("button", { "data-mode": "pick", type: "button" }, "Pick the kana"),
+    el("button", { "data-mode": "write", type: "button" }, "Write it"));
   const setMode = m => {
     settings.mode = m;
     modeToggle.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.mode === m));
@@ -1435,11 +1444,15 @@ async function renderPractice() {
   function start() {
     settings.scripts = scriptChips.map(c => c.querySelector("input")).filter(i => i.checked).map(i => i.value);
     settings.groups = groupChips.map(c => c.querySelector("input")).filter(i => i.checked).map(i => i.value);
-    const pool = settings.scripts.flatMap(s =>
+    let pool = settings.scripts.flatMap(s =>
       byScript[s].filter(g => settings.groups.includes(g.id))
         .flatMap(g => g.items.map(item => ({ ...item, script: s }))));
+    // Writing goes one character at a time; combos like きゃ are two characters already practised.
+    if (settings.mode === "write") pool = pool.filter(item => item.kana.length === 1);
     if (pool.length < 4) {
-      error.textContent = "Pick at least one script and enough sets for 4+ kana.";
+      error.textContent = settings.mode === "write"
+        ? "Pick at least one script and sets with 4+ single kana (combos aren't written here)."
+        : "Pick at least one script and enough sets for 4+ kana.";
       return;
     }
     prefs.set("practice", settings);
@@ -1490,7 +1503,39 @@ function runPractice(body, pool, mode) {
     updateScore();
     const item = pickItem();
     last = item;
-    (mode === "pick" ? askPick : askType)(item);
+    ({ pick: askPick, write: askWrite }[mode] || askType)(item);
+  }
+
+  async function askWrite(item) {
+    const paths = (await kanaStrokes(item.kana))[item.kana];
+    if (last !== item) return;  // stopped or moved on while loading
+    if (!paths) {
+      stage.replaceChildren(el("p", { class: "muted" }, "Stroke data (KanjiVG) isn't installed, so writing can't be checked."));
+      return;
+    }
+    const feedback = el("div", { class: "feedback" });
+    const nextBtn = el("button", { class: "btn btn-primary", type: "button", hidden: true, onclick: nextQuestion },
+      el("span", { class: "arrow" }, "Next"));
+    const pad = writingPad(paths, { mode: "memory", onDone: (mistakes, info) => {
+      const ok = mistakes === 0 && !info.hinted;
+      record(item, ok);
+      updateScore();
+      speak(item.kana);
+      feedback.className = `feedback ${ok ? "ok" : "bad"}`;
+      feedback.textContent = ok ? `✓ ${item.kana}` : `${item.kana}: it comes back in a moment for another try.`;
+      nextBtn.hidden = false;
+      nextBtn.focus();
+    } });
+    addKeyHandler(e => { if (e.key === "Enter" && !nextBtn.hidden) { e.preventDefault(); nextQuestion(); } });
+    stage.replaceChildren(
+      el("div", { class: "card-meta" }, `Write it in ${SCRIPT_LABEL[item.script]}`),
+      el("div", { class: "big-romaji", style: "font-size:2.6rem;margin:.25rem 0 .75rem" }, item.romaji),
+      el("div", { class: "write-wrap" }, pad.canvas, pad.status, feedback,
+        el("div", { class: "btn-row" },
+          el("button", { class: "btn btn-ghost", type: "button", onclick: pad.showHint }, "Show hint"),
+          el("button", { class: "btn btn-ghost", type: "button", onclick: () => { feedback.textContent = ""; pad.reset(); } }, "↻ Start over"),
+          nextBtn)),
+    );
   }
 
   function askType(item) {
@@ -3186,6 +3231,60 @@ function writingSection(paths, ch) {
       el("div", { class: "btn-row" },
         el("button", { class: "btn btn-ghost", type: "button", onclick: pad.showHint }, "Show hint"),
         el("button", { class: "btn btn-ghost", type: "button", onclick: () => pad.reset() }, "↻ Start over"))));
+}
+
+/* ---------- writing kana ---------- */
+
+const kanaStrokeCache = new Map();
+
+// {char: stroke paths} for the kana in `text` (from KanjiVG; empty when it isn't installed).
+async function kanaStrokes(text) {
+  const wanted = [...new Set(text)].filter(c => !kanaStrokeCache.has(c));
+  if (wanted.length) {
+    try {
+      const { strokes } = await api.get(`/api/kana/strokes?text=${encodeURIComponent(wanted.join(""))}`);
+      for (const c of wanted) kanaStrokeCache.set(c, strokes[c] || null);
+    } catch { /* no stroke order shown */ }
+  }
+  return Object.fromEntries([...text].map(c => [c, kanaStrokeCache.get(c)]).filter(([, p]) => p));
+}
+
+// The study card's "how to write it": stroke order for each character, then a pad to try it.
+function kanaWritingGuide(kanaText, found) {
+  const chars = [...kanaText];
+  if (!chars.every(c => found[c])) return [];
+  const diagrams = chars.map(c => strokeDiagram(found[c], { size: chars.length > 1 ? 130 : 170 }));
+  const replay = () => diagrams.forEach(d => d.play());
+  const area = el("div", { class: "kana-write-pad" });
+  const tryBtn = chars.length === 1 ? el("button", { class: "btn btn-ghost", type: "button", onclick: () => {
+    tryBtn.remove();
+    area.replaceChildren(kanaPracticePad(found[chars[0]]));
+  } }, "✍ Try writing it") : null;
+  requestAnimationFrame(replay);  // once the diagrams are on the page
+  return [
+    el("div", { class: "kana-write-head" }, "How to write it",
+      el("span", { class: "muted" }, ` · ${chars.map(c => found[c].length).join(" + ")} stroke${chars.length === 1 && found[chars[0]].length === 1 ? "" : "s"}`)),
+    el("div", { class: "kana-diagrams" }, diagrams.map(d => d.node)),
+    chars.length > 1 ? el("p", { class: "hint" }, "Write the first kana full size, then the small one in the lower left of its own square.") : "",
+    el("div", { class: "btn-row" }, el("button", { class: "btn btn-ghost", type: "button", onclick: replay }, "▶ Replay"), tryBtn),
+    area,
+  ];
+}
+
+// Trace over the guide or write from memory; kana writing doesn't change the review schedule.
+function kanaPracticePad(paths) {
+  const mode = prefs.get("write.kanaMode", "trace");
+  const pad = writingPad(paths, { mode });
+  const modes = el("div", { class: "segmented" }, [["trace", "Trace"], ["memory", "From memory"]].map(([m, label]) =>
+    el("button", { type: "button", class: m === mode ? "active" : "", onclick: e => {
+      prefs.set("write.kanaMode", m);
+      modes.querySelectorAll("button").forEach(b => b.classList.toggle("active", b === e.currentTarget));
+      pad.reset(m);
+    } }, label)));
+  return el("div", { class: "write-wrap" }, modes, pad.canvas, pad.status,
+    el("div", { class: "btn-row" },
+      el("button", { class: "btn btn-ghost", type: "button", onclick: pad.showHint }, "Show hint"),
+      el("button", { class: "btn btn-ghost", type: "button", onclick: () => pad.reset() }, "↻ Start over")));
 }
 
 // Write kanji from memory: see the meaning and reading, draw the character.

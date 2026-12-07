@@ -16,7 +16,7 @@ The app's cleaned JLPT word list (app/jlpt_words.tsv) combines the lists below w
 
 - [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project) by the Electronic Dictionary Research and Development Group (EDRDG): word lookups, readings and meanings. Licence: CC BY-SA 4.0.
 - [KANJIDIC2](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project) by EDRDG: kanji readings, meanings and stroke counts. Licence: CC BY-SA 4.0.
-- [KanjiVG](https://kanjivg.tagaini.net/) by Ulrich Apel and contributors: kanji stroke order. Licence: CC BY-SA 3.0.
+- [KanjiVG](https://kanjivg.tagaini.net/) by Ulrich Apel and contributors: kanji and kana stroke order. Licence: CC BY-SA 3.0.
 - [JLPT vocabulary lists](http://www.tanos.co.uk/jlpt/) by Jonathan Waller (tanos.co.uk): the N5–N1 word lists. Licence: CC BY.
 - [open-anki-jlpt-decks](https://github.com/jamsinclair/open-anki-jlpt-decks) by jamsinclair: the word lists in a machine-readable form. Licence: MIT.
 

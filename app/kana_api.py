@@ -1,10 +1,10 @@
 import time
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from . import kana, srs
+from . import kana, kanji, srs
 from .db import connect
 
 router = APIRouter(prefix="/api/kana", tags=["kana"])
@@ -146,6 +146,15 @@ def post_review(ans: ReviewAnswer):
         "rating": rating.name,
         "next_due": new["due_ts"],
     }
+
+
+@router.get("/strokes")
+def get_strokes(text: str = Query(max_length=300)):
+    """Stroke order of each kana in `text`, from KanjiVG (the same files as the kanji): SVG path
+    data per stroke on a 109×109 canvas. Empty when KanjiVG isn't installed."""
+    chars = dict.fromkeys(c for c in text if "\u3041" <= c <= "\u30ff")
+    strokes = {c: kanji.strokes(c) for c in chars}
+    return {"strokes": {c: paths for c, paths in strokes.items() if paths}}
 
 
 @router.get("/stats")

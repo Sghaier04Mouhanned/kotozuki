@@ -76,3 +76,4 @@ weekly fixes from feedback, then the July 2027 JLPT season.
 | 1b | Done: CI workflow (tests, content checks, Docker build + smoke tests); Dockerfile, Compose, Caddyfile; image smoke-tested locally | see git log |
 | 2 | Done: email-link sign-in (single use, 15 min, 5 an hour per address), HttpOnly/SameSite/Secure session cookie, sign-out, email in `/api/app`; tests isolated per module; 20 tests pass | see git log |
 | 3 | Done: sign-in page (email, "check your email" step that carries on by itself, resend after 30 s), "Signed in as" notice, account menu with sign out, ended sessions return to sign-in from any call; local app unchanged; checked in the browser on desktop and phone | see git log |
+| extra | Kana writing (asked for on 7 Dec): stroke-order animation on every kana study card, a writing pad (trace / from memory) and a "Write it" practice mode, both scripts; 24 tests pass | see git log |

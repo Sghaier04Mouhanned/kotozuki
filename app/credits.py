@@ -36,7 +36,7 @@ SECTIONS: list[dict] = [
                "https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project"),
          _item("KANJIDIC2", "EDRDG", "kanji readings, meanings and stroke counts", "CC BY-SA 4.0",
                "https://www.edrdg.org/wiki/index.php/KANJIDIC_Project"),
-         _item("KanjiVG", "Ulrich Apel and contributors", "kanji stroke order", "CC BY-SA 3.0",
+         _item("KanjiVG", "Ulrich Apel and contributors", "kanji and kana stroke order", "CC BY-SA 3.0",
                "https://kanjivg.tagaini.net/"),
          _item("JLPT vocabulary lists", "Jonathan Waller (tanos.co.uk)", "the N5–N1 word lists", "CC BY",
                "http://www.tanos.co.uk/jlpt/"),
