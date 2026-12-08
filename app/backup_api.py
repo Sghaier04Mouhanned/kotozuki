@@ -131,8 +131,9 @@ def download(background: BackgroundTasks):
     tmp = Path(tempfile.mkdtemp()) / "tutor.db"
     _copy(ready_database(), tmp)
     background.add_task(shutil.rmtree, tmp.parent, True)
+    name = "kotozuki-data" if config.CLOUD else "tutor-backup"  # the website's "Download my data"
     return FileResponse(tmp, media_type="application/vnd.sqlite3",
-                        filename=f"tutor-backup-{datetime.now():%Y-%m-%d-%H%M}.db")
+                        filename=f"{name}-{datetime.now():%Y-%m-%d-%H%M}.db")
 
 
 @router.post("/restore", dependencies=[Depends(local_only)])

@@ -283,6 +283,7 @@ const views = {
   talk: renderTalk,
   credits: renderCredits,
   signin: renderSignIn,
+  account: renderAccountPage,
 };
 
 let lastHash = null;
@@ -297,6 +298,7 @@ function route() {
   const signedOut = account.website && !account.signedIn;
   if (signedOut && name !== "credits") name = "signin";
   else if (name === "signin" && !signedOut) name = "home";
+  else if (name === "account" && !account.website) name = "home";  // the local app has no account
   document.body.classList.toggle("signed-out", signedOut);
   document.body.classList.toggle("on-signin", name === "signin");
   routeArg = rest.join("/") || null;
@@ -571,7 +573,8 @@ async function renderBackups() {
       el("p", { class: "muted" }, "Your progress is saved to your account. You can download a copy of it at any time."),
       el("div", { class: "btn-row backup-actions" },
         el("a", { class: "btn btn-primary", href: "/api/backup/download", download: "" },
-          el("span", { class: "arrow" }, "Download my data"))));
+          el("span", { class: "arrow" }, "Download my data")),
+        el("a", { class: "btn", href: "#account" }, "Account & data")));
     return;
   }
   const status = el("p", { class: "backup-status", role: "status" });
@@ -5108,6 +5111,7 @@ const SIGN_IN_NOTICES = {
   expired: ["bad", "That sign-in link has expired or was already used. Ask for a new one below."],
   ended: ["bad", "Your session has ended. Sign in again to carry on where you left off."],
   out: ["ok", "You're signed out. See you next time!"],
+  deleted: ["ok", "Your account and all its data have been deleted. You can start again any time with a new link."],
 };
 
 function toast(message) {
@@ -5233,6 +5237,7 @@ function renderAccount() {
   const menu = el("div", { class: "account-menu", id: "account-menu", hidden: true },
     el("p", { class: "account-label" }, "Signed in as"),
     el("p", { class: "account-email" }, account.email),
+    el("a", { class: "btn account-page-link", href: "#account", onclick: () => closeAccountMenu() }, "Account & data"),
     el("button", { class: "btn account-signout", type: "button", onclick: signOut }, "Sign out"));
   const button = el("button", { class: "account-button", type: "button", title: account.email,
     "aria-label": `Account: ${account.email}`, "aria-haspopup": "true", "aria-expanded": "false",
@@ -5246,6 +5251,76 @@ function renderAccount() {
 }
 
 document.addEventListener("click", e => { if (!e.target.closest("#account")) closeAccountMenu(); });
+
+// The account page (website only): download the data, other devices, delete the account.
+async function renderAccountPage() {
+  const body = $("#account-body");
+  const info = await api.get("/api/account");
+  const since = new Date(info.created_at * 1000).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+
+  const devicesNote = el("p", { class: "muted" });
+  const othersBtn = el("button", { class: "btn", type: "button" }, "Sign out other devices");
+  const showDevices = n => {
+    devicesNote.textContent = n === 0 ? "You're only signed in here."
+      : `You're also signed in on ${n} other device${n > 1 ? "s" : ""} or browser${n > 1 ? "s" : ""}.`;
+    othersBtn.disabled = n === 0;
+  };
+  othersBtn.addEventListener("click", async () => {
+    othersBtn.disabled = true;
+    try {
+      const { ended } = await api.post("/api/account/sign-out-others");
+      showDevices(0);
+      toast(ended ? `Signed out of ${ended} other device${ended > 1 ? "s" : ""}.` : "No other devices were signed in.");
+    } catch (err) { othersBtn.disabled = false; showError(err); }
+  });
+  showDevices(info.other_sessions);
+
+  const confirmInput = el("input", { class: "signin-input", type: "email", autocomplete: "off", spellcheck: "false",
+    placeholder: info.email, "aria-label": "Type your email address to confirm" });
+  const deleteBtn = el("button", { class: "btn btn-danger", type: "button", disabled: true }, "Delete my account");
+  const deleteError = el("p", { class: "feedback bad signin-error", role: "alert" });
+  confirmInput.addEventListener("input", () => {
+    deleteBtn.disabled = confirmInput.value.trim().toLowerCase() !== info.email.toLowerCase();
+  });
+  deleteBtn.addEventListener("click", async () => {
+    deleteBtn.disabled = true;
+    deleteError.textContent = "";
+    try {
+      await api.post("/api/account/delete", { email: confirmInput.value.trim() });
+      location.replace("/?signin=deleted");  // a fresh page: nothing of the account stays in memory
+    } catch (err) {
+      deleteError.textContent = err.message;
+      deleteBtn.disabled = false;
+    }
+  });
+
+  body.replaceChildren(
+    el("div", { class: "panel-head" }, el("h2", {}, "Your account")),
+    el("dl", { class: "account-facts" },
+      el("dt", {}, "Email"), el("dd", {}, info.email),
+      el("dt", {}, "Member since"), el("dd", {}, since)),
+    el("section", { class: "account-section" },
+      el("h3", {}, "Your data"),
+      el("p", { class: "muted" }, `All your progress, saved words, chats and stories are in one file (${fileSize(info.data_size)}). `,
+        "Download a copy whenever you like. It's an SQLite database, the same kind the free local Kotozuki app uses, ",
+        "so you can also open it there with Restore from a file."),
+      el("div", { class: "btn-row account-actions" },
+        el("a", { class: "btn btn-primary", href: "/api/backup/download", download: "" },
+          el("span", { class: "arrow" }, "Download my data")))),
+    el("section", { class: "account-section" },
+      el("h3", {}, "Devices"),
+      devicesNote,
+      el("div", { class: "btn-row account-actions" }, othersBtn)),
+    el("section", { class: "account-section account-danger" },
+      el("h3", {}, "Delete my account"),
+      el("p", { class: "muted" }, "This deletes your account and all its data for good: progress, reviews, saved words, ",
+        "chats and stories. You'll be signed out on every device. It can't be undone, so download your data first if ",
+        "you might want it."),
+      el("label", { class: "account-confirm" }, el("span", {}, "Type ", el("strong", {}, info.email), " to confirm"), confirmInput),
+      deleteError,
+      el("div", { class: "btn-row account-actions" }, deleteBtn)),
+  );
+}
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeAccountMenu(true); });
 
 /* ================= boot ================= */

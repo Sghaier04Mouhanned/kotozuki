@@ -12,6 +12,7 @@ Tokens of both kinds are stored only as SHA-256 hashes.
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 import sqlite3
 import threading
@@ -19,7 +20,9 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import config
+from . import config, db
+
+log = logging.getLogger("kotozuki.accounts")
 
 SESSION_COOKIE = "kotozuki_session"
 SESSION_DAYS = 30
@@ -98,6 +101,7 @@ def start_session(user_id: int) -> str:
     token = secrets.token_urlsafe(32)
     now = time.time()
     with connect() as conn:
+        conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))  # tidy up as we go
         conn.execute("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
                      (_hash(token), user_id, now, now + SESSION_DAYS * 86400))
     return token
@@ -124,6 +128,44 @@ def email_of(user_id: int) -> str | None:
     with connect() as conn:
         row = conn.execute("SELECT email FROM users WHERE id = ?", (user_id,)).fetchone()
     return row["email"] if row else None
+
+
+def account_info(user_id: int, token: str | None) -> dict | None:
+    """What the account page shows: address, when the account was made, and how many other
+    devices (sessions besides this one) are signed in."""
+    with connect() as conn:
+        user = conn.execute("SELECT email, created_at FROM users WHERE id = ?", (user_id,)).fetchone()
+        if user is None:
+            return None
+        others = conn.execute("SELECT COUNT(*) FROM sessions WHERE user_id = ? AND token_hash != ? AND expires_at > ?",
+                              (user_id, _hash(token or ""), time.time())).fetchone()[0]
+    return {"email": user["email"], "created_at": user["created_at"], "other_sessions": others}
+
+
+def end_other_sessions(user_id: int, token: str | None) -> int:
+    """Sign the learner out everywhere except this device; returns how many sessions ended."""
+    with connect() as conn:
+        return conn.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?",
+                            (user_id, _hash(token or ""))).rowcount
+
+
+def delete_user(user_id: int) -> None:
+    """Delete a learner for good: their sessions, pending sign-in links, account row and
+    progress database. Signing in again with the same address starts a new, empty account."""
+    with connect() as conn:
+        row = conn.execute("SELECT email FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row is None:
+            return
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM sign_in_links WHERE email = ?", (row["email"],))
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    path = database_for(user_id)
+    db.forget(path)
+    for leftover in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+        try:
+            leftover.unlink(missing_ok=True)
+        except OSError as e:  # e.g. still open on Windows; the account itself is already gone
+            log.warning("Could not delete %s: %s", leftover, e)
 
 
 def create_sign_in_link(email: str) -> str | None:

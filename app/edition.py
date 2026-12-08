@@ -61,6 +61,11 @@ class LearnerDatabase:
             _user.reset(token)
 
 
+def current_user() -> int | None:
+    """The signed-in learner's id during a website request (None in the local edition)."""
+    return _user.get()
+
+
 @router.get("")
 def app_info():
     user = _user.get()

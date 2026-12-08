@@ -8,8 +8,8 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.4 |
-| **Document date** | 7 December 2026 |
+| **Document version** | 1.5 |
+| **Document date** | 8 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
 | **Intended audience** | Software engineers, technical leads, contributors and future maintainers |
@@ -25,6 +25,7 @@
 | 1.2 | 2026-12-05 | Project maintainer | Continuous integration (GitHub Actions) and the Docker deployment files added; Articles 2, 13, 15 and 16 updated. |
 | 1.3 | 2026-12-06 | Project maintainer | Email-link sign-in (`app/auth_api.py`, `sign_in_links` table, three routes); Articles 5, 6, 7 and 11 updated. |
 | 1.4 | 2026-12-07 | Project maintainer | Sign-in page, account menu and ended-session handling in the browser; kana stroke order and writing practice (`GET /api/kana/strokes`); Articles 1, 3, 6, 7 and 11 updated. |
+| 1.5 | 2026-12-08 | Project maintainer | Account page: data download, other devices, account deletion (`app/account_api.py`); expired sessions purged; Articles 3, 5, 6, 7, 11, 12 and 17 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -231,7 +232,7 @@ The system is a monolith: one Uvicorn process hosts the API, serves the front en
 flowchart LR
   B["<b>Learner's browser</b><br/>single-page app<br/>MediaRecorder<br/>Web Speech (fallback voice)"]
   subgraph S["Uvicorn process · FastAPI app"]
-    MW["Middleware<br/>LearnerDatabase<br/>cache revalidation"] --> API["90 JSON API routes<br/>21 routers"]
+    MW["Middleware<br/>LearnerDatabase<br/>cache revalidation"] --> API["93 JSON API routes<br/>22 routers"]
     API --> DOM["Domain modules<br/>lessons · srs · quiz<br/>mock · story · pitch"]
     API --> LANG["Language services<br/>furigana · dictionary"]
     API --> STT["Speech recognition<br/>faster-whisper (CPU)"]
@@ -538,6 +539,7 @@ Each router follows the same pattern: Pydantic request models with explicit limi
 | `pitch_api` | `/api/pitch` | Pitch sets (word pairs, lesson examples), recording analysis | Requires VOICEVOX (`503` otherwise); stores best scores. |
 | `backup_api` | `/api/backup` | Backup list, download, restore (local only) | Restore validates the file and saves a safety copy first. |
 | `credits_api` | `/api/credits` | Credits page data with the voices in use | Public on the website. |
+| `account_api` | `/api/account` | Website account page: account facts, signing out other devices, deleting the account | Website only (`404` locally); deletion requires the learner's own address. |
 
 ### 3.4 AI layer
 
@@ -586,12 +588,12 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 
 | File | Lines | Role |
 |---|---|---|
-| `app/static/index.html` | 320 | Shell: top bar (with the website's account slot), 19 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
-| `app/static/app.js` | 5,273 | All behaviour: 144 top-level functions in 28 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
-| `app/static/style.css` | 1,114 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
+| `app/static/index.html` | 325 | Shell: top bar (with the website's account slot), 20 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
+| `app/static/app.js` | 5,348 | All behaviour: 145 top-level functions in 28 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
+| `app/static/style.css` | 1,128 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 
-**Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (19 views: home, tutor, talk, learn, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits, signin). Errors in a view are caught by `showError`.
+**Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (20 views: home, tutor, talk, learn, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits, signin, account; `account` exists on the website only). Errors in a view are caught by `showError`.
 
 **Start-up and the website.** `boot()` asks `GET /api/app` for the edition before the first `route()`. In the local edition nothing else changes (the `signin` view cannot be reached). On the website, while no learner is signed in, `route()` shows the `signin` view for every hash except `#credits` and hides both navigation bars; the header's account slot shows the signed-in email (initial in a round button, full address in its menu, with **Sign out**). `boot()` also reads the `?signin=` value left by the server or by signing out (`done` shows a "Signed in as …" notice, `expired` and `out` show a message on the sign-in page) and removes it from the address bar.
 
@@ -1207,7 +1209,7 @@ Validation happens in Pydantic request models and in code (lengths of correction
 | Mock tests | On start (abandoned tests remain) | Kept; used for rotation |
 | Stories | On writing | Until deleted by the learner |
 | Daily backups | Once per day while the app runs | Last 14 kept; 5 pre-restore copies kept |
-| Sessions | On sign-in (Planned flow) | Expired rows are ignored but not purged (Article 17.1) |
+| Sessions | On sign-in by link | 30 days; expired rows are deleted whenever a new session starts; all deleted with the account |
 | Speech cache | On first synthesis | Never purged |
 | Recordings | Never stored | Processed in memory and discarded |
 
@@ -1260,7 +1262,7 @@ sequenceDiagram
 
 ### 6.3 Endpoint summary
 
-The following tables list all 90 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
+The following tables list all 93 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
 
 *Table 28 — Platform, credits and Sensei (`app/edition.py`, `app/credits_api.py`, `app/chat_api.py`).*
 
@@ -1270,6 +1272,9 @@ The following tables list all 90 API routes, grouped by domain. "Website" gives 
 | POST | `/api/auth/request` | `auth_api.request_link` | Email a sign-in link `{email}`; same answer whether or not the address has an account; 404 locally | Public |
 | GET | `/api/auth/verify?token=` | `auth_api.verify` | The emailed link: start a session, set the cookie, `303` to `/?signin=done` (or `/?signin=expired`); 404 locally | Public |
 | POST | `/api/auth/logout` | `auth_api.logout` | End the session and clear the cookie; 404 locally | Public |
+| GET | `/api/account` | `account_api.account` | `{email, created_at, other_sessions, data_size}`; 404 locally | Session |
+| POST | `/api/account/sign-out-others` | `account_api.sign_out_others` | End every session of the learner except this one → `{ended}`; 404 locally | Session |
+| POST | `/api/account/delete` | `account_api.delete_account` | `{email}` must be the learner's own address (case-insensitive) or `400`; deletes the account and its database, clears the cookie; 404 locally | Session |
 | GET | `/api/credits` | `credits_api.get_credits` | Credits page data and the VOICEVOX voices in use | Public |
 | GET | `/api/llm/status` | `llm_status` | Providers, configured flags, current model, `locked` | Session |
 | GET | `/api/llm/models?provider=` | `llm_models` | Models offered by a provider | Local-only |
@@ -1579,7 +1584,9 @@ sequenceDiagram
 - **The sign-in page** (since v1.4, Article 3.8): an email field, then a "Check your email" step with **Send another link** (after 30 seconds) and **Use a different email**. That step asks `GET /api/app` every 3 seconds, so when the link is opened in another tab of the same browser the waiting tab carries on signed in. Signing out reloads the page at `/?signin=out`, so nothing of the learner's stays in memory. Google sign-in is undecided.
 - **No real email sending.** Links are written to the server log (roadmap Day 15).
 - **No passwords.** There is no password storage or hashing, and none is planned.
-- **No account deletion or separate data export endpoint** for website accounts yet (roadmap Day 4); the learner's own data can be downloaded through `GET /api/backup/download`. Opening the emailed link proves the address.
+- **The account page** (since v1.5, `#account`, reached from the account menu): the address and account age; **Download my data** (`GET /api/backup/download`, the learner's whole database as `kotozuki-data-….db`, which the local edition can restore); the number of other signed-in devices with **Sign out other devices**; and **Delete my account**, enabled only once the learner has typed their own address. Deleting removes the `users` row, every session, any pending sign-in links for the address and the learner's database file (with its `-wal`/`-shm` files), clears the cookie and reloads the page at `/?signin=deleted`. Signing in again with the same address creates a new, empty account. Covered by `tests/test_account.py`.
+- **No separate export format** (for example JSON or CSV): the download is the SQLite database itself.
+- **Sessions are not renewed while in use:** a session ends 30 days after sign-in even for a daily learner.
 - **No roles or administrator interface.**
 
 ### 7.4 Authorization model
@@ -1595,8 +1602,9 @@ Edition-level permissions are declarative: routes with `dependencies=[Depends(lo
 | Creation | Implemented | On first sign-in by link (`find_or_create_user`): idempotent; email unique, case-insensitive |
 | Learner database creation | Implemented | Lazily, on the learner's first API request (`db.ready_database`) |
 | Sign-in / sign-out | Implemented | `auth_api.verify` / `auth_api.logout`; sign-in page and account menu in `app.js` |
-| Session expiry | Implemented | Expired sessions rejected; rows not purged |
-| Deletion | Planned | Would delete the `users` row (sessions cascade) and the learner's file |
+| Session expiry | Implemented | Expired sessions rejected; expired rows deleted when a session starts (`start_session`) |
+| Other devices | Implemented | `end_other_sessions`: every session but the current one |
+| Deletion | Implemented | `delete_user`: sessions, pending links, `users` row, then the learner's database files (a file still open is logged and left; the account is already gone) |
 
 ### 7.6 Security considerations
 
@@ -1808,7 +1816,7 @@ Provider failures surface as `LLMError` with learner-readable messages (Table 39
 
 | Surface | Local edition | Website edition |
 |---|---|---|
-| HTTP API (90 routes) | Loopback only | Internet-facing behind a planned proxy; session required except 5 public routes |
+| HTTP API (93 routes) | Loopback only | Internet-facing behind a planned proxy; session required except 5 public routes |
 | API documentation (`/docs`, `/redoc`, `/openapi.json`) | Loopback | Disabled |
 | File uploads | Recordings; backup restore (≤ 500 MB) | Recordings only (restore is local-only) |
 | Outbound requests | Gemini, Ollama, VOICEVOX, Hugging Face | Gemini, VOICEVOX |
@@ -1855,7 +1863,7 @@ The local edition binds to `127.0.0.1`. No CORS middleware is installed, so brow
 | S4 | `GET /api/tts` synthesises arbitrary text (≤ 300 chars) | CPU abuse; cache growth | Rate-limit; cache eviction; restrict to signed-in learners (already true on the website) |
 | S5 | Prompt injection can steer Sensei off-task | Use of the paid model as a general chatbot | Usage caps; topic reminder; monitoring |
 | S6 | No audit log or structured security logging | Incidents hard to investigate | Structured logs with learner id and route (Article 14) |
-| S7 | Expired sessions never purged | Table growth | Periodic purge |
+| S7 | Expired sessions never purged | Table growth | **Fixed in v1.5**: purged when a session starts |
 | S8 | Data at rest unencrypted | Exposure if the server disk is copied | Encrypted volumes and encrypted off-site backups |
 | S9 | Google Fonts loaded from Google | Visitor IPs sent to a third party | Self-host the fonts |
 | S10 | Session lookup on the event loop | Latency under load | Move to a thread or cache sessions briefly |
@@ -1895,7 +1903,7 @@ All storage is local disk under `data/` (Table 7). There is no object storage in
 
 ### 12.5 Retention and deletion
 
-Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_api._prune`). The speech cache and website learner files have no automatic deletion. Deleting a learner's chats, words, mistakes or stories removes the rows immediately; SQLite space is reused but the file is not compacted (`VACUUM` is never run).
+Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_api._prune`). The speech cache has no automatic deletion. A website learner's file is deleted with their account (Article 7.3); there is no automatic deletion of inactive accounts. Deleting a learner's chats, words, mistakes or stories removes the rows immediately; SQLite space is reused but the file is not compacted (`VACUUM` is never run).
 
 ## Article 13 — Testing and Quality Assurance
 
@@ -1941,7 +1949,7 @@ The automated suite covers the riskiest property of the website edition, data is
 ### 13.3 Known testing gaps
 
 - No unit tests for domain logic (`srs`, `quiz`, `mock.score`, `plan`, `story.check_text`, `furigana` rules) beyond the content self-checks.
-- No front-end tests (the 5,273-line `app.js` is verified manually).
+- No front-end tests (the 5,348-line `app.js` is verified manually).
 - No end-to-end browser tests, and no tests of audio paths (Whisper, VOICEVOX, pitch) in the automated suite.
 - AI behaviour is tested only with stub models; there is no evaluation set for real model output.
 - Continuous integration runs the tests on GitHub's Linux machines only, not on Windows, where the local edition runs (Article 15.3).
@@ -2063,13 +2071,13 @@ None of these caches holds learner data, which matters for the website edition: 
 
 ### 17.1 Existing limitations
 
-1. **Website edition is incomplete.** No sign-in, sign-out, cookie issuance, account deletion, billing, usage limits or hosting configuration (Articles 7.3, 10.6).
+1. **Website edition is incomplete.** Sign-in, sign-out and account deletion exist (Article 7); billing, usage limits, real email sending and the hosted deployment do not (Articles 7.3, 10.6).
 2. **Sensei's persona is personal.** `tutor._PERSONA` describes one specific learner ("knows some hiragana and roughly 30 words picked up from anime"); a multi-learner website needs a profile per learner.
 3. **Windows-specific engine management.** `tts._executable` looks for `run.exe` and `_kill_with_us` uses Windows job objects; other platforms must run VOICEVOX separately and set `VOICEVOX_URL`.
 4. **Mock timer is client-side.** Elapsed time is reported by the browser and not enforced.
 5. **Single-process assumptions.** Cooldowns, model choice and the Whisper model live in process memory.
 6. **No AI cost controls.** No metering, caps or per-learner quotas.
-7. **Expired sessions and old cache files are never purged;** SQLite files are never compacted.
+7. **Old cache files are never purged;** SQLite files are never compacted.
 8. **`GET /api/plan` writes** the `plan_days` setting when a day is completed (a read endpoint with a side effect).
 9. **Content requires code changes.** Lessons and test items are Python modules; non-developers cannot edit them without a pull request.
 
@@ -2077,7 +2085,7 @@ None of these caches holds learner data, which matters for the website edition: 
 
 | Item | Impact | Suggested direction |
 |---|---|---|
-| `app/static/app.js` is a single 5,273-line file | Harder navigation and review | Split into ES modules per view (still no build step) |
+| `app/static/app.js` is a single 5,348-line file | Harder navigation and review | Split into ES modules per view (still no build step) |
 | Responses are untyped dictionaries | No generated client types; API drift possible | Pydantic response models for stable routes |
 | Logging by `print` | No diagnosis in production | `logging` with structured output |
 | Backup routes tied to `DB_PATH` in the local edition | Website backup needs a separate design | Server-level backup job for `data/users/` |
@@ -2229,7 +2237,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── backup_api.py                   backups (local edition)
 │   ├── credits.py, credits_api.py      credits page, CREDITS.md
 │   └── static/            index.html, app.js, style.css, logo.svg
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_kana_writing.py (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_kana_writing.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

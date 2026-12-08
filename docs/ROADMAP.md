@@ -44,7 +44,7 @@ Dates are a target, not a promise: a day that runs over simply moves the rest.
 
 | Day | Date | Tasks | Owner |
 |---|---|---|---|
-| 17 | Mon 21 Dec | Polar checkout and webhook: payment sets the learner's plan; cancel and renew flows | Dev |
+| 17 | Mon 21 Dec | Polar checkout and webhook: payment sets the learner's plan; cancel and renew flows; deleting an account cancels its subscription first | Dev |
 | 18 | Tue 22 Dec | Public, search-friendly pages for kanji and JLPT words, linking into the app | Dev |
 | 19 | Wed 23 Dec | Public pages for grammar points (from the lessons) and a sitemap | Dev |
 | 20 | Thu 24 Dec | Installable app (PWA manifest, offline page) | Dev |
@@ -77,3 +77,4 @@ weekly fixes from feedback, then the July 2027 JLPT season.
 | 2 | Done: email-link sign-in (single use, 15 min, 5 an hour per address), HttpOnly/SameSite/Secure session cookie, sign-out, email in `/api/app`; tests isolated per module; 20 tests pass | see git log |
 | 3 | Done: sign-in page (email, "check your email" step that carries on by itself, resend after 30 s), "Signed in as" notice, account menu with sign out, ended sessions return to sign-in from any call; local app unchanged; checked in the browser on desktop and phone | see git log |
 | extra | Kana writing (asked for on 7 Dec): stroke-order animation on every kana study card, a writing pad (trace / from memory) and a "Write it" practice mode, both scripts; 24 tests pass | see git log |
+| 4 | Done: account page (download my data, sign out other devices, delete my account after typing the address), expired sessions purged, website download named kotozuki-data; 30 tests pass | see git log |

@@ -804,7 +804,21 @@ kbd {
 }
 .account-label { margin: 0; color: var(--muted); font-size: .8rem; }
 .account-email { margin: .15rem 0 .8rem; font-weight: 600; overflow-wrap: anywhere; }
-.account-signout { width: 100%; }
+.account-signout, .account-page-link { width: 100%; }
+.account-page-link { margin-bottom: .5rem; }
+.account-page { max-width: 44rem; margin: 0 auto; }
+.account-facts { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1.25rem; margin: 0; }
+.account-facts dt { color: var(--muted); font-size: .9rem; }
+.account-facts dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.account-section { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
+.account-section h3 { margin: 0 0 .4rem; font-size: 1.05rem; }
+.account-section .muted { margin: 0; max-width: 38rem; }
+.account-actions { justify-content: flex-start; margin-top: .9rem; }
+.account-danger h3 { color: var(--bad); }
+.account-confirm { display: flex; flex-direction: column; gap: .4rem; margin-top: .9rem; font-size: .9rem; max-width: 24rem; }
+.account-confirm strong { overflow-wrap: anywhere; }
+.btn-danger { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+.btn-danger:hover:not(:disabled) { background: rgba(242, 140, 155, .2); border-color: var(--bad); }
 .account-signin { min-height: 36px; padding: 0 .9rem; font-size: .88rem; }
 .signin { max-width: 28rem; margin: 3rem auto 0; padding: 2rem 1.75rem; text-align: center; }
 .signin-logo { width: 44px; height: 44px; border-radius: 10px; }

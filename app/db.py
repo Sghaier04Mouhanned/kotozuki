@@ -243,6 +243,12 @@ def ready_database() -> Path:
     return path
 
 
+def forget(path: Path) -> None:
+    """A deleted learner's database: set it up again from scratch if it is ever used."""
+    with _ready_lock:
+        _ready.discard(path)
+
+
 @contextmanager
 def learner_database(path: Path):
     """Run the code inside against one learner's database (the website edition)."""

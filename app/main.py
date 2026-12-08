@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (auth_api, backup_api, chat_api, config, credits_api, deck_api, edition, furigana, kana_api,
+from . import (account_api, auth_api, backup_api, chat_api, config, credits_api, deck_api, edition, furigana, kana_api,
                kanji_api, lessons_api, listening_api, missed_api, mock_api, pitch_api, plan_api, progress_api,
                quiz_api, reading_api, security, speech_api, story_api, tts, tts_api, words_api)
 from .config import STATIC_DIR
@@ -57,6 +57,7 @@ app.include_router(mock_api.router)
 app.include_router(missed_api.router)
 app.include_router(plan_api.router)
 app.include_router(backup_api.router)
+app.include_router(account_api.router)
 app.include_router(story_api.router)
 app.include_router(pitch_api.router)
 app.include_router(credits_api.router)
