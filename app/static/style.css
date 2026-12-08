@@ -75,7 +75,8 @@ select, input, textarea { color-scheme: dark; }
 /* ---------- top bar: plain, on the page background ---------- */
 .topbar {
   position: sticky; top: 0; z-index: 10;
-  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem;
+  /* the side columns never get narrower than their links (they used to spill into the menu) */
+  display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: 1rem;
   padding: .7rem 1.5rem;
   background: color-mix(in srgb, var(--bg) 82%, transparent);
   backdrop-filter: blur(10px);
@@ -817,6 +818,11 @@ kbd {
 .account-danger h3 { color: var(--bad); }
 .account-confirm { display: flex; flex-direction: column; gap: .4rem; margin-top: .9rem; font-size: .9rem; max-width: 24rem; }
 .account-confirm strong { overflow-wrap: anywhere; }
+.about-page { max-width: 44rem; margin: 0 auto; }
+.about-intro { margin: 0 0 1.25rem; max-width: 38rem; }
+.about-input { width: min(24rem, 100%); }
+.about-hint { margin: -.2rem 0 .5rem; }
+.about-actions { justify-content: flex-start; }
 .btn-danger { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
 .btn-danger:hover:not(:disabled) { background: rgba(242, 140, 155, .2); border-color: var(--bad); }
 .account-signin { min-height: 36px; padding: 0 .9rem; font-size: .88rem; }
@@ -977,7 +983,7 @@ kbd {
 .mock-sections td:first-child { font-family: var(--jp); }
 .mock-breakdown { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .75rem 1.25rem; margin-bottom: .75rem; }
 .bad-text { color: var(--bad); }
-@media (max-width: 860px) { .mock-bar { top: 5.6rem; } }
+@media (max-width: 1080px) { .mock-bar { top: 5.6rem; } }  /* two-row top bar */
 @media (max-width: 640px) { .mock-bar { gap: .6rem; } .mock-bar > span:first-child { display: none; } }
 
 /* notebook */
@@ -1038,11 +1044,16 @@ kbd {
 #llm-label { font-family: var(--mono); font-size: .72rem; }
 
 /* ---------- small screens ---------- */
-@media (max-width: 860px) {
+/* Below this width the menu and the links on the right don't fit on one row (with the website's
+   account button): the menu moves to a second row. */
+@media (max-width: 1080px) {
   .view-tutor { height: calc(100dvh - 8.5rem); }
   .topbar { grid-template-columns: 1fr auto; row-gap: .35rem; padding: .6rem 1rem; }
   .nav { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
   .topbar-side { grid-column: 2; grid-row: 1; }
+}
+
+@media (max-width: 860px) {
   .hero-title { font-size: 44px; }
 }
 

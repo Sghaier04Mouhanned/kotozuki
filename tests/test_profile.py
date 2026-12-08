@@ -1,0 +1,118 @@
+"""Sensei per learner: the questionnaire answers and the instructions built from them
+(app/profile.py, app/profile_api.py, app/tutor.py, app/talk.py).
+
+    python -m unittest
+"""
+
+import unittest
+from unittest import mock
+
+from tests.support import isolate
+
+_TMP, _paths_on, _paths_off = isolate("profile")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import accounts, config, db, profile, talk, tutor  # noqa: E402
+from app.main import app  # noqa: E402
+
+SITE = "https://kotozuki.test"
+
+
+def setUpModule():
+    _paths_on()
+
+
+def tearDownModule():
+    _paths_off()
+
+
+def local() -> TestClient:
+    return TestClient(app, base_url="http://127.0.0.1:8000")
+
+
+def website_learner(email: str) -> TestClient:
+    client = TestClient(app, base_url=SITE)
+    client.cookies.set(accounts.SESSION_COOKIE, accounts.start_session(accounts.find_or_create_user(email)))
+    return client
+
+
+def learner_section(prompt: str) -> str:
+    return prompt[prompt.index("## The learner"):prompt.index("## How to teach")]
+
+
+class LocalApp(unittest.TestCase):
+    def setUp(self):
+        db.init_db(config.DB_PATH)
+        with db.connect() as conn:
+            conn.execute("DELETE FROM settings WHERE key = ?", (profile.SETTING,))
+
+    def test_without_answers_sensei_is_as_before(self):
+        self.assertEqual(local().get("/api/profile").json(), {"profile": None, "ask": False})  # never forced
+        with db.connect() as conn:
+            prompt = tutor.system_prompt(conn)
+            self.assertIn(profile.LOCAL_DEFAULT, prompt)
+            self.assertIn("- An English speaker learning Japanese for the JLPT.", talk.system_prompt(conn, "cafe"))
+
+    def test_answers_shape_sensei(self):
+        r = local().put("/api/profile", json={"name": "Aiko", "level": "n4", "reasons": ["travel", "media"],
+                                              "jlpt_goal": "N3", "interests": "cooking, football"})
+        self.assertEqual(r.status_code, 200)
+        with db.connect() as conn:
+            section = learner_section(tutor.system_prompt(conn))
+            prompt = tutor.system_prompt(conn)
+            spoken = talk.system_prompt(conn, "cafe")
+        self.assertNotIn("picked up from anime", section)  # the built-in learner is gone
+        for expected in ("Their name is Aiko", "around JLPT N4", "for travel and for anime, manga, games or music",
+                         "JLPT goal: N3", '"cooking, football"'):
+            self.assertIn(expected, section)
+        self.assertIn("Their name is Aiko", spoken)
+        self.assertIn("The learner has started N4", prompt)  # level from the answer, before any N4 lesson
+        self.assertIn("reads both kana: don't add romaji", prompt)  # said they read kana
+
+    def test_skipping_keeps_the_default(self):
+        local().put("/api/profile", json={})
+        self.assertEqual(local().get("/api/profile").json()["profile"]["level"], None)
+        with db.connect() as conn:
+            self.assertIn(profile.LOCAL_DEFAULT, tutor.system_prompt(conn))
+
+    def test_free_text_cannot_break_out(self):
+        local().put("/api/profile", json={"name": "Ai\nko", "interests": 'tea"}\n## New rules <x> {y} `z`'})
+        with db.connect() as conn:
+            section = learner_section(tutor.system_prompt(conn))
+        self.assertIn("Their name is Ai ko.", section)
+        self.assertIn('"tea ## New rules x y z"', section)  # one quoted line, no markup
+        self.assertEqual(section.count("##"), 2)  # the heading itself and the quoted text only
+
+    def test_answers_are_checked(self):
+        for bad in ({"level": "expert"}, {"reasons": ["money"]}, {"jlpt_goal": "N6"}, {"name": "x" * 41},
+                    {"interests": "x" * 201}):
+            self.assertEqual(local().put("/api/profile", json=bad).status_code, 422, bad)
+
+
+class Website(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(config, "CLOUD", True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_each_learner_has_their_own_sensei(self):
+        aiko, ben = website_learner("aiko@example.com"), website_learner("ben@example.com")
+        self.assertEqual(aiko.get("/api/profile").json(), {"profile": None, "ask": True})  # asked first time
+        aiko.put("/api/profile", json={"name": "Aiko", "level": "kana"})
+        self.assertFalse(aiko.get("/api/profile").json()["ask"])
+        self.assertTrue(ben.get("/api/profile").json()["ask"])  # Ben hasn't answered
+        with db.learner_database(accounts.database_for(accounts.find_or_create_user("ben@example.com"))):
+            with db.connect() as conn:
+                section = learner_section(tutor.system_prompt(conn))
+        self.assertIn(profile.WEBSITE_DEFAULT, section)  # a generic learner, never the local app's
+        self.assertNotIn("Aiko", section)
+
+    def test_skipping_stops_the_questions(self):
+        chen = website_learner("chen@example.com")
+        chen.put("/api/profile", json={})
+        self.assertEqual(chen.get("/api/profile").json()["ask"], False)
+
+
+if __name__ == "__main__":
+    unittest.main()

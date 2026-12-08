@@ -170,6 +170,7 @@
           <h2 id="chat-title">Sensei</h2>
           <a class="btn btn-ghost" id="chat-lesson-link" href="#lessons" hidden>📘 Lesson</a>
           <a class="btn btn-ghost" href="#talk" title="A spoken conversation with Sensei">🎙 Talk</a>
+          <a class="btn btn-ghost" href="#about" title="What Sensei knows about you" aria-label="About you">👤</a>
           <label class="toggle"><input type="checkbox" id="opt-furigana" checked> Furigana</label>
           <button class="btn btn-ghost" id="llm-settings-btn" type="button" title="AI model settings">⚙</button>
         </div>
@@ -287,6 +288,11 @@
     <!-- SIGN IN (website only) -->
     <section class="view" id="view-signin" hidden>
       <div class="panel signin" id="signin-body"></div>
+    </section>
+
+    <!-- ABOUT YOU (what Sensei knows; asked before Sensei first opens on the website) -->
+    <section class="view" id="view-about" hidden>
+      <div class="panel about-page" id="about-body"></div>
     </section>
 
     <!-- ACCOUNT (website only) -->

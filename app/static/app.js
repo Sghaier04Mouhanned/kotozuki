@@ -284,6 +284,7 @@ const views = {
   credits: renderCredits,
   signin: renderSignIn,
   account: renderAccountPage,
+  about: renderAbout,
 };
 
 let lastHash = null;
@@ -309,7 +310,7 @@ function route() {
     section.hidden = section.id !== `view-${name}`;
   }
   // Practice lives under Kana, Listening, Stories and Mistakes under Reading, mock tests under Quiz.
-  const navName = { practice: "learn", listening: "reading", missed: "reading", story: "reading", pitch: "reading", talk: "tutor", mock: "quiz" }[name] || name;
+  const navName = { practice: "learn", listening: "reading", missed: "reading", story: "reading", pitch: "reading", talk: "tutor", about: "tutor", mock: "quiz" }[name] || name;
   for (const link of document.querySelectorAll(".nav a, .topbar-end a")) {
     link.classList.toggle("active", link.dataset.view === navName);
   }
@@ -4352,6 +4353,7 @@ function scrollMessages(force = false) {
 }
 
 async function renderTutor() {
+  if (await askAboutYouFirst("tutor")) return;
   bindTutorOnce();
   const furigana = $("#opt-furigana");
   furigana.checked = prefs.get("furigana", true);
@@ -4586,6 +4588,7 @@ async function sendMessage(text) {
 /* ================= talk mode: a spoken conversation (app/talk.py) ================= */
 
 async function renderTalk() {
+  if (await askAboutYouFirst("talk")) return;
   const body = $("#talk-body");
   if (routeArg) return renderTalkChat(body, Number(routeArg));
   const [{ scenarios }, { chats }] = await Promise.all([api.get("/api/talk/scenarios"), api.get("/api/chats"), ttsChecked]);
@@ -5084,6 +5087,101 @@ function voiceSettingsRow() {
       credit);
   })();
   return row;
+}
+
+/* ================= about you (what Sensei knows) ================= */
+
+const LEVEL_CHOICES = {
+  beginner: "Nothing yet", some_kana: "Some kana", kana: "I read hiragana and katakana",
+  n5: "Around N5", n4: "Around N4", n3: "Around N3", n2: "Around N2", n1: "Around N1",
+};
+const REASON_CHOICES = {
+  jlpt: "Pass the JLPT", travel: "Travel", media: "Anime, manga, games, music",
+  work: "Work or study in Japan", people: "Friends or family", fun: "Just for fun",
+};
+const GOAL_CHOICES = { N5: "N5", N4: "N4", N3: "N3", N2: "N2", N1: "N1", none: "Not taking it", "": "Not sure yet" };
+
+let profileAsk = null;  // website: whether the questions still need asking (checked once per page load)
+
+// On the website, the first visit to Sensei starts with a few questions. True when it sent the learner there.
+async function askAboutYouFirst(next) {
+  if (!account.website) return false;
+  if (profileAsk === null) profileAsk = (await api.get("/api/profile")).ask;
+  if (!profileAsk) return false;
+  location.hash = `#about/${next}`;
+  return true;
+}
+
+async function renderAbout() {
+  const body = $("#about-body");
+  const data = await api.get("/api/profile");
+  const p = data.profile || {};
+  const firstTime = data.ask;
+  const next = ["tutor", "talk"].includes(routeArg) ? routeArg : "tutor";
+
+  const choice = (type, group, value, label, checked) =>
+    el("label", { class: "chip" }, el("input", { type, name: group, value, checked }), label);
+  const name = el("input", { class: "signin-input about-input", maxlength: 40, value: p.name || "",
+    autocomplete: "given-name", placeholder: "Optional", "aria-label": "What Sensei should call you" });
+  const interests = el("input", { class: "signin-input about-input", maxlength: 200, value: p.interests || "",
+    placeholder: "e.g. cooking, football, Studio Ghibli", "aria-label": "What you enjoy" });
+  const levels = el("div", { class: "chips", role: "radiogroup", "aria-label": "How much Japanese you know" },
+    Object.entries(LEVEL_CHOICES).map(([v, label]) => choice("radio", "about-level", v, label, p.level === v)));
+  const reasons = el("div", { class: "chips", role: "group", "aria-label": "Why you're learning" },
+    Object.entries(REASON_CHOICES).map(([v, label]) => choice("checkbox", "about-reason", v, label, (p.reasons || []).includes(v))));
+  const goals = el("div", { class: "chips", role: "radiogroup", "aria-label": "JLPT goal" },
+    Object.entries(GOAL_CHOICES).map(([v, label]) => choice("radio", "about-goal", v, label, (p.jlpt_goal || "") === v)));
+  const error = el("p", { class: "feedback bad signin-error", role: "alert" });
+  const saveBtn = el("button", { class: "btn btn-primary", type: "submit" },
+    el("span", { class: "arrow" }, firstTime ? "Save and meet Sensei" : "Save"));
+
+  async function save(answers, message) {
+    saveBtn.disabled = true;
+    error.textContent = "";
+    try {
+      await api.put("/api/profile", answers);
+      profileAsk = false;
+      toast(message);
+      location.hash = `#${next}`;
+    } catch (err) {
+      error.textContent = err.message;
+      saveBtn.disabled = false;
+    }
+  }
+
+  const field = (label, hint, control) => el("div", { class: "field" },
+    el("div", { class: "field-label" }, label), hint ? el("p", { class: "hint about-hint" }, hint) : "", control);
+  const form = el("form", { onsubmit: e => {
+    e.preventDefault();
+    save({
+      name: name.value.trim(),
+      level: levels.querySelector("input:checked")?.value || null,
+      reasons: [...reasons.querySelectorAll("input:checked")].map(i => i.value),
+      jlpt_goal: goals.querySelector("input:checked")?.value || null,
+      interests: interests.value.trim(),
+    }, "Saved. Sensei will use this from your next message.");
+  } },
+    field("What should Sensei call you?", null, name),
+    field("How much Japanese do you know?", null, levels),
+    field("Why are you learning?", "Pick any.", reasons),
+    field("Are you aiming for a JLPT level?", null, goals),
+    field("What do you enjoy?", "Sensei uses it for example sentences.", interests),
+    error,
+    el("div", { class: "btn-row about-actions" }, saveBtn,
+      firstTime ? el("button", { class: "btn btn-ghost", type: "button",
+        onclick: () => save({}, "Skipped. You can tell Sensei about yourself later from the 👤 button.") }, "Skip for now") : ""));
+
+  body.replaceChildren(
+    el("div", { class: "panel-head" },
+      el("div", {}, firstTime ? "" : el("a", { class: "back", href: `#${next}` }, "← Sensei"),
+        el("h2", {}, firstTime ? "Before you meet Sensei" : "About you"))),
+    el("p", { class: "muted about-intro" },
+      "A few quick questions so Sensei can teach at your level and pick examples you care about. ",
+      "Everything is optional, and you can change it any time from the 👤 button next to Sensei."),
+    form,
+    el("p", { class: "hint" }, "Your answers are saved with your progress and sent to the AI along with your messages, ",
+      "so that Sensei can use them."));
+  if (firstTime) name.focus();
 }
 
 /* ================= credits ================= */

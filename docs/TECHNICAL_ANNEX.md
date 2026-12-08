@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.5 |
+| **Document version** | 1.6 |
 | **Document date** | 8 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
@@ -26,6 +26,7 @@
 | 1.3 | 2026-12-06 | Project maintainer | Email-link sign-in (`app/auth_api.py`, `sign_in_links` table, three routes); Articles 5, 6, 7 and 11 updated. |
 | 1.4 | 2026-12-07 | Project maintainer | Sign-in page, account menu and ended-session handling in the browser; kana stroke order and writing practice (`GET /api/kana/strokes`); Articles 1, 3, 6, 7 and 11 updated. |
 | 1.5 | 2026-12-08 | Project maintainer | Account page: data download, other devices, account deletion (`app/account_api.py`); expired sessions purged; Articles 3, 5, 6, 7, 11, 12 and 17 updated. |
+| 1.6 | 2026-12-08 | Project maintainer | Sensei per learner: questionnaire answers (`app/profile.py`, `GET/PUT /api/profile`) replace the built-in learner on the website; the top bar uses two rows below 1,080 px; Articles 3, 6, 10 and 17 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -232,7 +233,7 @@ The system is a monolith: one Uvicorn process hosts the API, serves the front en
 flowchart LR
   B["<b>Learner's browser</b><br/>single-page app<br/>MediaRecorder<br/>Web Speech (fallback voice)"]
   subgraph S["Uvicorn process · FastAPI app"]
-    MW["Middleware<br/>LearnerDatabase<br/>cache revalidation"] --> API["93 JSON API routes<br/>22 routers"]
+    MW["Middleware<br/>LearnerDatabase<br/>cache revalidation"] --> API["95 JSON API routes<br/>23 routers"]
     API --> DOM["Domain modules<br/>lessons · srs · quiz<br/>mock · story · pitch"]
     API --> LANG["Language services<br/>furigana · dictionary"]
     API --> STT["Speech recognition<br/>faster-whisper (CPU)"]
@@ -540,6 +541,7 @@ Each router follows the same pattern: Pydantic request models with explicit limi
 | `backup_api` | `/api/backup` | Backup list, download, restore (local only) | Restore validates the file and saves a safety copy first. |
 | `credits_api` | `/api/credits` | Credits page data with the voices in use | Public on the website. |
 | `account_api` | `/api/account` | Website account page: account facts, signing out other devices, deleting the account | Website only (`404` locally); deletion requires the learner's own address. |
+| `profile_api` | `/api/profile` | The learner's questionnaire answers, which shape Sensei | Both editions; the website asks before Sensei first opens (`ask`). |
 
 ### 3.4 AI layer
 
@@ -588,12 +590,12 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 
 | File | Lines | Role |
 |---|---|---|
-| `app/static/index.html` | 325 | Shell: top bar (with the website's account slot), 20 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
-| `app/static/app.js` | 5,348 | All behaviour: 145 top-level functions in 28 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
-| `app/static/style.css` | 1,128 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
+| `app/static/index.html` | 331 | Shell: top bar (with the website's account slot), 21 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
+| `app/static/app.js` | 5,446 | All behaviour: 147 top-level functions in 29 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
+| `app/static/style.css` | 1,139 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 
-**Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (20 views: home, tutor, talk, learn, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits, signin, account; `account` exists on the website only). Errors in a view are caught by `showError`.
+**Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (21 views: home, tutor, talk, learn, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits, signin, account, about; `account` exists on the website only). On the website, `renderTutor` and `renderTalk` first send a learner who hasn't answered the questionnaire to `#about/tutor` or `#about/talk` (`askAboutYouFirst`); the 👤 button in Sensei's header opens `#about` in both editions. The top bar keeps its links in one row from 1,081 px and uses two rows below (since v1.6; before, the links on the right could spill into the menu at medium widths). Errors in a view are caught by `showError`.
 
 **Start-up and the website.** `boot()` asks `GET /api/app` for the edition before the first `route()`. In the local edition nothing else changes (the `signin` view cannot be reached). On the website, while no learner is signed in, `route()` shows the `signin` view for every hash except `#credits` and hides both navigation bars; the header's account slot shows the signed-in email (initial in a round button, full address in its menu, with **Sign out**). `boot()` also reads the `?signin=` value left by the server or by signing out (`done` shows a "Signed in as …" notice, `expired` and `out` show a message on the sign-in page) and removes it from the address bar.
 
@@ -1262,7 +1264,7 @@ sequenceDiagram
 
 ### 6.3 Endpoint summary
 
-The following tables list all 93 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
+The following tables list all 95 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
 
 *Table 28 — Platform, credits and Sensei (`app/edition.py`, `app/credits_api.py`, `app/chat_api.py`).*
 
@@ -1275,6 +1277,8 @@ The following tables list all 93 API routes, grouped by domain. "Website" gives 
 | GET | `/api/account` | `account_api.account` | `{email, created_at, other_sessions, data_size}`; 404 locally | Session |
 | POST | `/api/account/sign-out-others` | `account_api.sign_out_others` | End every session of the learner except this one → `{ended}`; 404 locally | Session |
 | POST | `/api/account/delete` | `account_api.delete_account` | `{email}` must be the learner's own address (case-insensitive) or `400`; deletes the account and its database, clears the cookie; 404 locally | Session |
+| GET | `/api/profile` | `profile_api.get_profile` | `{profile: answers\|{}\|null, ask: bool}`: `{}` = skipped, `null` = never asked; `ask` is true on the website until answered or skipped | Session |
+| PUT | `/api/profile` | `profile_api.put_profile` | Save `{name ≤40, level, reasons[], jlpt_goal, interests ≤200}` (all optional; `{}` skips); unknown choices → `422` | Session |
 | GET | `/api/credits` | `credits_api.get_credits` | Credits page data and the VOICEVOX voices in use | Public |
 | GET | `/api/llm/status` | `llm_status` | Providers, configured flags, current model, `locked` | Session |
 | GET | `/api/llm/models?provider=` | `llm_models` | Models offered by a provider | Local-only |
@@ -1760,13 +1764,13 @@ flowchart TB
 
 ### 10.3 Prompt architecture
 
-**Text chat (`app/tutor.py::_PERSONA`).** A Markdown-structured system prompt rebuilt from the database for every message, with sections: *The learner* (profile and JLPT goal, plus the live progress lines: kana groups learned per script and lessons completed per level), *How to teach* (English explanations, polite form first, ~150-word replies, one task per reply, the level rule and the romaji rule), *When the learner writes Japanese*, *Honesty* (do not invent JLPT rules or lists), *Formatting* (no tables or headings) and *Mistake log* (the hidden corrections format).
+**Text chat (`app/tutor.py::_PERSONA`).** A Markdown-structured system prompt rebuilt from the database for every message, with sections: *The learner* (built by `profile.learner_lines` from the learner's questionnaire answers: name, starting point, reasons, JLPT goal and interests, the free text cleaned to one quoted line; without answers, the local app's original description of its one learner, or on the website a learner who hasn't said more; plus the live progress lines: kana groups learned per script and lessons completed per level), *How to teach* (English explanations, polite form first, ~150-word replies, one task per reply, the level rule and the romaji rule), *When the learner writes Japanese*, *Honesty* (do not invent JLPT rules or lists), *Formatting* (no tables or headings) and *Mistake log* (the hidden corrections format).
 
-- The **level rule** (`_level_rule`) allows vocabulary and grammar up to the highest level in which the learner has started a lesson, N5 otherwise, and asks the model to gloss anything harder.
-- The **romaji rule** follows the kana the learner has unlocked: romaji after every Japanese phrase until all basic hiragana groups are unlocked, then only after katakana words, then none.
+- The **level rule** (`_level_rule`) allows vocabulary and grammar up to the highest level in which the learner has started a lesson or that they said they are around, N5 otherwise, and asks the model to gloss anything harder.
+- The **romaji rule** follows the kana the learner has unlocked: romaji after every Japanese phrase until all basic hiragana groups are unlocked, then only after katakana words, then none. A learner who said they read both kana (or are past them) gets none from the start.
 - The **lesson brief** (`lessons.tutor_brief`) appends the lesson's goal, points, verified examples ("treat these as ground truth") and vocabulary for practice chats.
 
-**Talk (`app/talk.py::_PROMPT`).** Sections *The learner*, *The scene* (one of 8 role-play scenes, Table 42), *How to talk* (1–2 short sentences, polite form, stay in the scene, correct gently through `TIP`, assume speech-recognition errors) and *Format* (the labelled lines). The corrections section is reused verbatim from the text-chat persona so that Talk mistakes reach the same review deck.
+**Talk (`app/talk.py::_PROMPT`).** Sections *The learner* (the same questionnaire lines; without answers, "an English speaker learning Japanese for the JLPT"), *The scene* (one of 8 role-play scenes, Table 42), *How to talk* (1–2 short sentences, polite form, stay in the scene, correct gently through `TIP`, assume speech-recognition errors) and *Format* (the labelled lines). The corrections section is reused verbatim from the text-chat persona so that Talk mistakes reach the same review deck.
 
 *Table 42 — Talk scenarios (`talk.SCENARIOS`).*
 
@@ -1816,7 +1820,7 @@ Provider failures surface as `LLMError` with learner-readable messages (Table 39
 
 | Surface | Local edition | Website edition |
 |---|---|---|
-| HTTP API (93 routes) | Loopback only | Internet-facing behind a planned proxy; session required except 5 public routes |
+| HTTP API (95 routes) | Loopback only | Internet-facing behind a planned proxy; session required except 5 public routes |
 | API documentation (`/docs`, `/redoc`, `/openapi.json`) | Loopback | Disabled |
 | File uploads | Recordings; backup restore (≤ 500 MB) | Recordings only (restore is local-only) |
 | Outbound requests | Gemini, Ollama, VOICEVOX, Hugging Face | Gemini, VOICEVOX |
@@ -1949,7 +1953,7 @@ The automated suite covers the riskiest property of the website edition, data is
 ### 13.3 Known testing gaps
 
 - No unit tests for domain logic (`srs`, `quiz`, `mock.score`, `plan`, `story.check_text`, `furigana` rules) beyond the content self-checks.
-- No front-end tests (the 5,348-line `app.js` is verified manually).
+- No front-end tests (the 5,446-line `app.js` is verified manually).
 - No end-to-end browser tests, and no tests of audio paths (Whisper, VOICEVOX, pitch) in the automated suite.
 - AI behaviour is tested only with stub models; there is no evaluation set for real model output.
 - Continuous integration runs the tests on GitHub's Linux machines only, not on Windows, where the local edition runs (Article 15.3).
@@ -2072,7 +2076,7 @@ None of these caches holds learner data, which matters for the website edition: 
 ### 17.1 Existing limitations
 
 1. **Website edition is incomplete.** Sign-in, sign-out and account deletion exist (Article 7); billing, usage limits, real email sending and the hosted deployment do not (Articles 7.3, 10.6).
-2. **Sensei's persona is personal.** `tutor._PERSONA` describes one specific learner ("knows some hiragana and roughly 30 words picked up from anime"); a multi-learner website needs a profile per learner.
+2. **Sensei's profile questions are few.** Since v1.6 each learner's answers (`app/profile.py`) replace the built-in learner; the questionnaire covers starting point, reasons, JLPT goal and interests only (no first language, no study time), and explanations are always in English.
 3. **Windows-specific engine management.** `tts._executable` looks for `run.exe` and `_kill_with_us` uses Windows job objects; other platforms must run VOICEVOX separately and set `VOICEVOX_URL`.
 4. **Mock timer is client-side.** Elapsed time is reported by the browser and not enforced.
 5. **Single-process assumptions.** Cooldowns, model choice and the Whisper model live in process memory.
@@ -2085,7 +2089,7 @@ None of these caches holds learner data, which matters for the website edition: 
 
 | Item | Impact | Suggested direction |
 |---|---|---|
-| `app/static/app.js` is a single 5,348-line file | Harder navigation and review | Split into ES modules per view (still no build step) |
+| `app/static/app.js` is a single 5,446-line file | Harder navigation and review | Split into ES modules per view (still no build step) |
 | Responses are untyped dictionaries | No generated client types; API drift possible | Pydantic response models for stable routes |
 | Logging by `print` | No diagnosis in production | `logging` with structured output |
 | Backup routes tied to `DB_PATH` in the local edition | Website backup needs a separate design | Server-level backup job for `data/users/` |
@@ -2112,7 +2116,7 @@ The product plan defines the next steps; none of them is implemented at the base
 | 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Planned |
 | 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Planned |
 | 4 | Server-rendered SEO pages for kanji, words and grammar; installable PWA; native-speaker content review | Planned |
-| — | Repeatable AI evaluation set; structured logging and error tracking; rate limiting; off-site encrypted backups; per-learner Sensei profile (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
+| — | Repeatable AI evaluation set; structured logging and error tracking; rate limiting; off-site encrypted backups (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
 
 Architecturally, the per-learner database design is expected to carry the website through its beta on one server. If the service outgrows one machine, the natural evolution is to partition learners across servers by id, move audio generation and speech recognition to separate services or to the client, and keep the accounts store as the only shared database.
 

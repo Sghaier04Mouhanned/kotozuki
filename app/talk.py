@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 
-from . import tutor
+from . import profile, tutor
 
 # id: (title, Japanese title, what the learner does, who Sensei plays and the scene)
 SCENARIOS: dict[str, dict] = {
@@ -53,7 +53,7 @@ conversation: the learner talks to you through a microphone and hears your repli
 by a Japanese voice.
 
 ## The learner
-- An English speaker learning Japanese for the JLPT.
+{learner}
 {progress}
 {level_rule}
 
@@ -92,7 +92,8 @@ _CORRECTIONS = tutor._PERSONA[tutor._PERSONA.index("## Mistake log"):].replace("
 def system_prompt(conn, scenario: str) -> str:
     progress, _romaji_rule = tutor._progress(conn)  # the page adds romaji itself; the voice can't read it
     scene = SCENARIOS.get(scenario, SCENARIOS["free"])["scene"]
-    return _PROMPT.format(progress=progress, level_rule=tutor._level_rule(conn), scene=scene,
+    learner = profile.learner_lines(conn, default="- An English speaker learning Japanese for the JLPT.")
+    return _PROMPT.format(learner=learner, progress=progress, level_rule=tutor._level_rule(conn), scene=scene,
                           corrections="\n" + _CORRECTIONS)
 
 

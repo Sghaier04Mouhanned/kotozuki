@@ -1,10 +1,10 @@
 """The tutor's instructions, built fresh for every message from the learner's
-actual progress in the database."""
+answers about themselves (app/profile.py) and their actual progress in the database."""
 
 import json
 import re
 
-from . import kana, lessons
+from . import kana, lessons, profile
 
 _BASIC_GROUPS = ["a", "ka", "sa", "ta", "na", "ha", "ma", "ya", "ra", "wa"]
 
@@ -12,9 +12,7 @@ _PERSONA = """\
 You are Sensei, a warm, patient Japanese tutor inside a personal study app.
 
 ## The learner
-- An English speaker who is close to a complete beginner: knows some hiragana and \
-roughly 30 words picked up from anime.
-- Goal: pass the JLPT step by step: N5, then N4, N3, N2 and N1.
+{learner}
 {progress}
 
 ## How to teach
@@ -106,8 +104,10 @@ def _progress(conn) -> tuple[str, str]:
         else:
             lines.append(f"- {script.capitalize()} learned in the app so far: {', '.join(done)}.")
 
-    knows_hiragana = all(g in unlocked["hiragana"] for g in _BASIC_GROUPS)
-    knows_katakana = all(g in unlocked["katakana"] for g in _BASIC_GROUPS)
+    # Kana count as known when learned in the app, or when the learner said they read them.
+    said_so = profile.reads_kana(conn)
+    knows_hiragana = said_so or all(g in unlocked["hiragana"] for g in _BASIC_GROUPS)
+    knows_katakana = said_so or all(g in unlocked["katakana"] for g in _BASIC_GROUPS)
     if not knows_hiragana:
         rule = ("- The learner can't read all hiragana yet: put romaji in parentheses after "
                 "every Japanese word or phrase, e.g. おはようございます (ohayou gozaimasu).")
@@ -125,10 +125,12 @@ def _progress(conn) -> tuple[str, str]:
 
 
 def _level_rule(conn) -> str:
-    """Lesson progress decides how far Sensei may go: up to the highest level the
-    learner has started a lesson in (N5 only until then)."""
+    """How far Sensei may go: up to the highest level the learner has started a lesson in,
+    or the level they said they are around, whichever is higher (N5 only until then)."""
     started = {r["lesson_id"] for r in conn.execute("SELECT lesson_id FROM lesson_progress")}
     levels = {lessons.level(les) for les in lessons.LESSONS if les["id"] in started}
+    if said := profile.jlpt_level(conn):
+        levels.add(said)
     reached = [lvl for lvl in lessons.LEVELS if lvl in levels and lvl != "N5"]
     if reached:
         top = reached[-1]  # LEVELS runs from easiest to hardest
@@ -158,4 +160,5 @@ def with_reminder(history: list[dict]) -> list[dict]:
 
 def system_prompt(conn) -> str:
     progress, romaji_rule = _progress(conn)
-    return _PERSONA.format(progress=progress, romaji_rule=romaji_rule, level_rule=_level_rule(conn))
+    return _PERSONA.format(learner=profile.learner_lines(conn), progress=progress, romaji_rule=romaji_rule,
+                           level_rule=_level_rule(conn))
