@@ -31,7 +31,7 @@ async def fake_model():
     return llm.PROVIDERS["gemini"], "test-model"
 
 
-async def fake_stream(provider, model, messages):
+async def fake_stream(provider, model, messages, feature="chat"):
     yield "はい。"
 
 

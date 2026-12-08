@@ -7,14 +7,19 @@ API keys are read from the environment (.env) and never sent to the browser.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 import httpx
 
-from . import config  # noqa: F401  (loads .env before the providers below read it)
+from . import config, usage  # config loads .env before the providers below read it
+
+log = logging.getLogger("kotozuki.llm")
+WEBSITE_UNAVAILABLE = "Sensei isn't available right now. Try again in a few minutes."
 
 
 @dataclass(frozen=True)
@@ -78,6 +83,9 @@ def _url(provider: Provider, path: str) -> str:
 
 def _headers(provider: Provider) -> dict[str, str]:
     if not is_configured(provider):
+        if config.CLOUD:  # a server problem: tell the operator, not the learner
+            log.error("%s is not set: Sensei can't answer", provider.key_env)
+            raise LLMError(WEBSITE_UNAVAILABLE)
         raise LLMError(f"{provider.label}: add {provider.key_env} to your .env file and restart the app.")
     key = os.getenv(provider.key_env) if provider.key_env else "ollama"
     return {"Authorization": f"Bearer {key}"}
@@ -96,6 +104,13 @@ def _error_detail(body: bytes) -> str:
 
 def _status_error(provider: Provider, status: int, body: bytes) -> LLMError:
     detail = _error_detail(body)
+    if config.CLOUD:  # learners can't change keys or models: plain words, details in the log
+        log.warning("%s answered %s: %s", provider.label, status, detail[:300])
+        if status == 429:
+            return LLMError("Sensei is very busy right now. Try again in a minute.", retryable=True)
+        if status in (500, 502, 503, 504, 404):
+            return LLMError(WEBSITE_UNAVAILABLE, retryable=True)
+        return LLMError(WEBSITE_UNAVAILABLE)
     if status == 429:
         return LLMError(f"{provider.label}: free-tier limit reached for this model. "
                         "Wait a minute, or pick another model in settings.", retryable=True)
@@ -207,13 +222,18 @@ def _tune_for_model(model: str, messages: list[dict]) -> list[dict]:
     return messages
 
 
-async def stream_chat(provider: Provider, model: str, messages: list[dict]) -> AsyncIterator[str]:
-    """Yield the reply text piece by piece."""
+async def stream_chat(provider: Provider, model: str, messages: list[dict],
+                      feature: str = "chat") -> AsyncIterator[str]:
+    """Yield the reply text piece by piece. On the website each call is recorded with its token
+    counts (app/usage.py) under `feature`: chat, talk, lesson or story."""
     messages = _tune_for_model(model, messages)
     payload = {"model": model, "messages": messages, "stream": True, "temperature": 0.6}
+    if config.CLOUD:
+        payload["stream_options"] = {"include_usage": True}  # token counts in the last chunk
     timeout = httpx.Timeout(connect=10, read=provider.first_byte_timeout, write=10, pool=10)
     thinking_first = await _forces_thinking(provider, model)
     raw, sent = "", 0
+    counts, ok, started = None, False, time.monotonic()
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             async with client.stream("POST", _url(provider, "chat/completions"),
@@ -229,6 +249,8 @@ async def stream_chat(provider: Provider, model: str, messages: list[dict]) -> A
                     chunk = json.loads(data)
                     if "error" in chunk:
                         raise LLMError(f"{provider.label}: {_error_detail(data.encode())}")
+                    if chunk.get("usage"):
+                        counts = chunk["usage"]
                     choices = chunk.get("choices") or [{}]
                     delta = choices[0].get("delta") or {}
                     if "reasoning" in delta or "reasoning_content" in delta:
@@ -249,5 +271,25 @@ async def stream_chat(provider: Provider, model: str, messages: list[dict]) -> A
                     if len(visible) > sent:
                         yield visible[sent:]
                         sent = len(visible)
+        ok = bool(raw)
     except httpx.HTTPError as err:
         raise _connection_error(provider, err) from err
+    finally:
+        if config.CLOUD:
+            _record(feature, provider, model, messages, raw, counts, ok, started)
+
+
+def _record(feature: str, provider: Provider, model: str, messages: list[dict], raw: str,
+            counts: dict | None, ok: bool, started: float) -> None:
+    prompt = completion = None
+    if counts:
+        prompt, completion = counts.get("prompt_tokens"), counts.get("completion_tokens")
+    estimated = not isinstance(prompt, int) or not isinstance(completion, int)
+    if estimated:
+        prompt = usage.estimate_tokens("".join(str(m.get("content", "")) for m in messages)) if raw else 0
+        completion = usage.estimate_tokens(raw)
+    try:
+        usage.record(feature, provider.id, model, prompt, completion, estimated=estimated,
+                     ms=int((time.monotonic() - started) * 1000), ok=ok)
+    except Exception:  # never lose a reply over its usage record
+        log.exception("Couldn't record AI usage")

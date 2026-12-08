@@ -12,6 +12,7 @@ Tokens of both kinds are stored only as SHA-256 hashes.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import secrets
 import sqlite3
@@ -54,6 +55,25 @@ CREATE TABLE IF NOT EXISTS sign_in_links (
     used_at     REAL
 );
 CREATE INDEX IF NOT EXISTS idx_sign_in_links_email ON sign_in_links (email, created_at);
+
+-- One row per AI call (app/usage.py). `who` is usage_key(email), cleared after a week; it is
+-- not tied to the users table, so it outlives a deleted account.
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    at                 REAL    NOT NULL,
+    day                TEXT    NOT NULL,            -- UTC date, YYYY-MM-DD
+    who                TEXT,
+    feature            TEXT    NOT NULL,            -- chat, talk, lesson, story
+    provider           TEXT    NOT NULL,
+    model              TEXT    NOT NULL,
+    prompt_tokens      INTEGER NOT NULL,
+    completion_tokens  INTEGER NOT NULL,
+    estimated          INTEGER NOT NULL DEFAULT 0,  -- 1 = the provider sent no counts
+    ms                 INTEGER NOT NULL,
+    ok                 INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_who ON ai_usage (who, day);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_at ON ai_usage (at);
 """
 
 _ready: set[Path] = set()
@@ -194,6 +214,40 @@ def redeem_sign_in_link(token: str | None) -> int | None:
         used = conn.execute("UPDATE sign_in_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL "
                             "AND expires_at > ? RETURNING email", (now, _hash(token), now)).fetchone()
     return find_or_create_user(used["email"]) if used else None
+
+
+def normalise_email(email: str) -> str:
+    """One form per inbox: lower case, no +tag, and for Gmail no dots (n.ame+1@gmail.com and
+    name@googlemail.com reach the same inbox as name@gmail.com)."""
+    local, _, domain = email.strip().lower().rpartition("@")
+    local = local.split("+", 1)[0]
+    if domain in ("gmail.com", "googlemail.com"):
+        local, domain = local.replace(".", ""), "gmail.com"
+    return f"{local}@{domain}"
+
+
+_secret_lock = threading.Lock()
+
+
+def _secret() -> bytes:
+    """A random key made on first use and kept in data/secret.key, so usage keys can't be
+    turned back into addresses by hashing guesses."""
+    path = config.DATA_DIR / "secret.key"
+    with _secret_lock:
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(secrets.token_bytes(32))
+            try:
+                path.chmod(0o600)
+            except OSError:
+                pass
+        return path.read_bytes()
+
+
+def usage_key(email: str) -> str:
+    """Who made an AI call, for counting daily allowances: the same for every form of one
+    inbox, and not the address itself."""
+    return hmac.new(_secret(), normalise_email(email).encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def database_for(user_id: int) -> Path:

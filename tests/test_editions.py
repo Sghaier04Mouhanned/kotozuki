@@ -124,7 +124,7 @@ class WebsiteEdition(unittest.TestCase):
         async def fake_model():
             return llm.PROVIDERS["gemini"], "test-model"
 
-        async def fake_stream(provider, model, messages):
+        async def fake_stream(provider, model, messages, feature="chat"):
             for piece in ("こんにちは。", "元気ですか？"):
                 yield piece
 

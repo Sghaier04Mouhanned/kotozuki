@@ -248,13 +248,13 @@ async def complete(messages: list[dict]) -> tuple[str, str]:
     if provider.fallback and _busy_until.get(model, 0) > time.time():
         model = provider.fallback
     try:
-        return "".join([p async for p in llm.stream_chat(provider, model, messages)]), model
+        return "".join([p async for p in llm.stream_chat(provider, model, messages, "story")]), model
     except llm.LLMError as err:
         if not err.retryable or not provider.fallback or model == provider.fallback:
             raise
         _busy_until[model] = time.time() + BUSY_COOLDOWN
         model = provider.fallback
-        return "".join([p async for p in llm.stream_chat(provider, model, messages)]), model
+        return "".join([p async for p in llm.stream_chat(provider, model, messages, "story")]), model
 
 
 async def _ask(messages: list[dict]) -> tuple[dict, str]:

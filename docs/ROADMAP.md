@@ -36,7 +36,7 @@ Dates are a target, not a promise: a day that runs over simply moves the rest.
 | 11 | Tue 15 Dec | Landing page for signed-out visitors; pricing section; credits link | Dev |
 | 12 | Wed 16 Dec | Privacy policy and terms drafts (18+ age rule, no recordings kept, data export/deletion) for you to review | Dev + You |
 | 13 | Thu 17 Dec | Production extras for the Docker setup: a health route that checks the databases and VOICEVOX, Whisper model setup, trusted proxy settings for the per-IP limits, image published to GitHub's registry | Dev |
-| 14 | Fri 18 Dec | Server backups: nightly copies of `data/users` and `accounts.db` to off-site storage, plus a written restore drill | Dev |
+| 14 | Fri 18 Dec | Server backups: nightly copies of `data/users`, `accounts.db` and `secret.key` (it keys the usage records) to off-site storage, plus a written restore drill | Dev |
 | 15 | Sat 19 Dec | Rent the server, point the domain, deploy the beta, smoke-test everything; real email sending (Resend); automatic delivery (CD): a green CI run on `main` updates the server | Dev + You |
 | 16 | Sun 20 Dec | Structured logs and error tracking; fix what the beta shows | Dev |
 
@@ -80,3 +80,4 @@ weekly fixes from feedback, then the July 2027 JLPT season.
 | 4 | Done: account page (download my data, sign out other devices, delete my account after typing the address), expired sessions purged, website download named kotozuki-data; 30 tests pass | see git log |
 | 5 | Done: "About you" questions (name, starting point, reasons, JLPT goal, interests) asked before Sensei first opens on the website, editable from 👤 in both editions; Sensei's and Talk's instructions built from them (local app unchanged without answers); top-bar overlap fixed; 36 tests pass | see git log |
 | 6 | Done: rate limits per learner and per address (sign-in, Sensei, stories, speech, new voice audio, pitch), 429 with Retry-After and a clear message, unsent chat text kept; the Docker image trusts Caddy's forwarded address (checked in a container); 45 tests pass | see git log |
+| 7 | Done: a usage record per AI call (feature, model, tokens from Gemini or estimated, time) keyed by a hashed, normalised address kept 7 days; daily caps (100 Sensei replies, 15 story calls, 200k tokens) that survive deleting the account; `python -m app.usage` cost report; plain error words for website learners; one live Gemini call confirmed the token counts; 57 tests pass | see git log |

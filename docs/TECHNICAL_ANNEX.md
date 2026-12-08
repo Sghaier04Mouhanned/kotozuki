@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.7 |
+| **Document version** | 1.8 |
 | **Document date** | 8 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
@@ -28,6 +28,7 @@
 | 1.5 | 2026-12-08 | Project maintainer | Account page: data download, other devices, account deletion (`app/account_api.py`); expired sessions purged; Articles 3, 5, 6, 7, 11, 12 and 17 updated. |
 | 1.6 | 2026-12-08 | Project maintainer | Sensei per learner: questionnaire answers (`app/profile.py`, `GET/PUT /api/profile`) replace the built-in learner on the website; the top bar uses two rows below 1,080 px; Articles 3, 6, 10 and 17 updated. |
 | 1.7 | 2026-12-08 | Project maintainer | Rate limits on the website (`app/limits.py`) for sign-in, Sensei, stories, speech, new voice audio and pitch checks; the image trusts Caddy's forwarded address; Articles 6, 10, 11 and 17 updated. |
+| 1.8 | 2026-12-08 | Project maintainer | AI usage records with token counts, daily fair-use caps that survive account deletion, a cost report, plain error words for website learners (`app/usage.py`); Articles 5, 6, 10, 11, 12 and 17 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -1157,7 +1158,7 @@ erDiagram
   }
 ```
 
-*Table 26 — `users`, `sessions` and `sign_in_links` (`app/accounts.py::SCHEMA`).*
+*Table 26 — `users`, `sessions`, `sign_in_links` and `ai_usage` (`app/accounts.py::SCHEMA`).*
 
 | Table.Field | Type | Constraints | Description |
 |---|---|---|---|
@@ -1168,6 +1169,12 @@ erDiagram
 | `sessions.user_id` | INTEGER | NN; FK → `users(id)` ON DELETE CASCADE; index `idx_sessions_user` | |
 | `sessions.created_at` | REAL | NN | |
 | `sessions.expires_at` | REAL | NN | `created_at` + 30 days (`SESSION_DAYS`) |
+| `ai_usage.id` | INTEGER | PK AUTOINCREMENT | One row per AI call (`app/usage.py`) |
+| `ai_usage.at`, `day` | REAL, TEXT | NN; index `idx_ai_usage_at` | Time and UTC date (`YYYY-MM-DD`) |
+| `ai_usage.who` | TEXT | NULL; index (`who`, `day`) | `usage_key(email)`: HMAC-SHA-256 of the normalised address with the key in `data/secret.key`; set to NULL after 7 days; not a foreign key, so it outlives a deleted account |
+| `ai_usage.feature`, `provider`, `model` | TEXT | NN | `chat`, `talk`, `lesson` or `story`; provider and model used |
+| `ai_usage.prompt_tokens`, `completion_tokens` | INTEGER | NN | From the provider's usage figures, or estimated (`estimated` = 1) |
+| `ai_usage.ms`, `ok` | INTEGER | NN | Duration; 1 if a reply came back |
 | `sign_in_links.token_hash` | TEXT | PK | SHA-256 hex of the emailed link's token |
 | `sign_in_links.email` | TEXT | NN COLLATE NOCASE; index (`email`, `created_at`) | Address the link was sent to (lower case) |
 | `sign_in_links.created_at`, `expires_at` | REAL | NN | Valid for 15 minutes (`LINK_MINUTES`); rows deleted a day after expiry |
@@ -1213,6 +1220,7 @@ Validation happens in Pydantic request models and in code (lengths of correction
 | Stories | On writing | Until deleted by the learner |
 | Daily backups | Once per day while the app runs | Last 14 kept; 5 pre-restore copies kept |
 | Sessions | On sign-in by link | 30 days; expired rows are deleted whenever a new session starts; all deleted with the account |
+| AI usage records (website) | On every AI call | Kept for the cost report; `who` cleared after 7 days; not deleted with the account (they hold no address or content) |
 | Speech cache | On first synthesis | Never purged |
 | Recordings | Never stored | Processed in memory and discarded |
 
@@ -1808,7 +1816,13 @@ There is no automated evaluation suite for model quality. Quality was assessed m
 
 ### 10.6 Token and cost management
 
-No token counting, usage metering or per-learner limit exists in the code (**Planned** for the paid website: usage records per learner, fair-use caps). Cost is bounded only indirectly: 20-message history window, short-reply instructions, a cheaper fallback model under load, and Gemini's own account quotas. Reasoning ("thinking") token usage is not configured explicitly in requests.
+**Usage records (website, since v1.8).** Every AI call made by `llm.stream_chat` on the website is recorded in `accounts.db` (`ai_usage`, Table 26) with its feature (`chat`, `talk`, `lesson`, `story`), model, duration, success and token counts. The request asks for counts with `stream_options: {"include_usage": true}` (website only; the local edition's requests are unchanged), which Gemini returns in the last chunk; without counts, they are estimated at about three characters a token and flagged. Who made the call is a keyed hash of the normalised address (lower case, no `+tag`, Gmail dots removed), cleared after 7 days.
+
+**Daily fair-use caps (website).** Before an AI route runs, `usage.daily_cap` checks the learner's records for the current UTC day: at most 100 successful Sensei replies (`chat`, `talk` and `lesson` together), 15 story calls and 200,000 tokens. Over a cap the route answers `429` with the time until midnight UTC. Because the records are keyed by the address and kept when an account is deleted, deleting the account and signing up again the same day does not reset the allowance. Plans (roadmap Day 8) will set the caps per plan.
+
+**Cost report.** `python -m app.usage [--days 30]` (on the server: `docker compose exec app python -m app.usage`) prints calls, learners, tokens and estimated cost per day, model and feature. Prices are estimates per million tokens (default: Flash $1.50 input / $7.50 output, Flash-Lite $0.30 / $2.50, the standard prices after Flash's introductory price ends on 1 January 2027), overridable with `TUTOR_AI_PRICES`; reasoning ("thinking") tokens may be missing from Google's counts, so the estimate is to be compared with the Google bill.
+
+Cost is also bounded by the 20-message history window, short-reply instructions, a cheaper fallback model under load, the rate limits (Article 11.6) and Gemini's own account quotas. Reasoning token usage is not configured explicitly in requests.
 
 ### 10.7 Error handling and safeguards
 
@@ -1883,7 +1897,7 @@ Counts live in process memory (cleared by a restart, one process assumed). Behin
 | S2 | API docs public in production | Information disclosure | **Fixed in v1.1**: disabled when `TUTOR_MODE=cloud` |
 | S3 | Cookie attributes and CSRF strategy | Session theft or forged writes | **Fixed in v1.3**: `HttpOnly; Secure; SameSite=Lax` cookie and `Origin` checks |
 | S4 | `GET /api/tts` synthesises arbitrary text (≤ 300 chars) | CPU abuse; cache growth | New audio is rate-limited since v1.7 and needs a session on the website; cache eviction still Proposed |
-| S5 | Prompt injection can steer Sensei off-task | Use of the paid model as a general chatbot | Usage caps; topic reminder; monitoring |
+| S5 | Prompt injection can steer Sensei off-task | Use of the paid model as a general chatbot | Daily caps since v1.8 bound the cost; topic reminder and monitoring Proposed |
 | S6 | No audit log or structured security logging | Incidents hard to investigate | Structured logs with learner id and route (Article 14) |
 | S7 | Expired sessions never purged | Table growth | **Fixed in v1.5**: purged when a session starts |
 | S8 | Data at rest unencrypted | Exposure if the server disk is copied | Encrypted volumes and encrypted off-site backups |
@@ -2098,7 +2112,7 @@ None of these caches holds learner data, which matters for the website edition: 
 3. **Windows-specific engine management.** `tts._executable` looks for `run.exe` and `_kill_with_us` uses Windows job objects; other platforms must run VOICEVOX separately and set `VOICEVOX_URL`.
 4. **Mock timer is client-side.** Elapsed time is reported by the browser and not enforced.
 5. **Single-process assumptions.** Cooldowns, rate-limit counts, model choice and the Whisper model live in process memory.
-6. **No AI cost controls.** No metering, caps or per-learner quotas.
+6. **AI caps are the same for everyone.** Usage is recorded and capped per learner per day (Article 10.6), but caps don't depend on a plan yet (roadmap Day 8), and the cost report is a command, not a page.
 7. **Old cache files are never purged;** SQLite files are never compacted.
 8. **`GET /api/plan` writes** the `plan_days` setting when a day is completed (a read endpoint with a side effect).
 9. **Content requires code changes.** Lessons and test items are Python modules; non-developers cannot edit them without a pull request.
@@ -2118,7 +2132,7 @@ None of these caches holds learner data, which matters for the website edition: 
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| AI provider cost or quota changes | Medium | High for the paid tier | Metering, caps, fallback models, provider abstraction already in place |
+| AI provider cost or quota changes | Medium | High for the paid tier | Usage records and daily caps (v1.8), cost report, fallback models, provider abstraction |
 | Provider terms (age limits, data use, regional rules) | Medium | High | Paid tier from launch; review terms before launch (product plan) |
 | Model quality regressions after provider updates | Medium | Medium | Evaluation set (Proposed); model attribution stored per message |
 | A missed learner context in new code | Low | High | `NoLearner` fails closed; isolation tests; CONTRIBUTING rule to use `connect()` |
@@ -2259,7 +2273,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── backup_api.py                   backups (local edition)
 │   ├── credits.py, credits_api.py      credits page, CREDITS.md
 │   └── static/            index.html, app.js, style.css, logo.svg
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_kana_writing.py (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_kana_writing.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

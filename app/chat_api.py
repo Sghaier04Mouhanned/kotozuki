@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import checks, config, deck_api, furigana, lessons, limits, llm, story, talk, tutor
+from . import checks, config, deck_api, furigana, lessons, limits, llm, story, talk, tutor, usage
 from .edition import local_only
 from .db import connect, get_setting, set_setting
 
@@ -177,7 +177,7 @@ def _sse(event: dict) -> str:
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
-@router.post("/chats/{chat_id}/messages", dependencies=[limits.limit("sensei")])
+@router.post("/chats/{chat_id}/messages", dependencies=[limits.limit("sensei"), usage.daily_cap("sensei")])
 async def post_message(chat_id: int, body: NewMessage):
     content = body.content.strip() if body.content else None
     now = time.time()
@@ -208,6 +208,7 @@ async def post_message(chat_id: int, body: NewMessage):
         if not opening and (not history or history[-1]["role"] != "user"):
             raise HTTPException(400, "nothing to answer")
         past = [{"role": r["role"], "content": r["content"]} for r in history]
+        feature = "talk" if spoken else "lesson" if chat["lesson_id"] else "chat"  # for the usage record
         if spoken:
             messages = [{"role": "system", "content": talk.system_prompt(conn, chat["scenario"])}]
             # Sensei spoke first, so keep the opening note in front: the turns alternate as at the start.
@@ -234,7 +235,7 @@ async def post_message(chat_id: int, body: NewMessage):
             async def visible_deltas(model_id: str):
                 # The reply may end with a hidden mistake log; never stream that part.
                 nonlocal shown
-                async for piece in llm.stream_chat(provider, model_id, messages):
+                async for piece in llm.stream_chat(provider, model_id, messages, feature):
                     parts.append(piece)
                     visible = tutor.visible_part("".join(parts))
                     if len(visible) > shown:

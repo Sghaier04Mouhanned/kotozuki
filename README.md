@@ -357,6 +357,13 @@ download):
 docker compose run --rm app python -c "from app import speech; speech._load()"
 ```
 
+Every AI call is recorded with its token counts, and each learner has daily fair-use limits.
+To see the calls and their estimated cost:
+
+```bash
+docker compose exec app python -m app.usage --days 30
+```
+
 ## Continuous integration
 
 Every push to `main` and every pull request runs `.github/workflows/ci.yml` on GitHub: the tests,
