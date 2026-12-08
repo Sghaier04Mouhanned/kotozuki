@@ -6,7 +6,7 @@ import time
 import httpx
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
-from . import furigana, lessons, pitch, tts
+from . import furigana, lessons, limits, pitch, tts
 from .db import connect
 from .lessons_api import _progress
 from .speech_api import MAX_AUDIO_BYTES
@@ -96,7 +96,7 @@ async def get_set(set_id: str):
     }
 
 
-@router.post("/{key}/check")
+@router.post("/{key}/check", dependencies=[limits.limit("pitch")])
 async def check(key: str, audio: UploadFile = File(...)):
     unit = UNITS.get(key)
     if unit is None:

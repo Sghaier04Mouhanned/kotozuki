@@ -3,7 +3,7 @@ import io
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from . import config, furigana, lessons, speech
+from . import config, furigana, lessons, limits, speech
 
 router = APIRouter(prefix="/api/speech", tags=["speech"])
 
@@ -27,7 +27,7 @@ def prepare():
     return speech.status()
 
 
-@router.post("/transcribe")
+@router.post("/transcribe", dependencies=[limits.limit("speech")])
 def transcribe(audio: UploadFile = File(...)):
     if not speech.available():
         raise HTTPException(503, "Speech recognition isn't installed yet.")

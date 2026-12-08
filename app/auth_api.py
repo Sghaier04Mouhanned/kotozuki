@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from . import accounts, config, mailer
+from . import accounts, config, limits, mailer
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -48,7 +48,7 @@ class SignInRequest(BaseModel):
     email: str = Field(max_length=254)
 
 
-@router.post("/request", dependencies=[Depends(website_only)])
+@router.post("/request", dependencies=[Depends(website_only), limits.limit("signin")])
 def request_link(body: SignInRequest, request: Request):
     email = body.email.strip()
     if not _EMAIL.match(email):
@@ -59,7 +59,7 @@ def request_link(body: SignInRequest, request: Request):
     return {"ok": True, "message": SENT}
 
 
-@router.get("/verify", dependencies=[Depends(website_only)])
+@router.get("/verify", dependencies=[Depends(website_only), limits.limit("signin-link")])
 def verify(token: str = ""):
     user = accounts.redeem_sign_in_link(token[:100])
     if user is None:

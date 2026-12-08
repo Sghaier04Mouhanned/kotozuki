@@ -15,7 +15,7 @@ _TMP, _paths_on, _paths_off = isolate("auth")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import accounts, config, mailer  # noqa: E402
+from app import accounts, config, limits, mailer  # noqa: E402
 from app.main import app  # noqa: E402
 
 SITE = "https://kotozuki.test"
@@ -41,6 +41,7 @@ def browser() -> TestClient:
 
 class SignIn(unittest.TestCase):
     def setUp(self):
+        limits.LIMITER.reset()  # these tests ask for more links than one address may
         self.email = f"learner-{time.time_ns()}@example.com"
         self.sent = []
         patcher = mock.patch.object(mailer, "send_sign_in_link", lambda email, link: self.sent.append((email, link)))

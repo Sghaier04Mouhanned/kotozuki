@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import checks, config, deck_api, furigana, lessons, llm, story, talk, tutor
+from . import checks, config, deck_api, furigana, lessons, limits, llm, story, talk, tutor
 from .edition import local_only
 from .db import connect, get_setting, set_setting
 
@@ -177,7 +177,7 @@ def _sse(event: dict) -> str:
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
-@router.post("/chats/{chat_id}/messages")
+@router.post("/chats/{chat_id}/messages", dependencies=[limits.limit("sensei")])
 async def post_message(chat_id: int, body: NewMessage):
     content = body.content.strip() if body.content else None
     now = time.time()

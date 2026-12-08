@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.6 |
+| **Document version** | 1.7 |
 | **Document date** | 8 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
@@ -27,6 +27,7 @@
 | 1.4 | 2026-12-07 | Project maintainer | Sign-in page, account menu and ended-session handling in the browser; kana stroke order and writing practice (`GET /api/kana/strokes`); Articles 1, 3, 6, 7 and 11 updated. |
 | 1.5 | 2026-12-08 | Project maintainer | Account page: data download, other devices, account deletion (`app/account_api.py`); expired sessions purged; Articles 3, 5, 6, 7, 11, 12 and 17 updated. |
 | 1.6 | 2026-12-08 | Project maintainer | Sensei per learner: questionnaire answers (`app/profile.py`, `GET/PUT /api/profile`) replace the built-in learner on the website; the top bar uses two rows below 1,080 px; Articles 3, 6, 10 and 17 updated. |
+| 1.7 | 2026-12-08 | Project maintainer | Rate limits on the website (`app/limits.py`) for sign-in, Sensei, stories, speech, new voice audio and pitch checks; the image trusts Caddy's forwarded address; Articles 6, 10, 11 and 17 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -1527,6 +1528,7 @@ Raw request body (the downloaded `.db` file, ≤ 500 MB). The server streams it 
 | 409 | Out-of-order kana unlock; second mock submission | 2 |
 | 413 | Recording or upload too large | 3 |
 | 422 | Request validation failed; pitch analysis could not hear the learner | FastAPI + 1 |
+| 429 | Website: a rate limit was reached (`Retry-After` header, message says how long to wait) | `limits.enforce` |
 | 500 | Unhandled error (no custom handler) | — |
 | 502 | AI provider error or unreadable AI output (stories, model lists) | 3 |
 | 503 | VOICEVOX, Whisper model or kanji data not available | 7 |
@@ -1658,7 +1660,7 @@ Model choice: in the local edition, the learner's saved `llm.provider`/`llm.mode
 
 Retry policy: there is no generic retry loop. A retryable error before any text was shown triggers exactly one attempt with the provider's fallback model (`gemini-flash-lite-latest`); the failed model is skipped for 300 s in that process (`chat_api._busy_until`, `story._busy_until`).
 
-Rate limits are those of the provider's account; the application applies none of its own (Article 11.7).
+The provider's account has its own rate limits. On the website the application also limits how often each learner and each address may ask Sensei (Article 11.6); daily fair-use caps are Planned (roadmap Day 7).
 
 ### 8.3 VOICEVOX engine
 
@@ -1852,19 +1854,35 @@ The restore upload (local edition only) is streamed to a temporary directory wit
 
 ### 11.6 Network security
 
-The local edition binds to `127.0.0.1`. No CORS middleware is installed, so browsers apply the same-origin policy and other sites cannot *read* API responses. They can still *send* "simple" requests (no preflight: `GET`/`POST` with a form, `text/plain` or `multipart` body) to `http://127.0.0.1:8000` from any page the learner visits. JSON endpoints are protected because a JSON body requires a preflight, but body-less `POST` routes and `POST /api/backup/restore` (which reads the raw body without checking its content type) are reachable this way. Since v1.1 the `RequestGuard` middleware (`app/security.py`) closes this gap: for `POST`, `PUT`, `PATCH` and `DELETE` it refuses (`403`) requests whose `Origin` is not the app's own address (or is `null`) and requests marked `Sec-Fetch-Site: cross-site` or `same-site`; requests carrying neither header (scripts, tests) pass. It also refuses (`400`) any `Host` other than `127.0.0.1`, `localhost` or `[::1]` in the local edition, and outside `TUTOR_ALLOWED_HOSTS` on the website when that variable is set, which stops DNS rebinding. Covered by `tests/test_security.py`. There is no rate limiting, no request-size limit at the HTTP layer (beyond endpoint checks), no security headers (CSP, HSTS, X-Frame-Options) and no TLS in the application itself; these belong to the planned website deployment.
+The local edition binds to `127.0.0.1`. No CORS middleware is installed, so browsers apply the same-origin policy and other sites cannot *read* API responses. They can still *send* "simple" requests (no preflight: `GET`/`POST` with a form, `text/plain` or `multipart` body) to `http://127.0.0.1:8000` from any page the learner visits. JSON endpoints are protected because a JSON body requires a preflight, but body-less `POST` routes and `POST /api/backup/restore` (which reads the raw body without checking its content type) are reachable this way. Since v1.1 the `RequestGuard` middleware (`app/security.py`) closes this gap: for `POST`, `PUT`, `PATCH` and `DELETE` it refuses (`403`) requests whose `Origin` is not the app's own address (or is `null`) and requests marked `Sec-Fetch-Site: cross-site` or `same-site`; requests carrying neither header (scripts, tests) pass. It also refuses (`400`) any `Host` other than `127.0.0.1`, `localhost` or `[::1]` in the local edition, and outside `TUTOR_ALLOWED_HOSTS` on the website when that variable is set, which stops DNS rebinding. Covered by `tests/test_security.py`. There is no request-size limit at the HTTP layer (beyond endpoint checks), and no security headers or TLS in the application itself; on the website Caddy adds them (Article 2.3).
+
+**Rate limits (website, since v1.7).** `app/limits.py` counts requests per learner and per network address in a sliding window and refuses extra requests with `429` and a `Retry-After` header; a refused request is not counted. The local edition has no limits.
+
+*Table 44 — Rate limits (`limits.RULES`).*
+
+| Bucket | Routes | Per learner | Per address |
+|---|---|---|---|
+| `signin` | `POST /api/auth/request` | — | 10 per 10 min, 50 per day (plus 5 links per email address per hour) |
+| `signin-link` | `GET /api/auth/verify` | — | 30 per 10 min |
+| `sensei` | `POST /api/chats/{id}/messages` (chat, Talk, lesson practice) | 8 per min, 120 per hour | 20 per min, 400 per hour |
+| `story` | `POST /api/story` | 3 per 10 min | 10 per 10 min |
+| `speech` | `POST /api/speech/transcribe` | 12 per min | 30 per min |
+| `voice` | `GET /api/tts`, only audio not already cached | 40 per min | 100 per min |
+| `pitch` | `POST /api/pitch/{key}/check` | 12 per min | 30 per min |
+
+Counts live in process memory (cleared by a restart, one process assumed). Behind Caddy, the address is the visitor's own because the image starts uvicorn with `--proxy-headers --forwarded-allow-ips` for loopback and private networks, so Caddy's `X-Forwarded-For` is trusted; the app's port must therefore not be published outside the Compose network. In the page, a `429` is shown as its own message (not "Something went wrong"), and a refused chat message is put back in the text box.
 
 ### 11.7 Known limitations and recommendations
 
-*Table 44 — Security findings and recommendations (all recommendations are Proposed unless stated).*
+*Table 45 — Security findings and recommendations (all recommendations are Proposed unless stated).*
 
 | # | Finding | Risk | Recommendation |
 |---|---|---|---|
 | S0 | Cross-site requests to the local server: a page in the learner's browser can send simple requests to `127.0.0.1:8000`, e.g. `POST /api/backup/restore/{name}` (restore an older daily copy) or `POST /api/backup/restore` with a crafted database body; body-less routes such as `POST /api/chats` also run. A safety copy is saved before any restore. Some browsers now restrict public pages from reaching local addresses, but this cannot be relied on | High (local edition): progress replaced or rolled back | **Fixed in v1.1** by `security.RequestGuard` (`Origin`, `Sec-Fetch-Site` and `Host` checks) |
-| S1 | No rate limiting on AI, speech, synthesis and pitch routes | Cost and CPU exhaustion on the website | Per-learner and per-IP limits; usage metering (Planned) |
+| S1 | No rate limiting on AI, speech, synthesis and pitch routes | Cost and CPU exhaustion on the website | **Fixed in v1.7** (per-learner and per-address limits, Article 11.6); daily usage caps Planned (Day 7) |
 | S2 | API docs public in production | Information disclosure | **Fixed in v1.1**: disabled when `TUTOR_MODE=cloud` |
 | S3 | Cookie attributes and CSRF strategy | Session theft or forged writes | **Fixed in v1.3**: `HttpOnly; Secure; SameSite=Lax` cookie and `Origin` checks |
-| S4 | `GET /api/tts` synthesises arbitrary text (≤ 300 chars) | CPU abuse; cache growth | Rate-limit; cache eviction; restrict to signed-in learners (already true on the website) |
+| S4 | `GET /api/tts` synthesises arbitrary text (≤ 300 chars) | CPU abuse; cache growth | New audio is rate-limited since v1.7 and needs a session on the website; cache eviction still Proposed |
 | S5 | Prompt injection can steer Sensei off-task | Use of the paid model as a general chatbot | Usage caps; topic reminder; monitoring |
 | S6 | No audit log or structured security logging | Incidents hard to investigate | Structured logs with learner id and route (Article 14) |
 | S7 | Expired sessions never purged | Table growth | **Fixed in v1.5**: purged when a session starts |
@@ -1880,7 +1898,7 @@ All storage is local disk under `data/` (Table 7). There is no object storage in
 
 ### 12.2 Uploads
 
-*Table 45 — File inputs.*
+*Table 46 — File inputs.*
 
 | Input | Route | Format | Limit | Persistence |
 |---|---|---|---|---|
@@ -1917,7 +1935,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 
 **Automated tests.** `tests/test_editions.py` uses only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing. Run with `python -m unittest`. The module points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before importing the app, never touches `data/`, and does not run the lifespan (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`.
 
-*Table 46 — Automated tests (8, all passing at the baseline commit).*
+*Table 47 — Automated tests (8, all passing at the baseline commit).*
 
 | Test | Verifies |
 |---|---|
@@ -1932,7 +1950,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 
 **Content self-checks.** Each content module has a `__main__` block that validates the hand-written data.
 
-*Table 47 — Content self-checks.*
+*Table 48 — Content self-checks.*
 
 | Command | Checks |
 |---|---|
@@ -1962,7 +1980,7 @@ The automated suite covers the riskiest property of the website edition, data is
 
 ### 14.1 Current state
 
-*Table 48 — Observability at the baseline commit.*
+*Table 49 — Observability at the baseline commit.*
 
 | Capability | Status | Details |
 |---|---|---|
@@ -2033,7 +2051,7 @@ The content checks need no downloaded dictionaries, so CI runs them on a clean m
 
 No benchmarks or load tests exist. The figures below are observations recorded during development on the maintainer's PC (32 GB RAM; Ollama on a 4 GB GPU) and are indicative only.
 
-*Table 49 — Observed latencies (development machine, not benchmarks).*
+*Table 50 — Observed latencies (development machine, not benchmarks).*
 
 | Operation | Observation | Source |
 |---|---|---|
@@ -2045,7 +2063,7 @@ No benchmarks or load tests exist. The figures below are observations recorded d
 
 ### 16.2 Caching
 
-*Table 50 — Caches.*
+*Table 51 — Caches.*
 
 | Cache | Scope | Key | Invalidation |
 |---|---|---|---|
@@ -2079,7 +2097,7 @@ None of these caches holds learner data, which matters for the website edition: 
 2. **Sensei's profile questions are few.** Since v1.6 each learner's answers (`app/profile.py`) replace the built-in learner; the questionnaire covers starting point, reasons, JLPT goal and interests only (no first language, no study time), and explanations are always in English.
 3. **Windows-specific engine management.** `tts._executable` looks for `run.exe` and `_kill_with_us` uses Windows job objects; other platforms must run VOICEVOX separately and set `VOICEVOX_URL`.
 4. **Mock timer is client-side.** Elapsed time is reported by the browser and not enforced.
-5. **Single-process assumptions.** Cooldowns, model choice and the Whisper model live in process memory.
+5. **Single-process assumptions.** Cooldowns, rate-limit counts, model choice and the Whisper model live in process memory.
 6. **No AI cost controls.** No metering, caps or per-learner quotas.
 7. **Old cache files are never purged;** SQLite files are never compacted.
 8. **`GET /api/plan` writes** the `plan_days` setting when a day is completed (a read endpoint with a side effect).
@@ -2116,7 +2134,7 @@ The product plan defines the next steps; none of them is implemented at the base
 | 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Planned |
 | 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Planned |
 | 4 | Server-rendered SEO pages for kanji, words and grammar; installable PWA; native-speaker content review | Planned |
-| — | Repeatable AI evaluation set; structured logging and error tracking; rate limiting; off-site encrypted backups (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
+| — | Repeatable AI evaluation set; structured logging and error tracking; off-site encrypted backups (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
 
 Architecturally, the per-learner database design is expected to carry the website through its beta on one server. If the service outgrows one machine, the natural evolution is to partition learners across servers by id, move audio generation and speech recognition to separate services or to the client, and keep the accounts store as the only shared database.
 
@@ -2154,7 +2172,7 @@ Architecturally, the per-learner database design is expected to carry the websit
 
 ### Appendix B — Technology stack
 
-*Table 51 — Runtime dependencies (`requirements.txt`, pinned).*
+*Table 52 — Runtime dependencies (`requirements.txt`, pinned).*
 
 | Package | Version | Role |
 |---|---|---|
@@ -2169,7 +2187,7 @@ Architecturally, the per-learner database design is expected to carry the websit
 | faster-whisper | 1.2.1 | Speech recognition (pulls in CTranslate2 and NumPy) |
 | av | 19.0.2 | Audio decoding (PyAV, bundles FFmpeg); pinned because newer resolutions built from source on Windows |
 
-*Table 52 — Platform, services and front end.*
+*Table 53 — Platform, services and front end.*
 
 | Layer | Technology |
 |---|---|
@@ -2185,7 +2203,7 @@ Architecturally, the per-learner database design is expected to carry the websit
 
 Environment variables are listed in Table 6. The following constants in code control behaviour and are the values to look for when tuning.
 
-*Table 53 — Important constants.*
+*Table 54 — Important constants.*
 
 | Constant | Value | Location | Effect |
 |---|---|---|---|
@@ -2241,7 +2259,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── backup_api.py                   backups (local edition)
 │   ├── credits.py, credits_api.py      credits page, CREDITS.md
 │   └── static/            index.html, app.js, style.css, logo.svg
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_kana_writing.py (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_kana_writing.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

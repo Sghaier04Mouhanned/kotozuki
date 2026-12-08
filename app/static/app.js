@@ -37,6 +37,7 @@ async function request(method, path, body) {
   });
   if (!r.ok) {
     const err = new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    err.status = r.status;
     err.signedOut = r.status === 401 && account.website;  // the sign-in page says so already
     throw err;
   }
@@ -323,7 +324,8 @@ function showError(err) {
   if (err.signedOut) return;
   console.error(err);
   const section = document.querySelector(".view:not([hidden]) .panel") || $("main");
-  section.append(el("p", { class: "feedback bad" }, `Something went wrong: ${err.message}`));
+  // A rate limit (429) already explains itself: "You're going a little fast. Try again in…"
+  section.append(el("p", { class: "feedback bad" }, err.status === 429 ? err.message : `Something went wrong: ${err.message}`));
 }
 
 function updateBadge(count) {
@@ -4528,6 +4530,15 @@ async function sendMessage(text) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content: text }),
     });
+    if (res.status === 429) {  // too fast: nothing was sent, so give the text back to send again
+      const { detail } = await res.json().catch(() => ({}));
+      userEl?.remove();
+      pending.replaceWith(el("div", { class: "notice" }, detail || "You're going a little fast. Try again in a moment."));
+      const input = $("#composer-input");
+      if (text && !input.value) { input.value = text; input.dispatchEvent(new Event("input")); }
+      scrollMessages();
+      return;
+    }
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
 
     const reader = res.body.getReader();

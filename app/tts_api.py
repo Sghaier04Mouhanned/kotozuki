@@ -1,9 +1,9 @@
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from . import tts
+from . import limits, tts
 from .db import connect, get_setting, set_setting
 
 router = APIRouter(prefix="/api/tts", tags=["tts"])
@@ -53,7 +53,7 @@ def save_settings(body: TTSSettings):
 
 
 @router.get("")
-async def speak(text: str, speaker: int | None = None, speed: float | None = None):
+async def speak(request: Request, text: str, speaker: int | None = None, speed: float | None = None):
     text = text.strip()
     if not text or len(text) > 300:
         raise HTTPException(400, "text must be 1-300 characters")
@@ -62,7 +62,10 @@ async def speak(text: str, speaker: int | None = None, speed: float | None = Non
         speaker = speaker if speaker is not None else saved_speaker
         if speaker is None:
             speaker = await tts.default_speaker()
-        audio = await tts.synthesize(text, speaker, speed if speed is not None else saved_speed)
+        speed = speed if speed is not None else saved_speed
+        if not tts.is_cached(text, speaker, speed):  # cached audio costs nothing: only new audio counts
+            limits.enforce("voice", request)
+        audio = await tts.synthesize(text, speaker, speed)
     except httpx.HTTPError as err:
         raise HTTPException(503, "The VOICEVOX engine isn't available.") from err
     return Response(audio, media_type="audio/wav", headers={"Cache-Control": "max-age=86400"})

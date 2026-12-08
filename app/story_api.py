@@ -8,7 +8,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import config, furigana, llm, story, words
+from . import config, furigana, limits, llm, story, words
 from .db import connect, get_setting, set_setting
 from .edition import local_only
 from .lessons_api import add_words
@@ -69,7 +69,7 @@ class NewStory(BaseModel):
     topic: str | None = Field(default=None, max_length=120)
 
 
-@router.post("")
+@router.post("", dependencies=[limits.limit("story")])
 async def new_story(body: NewStory):
     with connect() as conn:
         info = status(conn)

@@ -14,6 +14,7 @@ import hashlib
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import httpx
 
@@ -155,11 +156,19 @@ def _for_engine(text: str) -> str:
     return text
 
 
+def _cache_path(text: str, speaker: int, speed: float) -> Path:
+    key = hashlib.sha256(f"{speaker}|{speed:.2f}|{_for_engine(text)}".encode()).hexdigest()
+    return CACHE_DIR / f"{key}.wav"
+
+
+def is_cached(text: str, speaker: int, speed: float = 1.0) -> bool:
+    return _cache_path(text, speaker, speed).exists()
+
+
 async def synthesize(text: str, speaker: int, speed: float = 1.0) -> bytes:
     """WAV audio for `text`, from the cache when possible."""
+    path = _cache_path(text, speaker, speed)
     text = _for_engine(text)
-    key = hashlib.sha256(f"{speaker}|{speed:.2f}|{text}".encode()).hexdigest()
-    path = CACHE_DIR / f"{key}.wav"
     if path.exists():
         return path.read_bytes()
 

@@ -30,7 +30,10 @@ def isolate(name: str):
                                 ACCOUNTS_DB=folder / "accounts.db")
 
     def setup():
+        from app import limits
+
         paths.start()
+        limits.LIMITER.reset()  # rate-limit counts from other modules don't carry over
 
     def teardown():
         paths.stop()
