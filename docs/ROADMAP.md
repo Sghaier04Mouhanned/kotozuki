@@ -23,8 +23,8 @@ Dates are a target, not a promise: a day that runs over simply moves the rest.
 | Day | Date | Tasks | Owner |
 |---|---|---|---|
 | 6 | Thu 10 Dec | Rate limits per learner and per IP on sign-in, Sensei, speech, voice and pitch routes | Dev |
-| 7 | Fri 11 Dec | AI usage records per call (model, tokens, time), daily fair-use caps, cost view for you | Dev |
-| 8 | Sat 12 Dec | Plans: `free` / `plus` per learner, Sensei gated for `free` with a small free taste (e.g. 10 messages a day), upgrade card in the page | Dev |
+| 7 | Fri 11 Dec | AI usage records per call (model, tokens, time), daily fair-use caps, cost view for you. Usage counts live in `accounts.db`, keyed by a hash of the normalised email address (lower case; Gmail dots and `+tags` removed), never in the learner's own database, and they outlive account deletion (counts only, kept a few days), so deleting the account and signing up again with the same address doesn't reset them | Dev |
+| 8 | Sat 12 Dec | Plans: `free` / `plus` per learner, Sensei gated for `free` with a small free taste (e.g. 10 messages a day, counted as in Day 7), upgrade card in the page; a daily allowance rather than a one-time free trial, so repeat sign-ups gain nothing; test: delete the account mid-day, sign up again, and the allowance is still used up | Dev |
 | 9 | Sun 13 Dec | Pre-render all fixed audio (lessons, listening, reading, pitch models) to static files so the website does not need the voice engine for them | Dev |
 | 10 | Mon 14 Dec | Speech recognition in the browser for free features; try sending Talk audio straight to Gemini; keep Whisper for the local app | Dev |
 | — | this week | Talk to an accountant about SUARL + Startup Label; open a Polar account (check Tunisian payouts) | You |
