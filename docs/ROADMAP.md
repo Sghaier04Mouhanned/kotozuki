@@ -44,7 +44,7 @@ Dates are a target, not a promise: a day that runs over simply moves the rest.
 
 | Day | Date | Tasks | Owner |
 |---|---|---|---|
-| 17 | Mon 21 Dec | Polar checkout and webhook: payment sets the learner's plan; cancel and renew flows; deleting an account cancels its subscription first | Dev |
+| 17 | Mon 21 Dec | Polar checkout and webhook: payment sets the learner's plan (`membership.set_plan`); cancel and renew flows; deleting an account cancels its subscription first; the upgrade card's button opens the checkout | Dev |
 | 18 | Tue 22 Dec | Public, search-friendly pages for kanji and JLPT words, linking into the app | Dev |
 | 19 | Wed 23 Dec | Public pages for grammar points (from the lessons) and a sitemap | Dev |
 | 20 | Thu 24 Dec | Installable app (PWA manifest, offline page) | Dev |
@@ -81,3 +81,4 @@ weekly fixes from feedback, then the July 2027 JLPT season.
 | 5 | Done: "About you" questions (name, starting point, reasons, JLPT goal, interests) asked before Sensei first opens on the website, editable from 👤 in both editions; Sensei's and Talk's instructions built from them (local app unchanged without answers); top-bar overlap fixed; 36 tests pass | see git log |
 | 6 | Done: rate limits per learner and per address (sign-in, Sensei, stories, speech, new voice audio, pitch), 429 with Retry-After and a clear message, unsent chat text kept; the Docker image trusts Caddy's forwarded address (checked in a container); 45 tests pass | see git log |
 | 7 | Done: a usage record per AI call (feature, model, tokens from Gemini or estimated, time) keyed by a hashed, normalised address kept 7 days; daily caps (100 Sensei replies, 15 story calls, 200k tokens) that survive deleting the account; `python -m app.usage` cost report; plain error words for website learners; one live Gemini call confirmed the token counts; 57 tests pass | see git log |
+| 8 | Done: `free` / `plus` plan per learner (`users.plan`); free = 10 Sensei replies (chat, Talk, lesson practice together), one story and 50k tokens a day, Plus = 100 replies, 15 story calls, 200k tokens; refusals for free learners show an upgrade card ("Plus is coming soon" until Day 17); allowance line under Sensei, Talk and stories; plan and today's use on the account page; `python -m app.membership` sets plans; deleting the account mid-day doesn't give a new taste (tested); 67 tests pass | see git log |

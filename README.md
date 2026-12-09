@@ -357,11 +357,19 @@ download):
 docker compose run --rm app python -c "from app import speech; speech._load()"
 ```
 
-Every AI call is recorded with its token counts, and each learner has daily fair-use limits.
-To see the calls and their estimated cost:
+Every AI call is recorded with its token counts, and each learner has a daily allowance set
+by their plan: free learners get a small taste of Sensei (10 replies and one story a day), Plus
+learners the full fair-use allowance. To see the calls and their estimated cost:
 
 ```bash
 docker compose exec app python -m app.usage --days 30
+```
+
+Until payments are built, put a learner (a beta tester, say) on Plus, back on free, or check
+their plan:
+
+```bash
+docker compose exec app python -m app.membership plus someone@example.com
 ```
 
 ## Continuous integration

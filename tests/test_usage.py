@@ -19,7 +19,7 @@ _TMP, _paths_on, _paths_off = isolate("usage")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import accounts, chat_api, config, limits, llm, usage  # noqa: E402
+from app import accounts, chat_api, config, limits, llm, membership, usage  # noqa: E402
 from app.main import app  # noqa: E402
 
 SITE = "https://kotozuki.test"
@@ -135,8 +135,18 @@ class LocalApp(Base):
         self.assertNotIn("stream_options", self.gemini.payloads[0])  # the same request as before
 
 
+PLUS = membership.PLANS["plus"]
+
+
 class Caps(Base):
-    def fill(self, email: str, calls: int = usage.CAPS["sensei"]["calls"], tokens: int = 10):
+    """The Plus allowance; the free one is in test_membership."""
+
+    def learner(self, email: str | None = None) -> tuple[TestClient, str]:
+        client, email = super().learner(email)
+        membership.set_plan(email, "plus")
+        return client, email
+
+    def fill(self, email: str, calls: int = PLUS["sensei"], tokens: int = 10):
         for _ in range(calls):
             usage.record("chat", "gemini", MODEL, tokens, 0, estimated=False, ms=1, ok=True,
                          who=accounts.usage_key(email))
@@ -149,6 +159,7 @@ class Caps(Base):
         self.assertIn("today's fair-use limit for Sensei (100 replies)", refused.json()["detail"])
         self.assertIn("midnight UTC", refused.json()["detail"])
         self.assertTrue(0 < int(refused.headers["retry-after"]) <= 86400)
+        self.assertNotIn(usage.UPGRADE_HEADER, refused.headers)  # already on Plus
         self.assertEqual(len(self.gemini.payloads), 0)  # the AI wasn't asked
 
         other, _ = self.learner()
@@ -156,12 +167,12 @@ class Caps(Base):
 
     def test_daily_tokens_are_capped(self):
         client, email = self.learner()
-        self.fill(email, calls=1, tokens=usage.DAILY_TOKENS)
+        self.fill(email, calls=1, tokens=PLUS["tokens"])
         self.assertEqual(self.ask(client).status_code, 429)
 
     def test_failed_calls_dont_use_up_replies(self):
         client, email = self.learner()
-        for _ in range(usage.CAPS["sensei"]["calls"]):
+        for _ in range(PLUS["sensei"]):
             usage.record("chat", "gemini", MODEL, 0, 0, estimated=True, ms=1, ok=False, who=accounts.usage_key(email))
         self.assertEqual(self.ask(client).status_code, 200)
 

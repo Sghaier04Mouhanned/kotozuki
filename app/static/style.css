@@ -804,6 +804,8 @@ kbd {
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow);
 }
 .account-label { margin: 0; color: var(--muted); font-size: .8rem; }
+.account-plan { margin: -.55rem 0 .8rem; font-size: .8rem; color: var(--muted); }
+.account-plan.plan-plus { color: var(--accent); font-weight: 600; }
 .account-email { margin: .15rem 0 .8rem; font-weight: 600; overflow-wrap: anywhere; }
 .account-signout, .account-page-link { width: 100%; }
 .account-page-link { margin-bottom: .5rem; }
@@ -814,6 +816,24 @@ kbd {
 .account-section { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
 .account-section h3 { margin: 0 0 .4rem; font-size: 1.05rem; }
 .account-section .muted { margin: 0; max-width: 38rem; }
+.account-section .account-facts + .muted { margin-top: .6rem; }
+
+/* website plans: the free allowance line and the upgrade card */
+.allowance { margin: 0; padding: .35rem 1rem 0; font-size: .8rem; color: var(--muted); text-align: center; }
+.allowance.used-up { color: var(--text); }
+.allowance a { white-space: nowrap; }
+.talk-bar .allowance { padding: 0 0 .3rem; }
+.upgrade-card {
+  align-self: center; width: 100%; max-width: 30rem; margin: .5rem auto; padding: 1.1rem 1.25rem;
+  border: 1px solid var(--btn-border); border-radius: var(--radius); background: var(--accent-soft);
+}
+.upgrade-card h3 { margin: .1rem 0 .4rem; font-size: 1.1rem; }
+.upgrade-badge { margin: 0; font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+.upgrade-why { margin: 0 0 .5rem; }
+.upgrade-list { margin: .4rem 0 .9rem; padding-left: 1.2rem; }
+.upgrade-list li { margin: .2rem 0; }
+.upgrade-note { margin: .6rem 0 0; font-size: .8rem; }
+.account-section .upgrade-card { margin: 1rem 0 0; }
 .account-actions { justify-content: flex-start; margin-top: .9rem; }
 .account-danger h3 { color: var(--bad); }
 .account-confirm { display: flex; flex-direction: column; gap: .4rem; margin-top: .9rem; font-size: .9rem; max-width: 24rem; }

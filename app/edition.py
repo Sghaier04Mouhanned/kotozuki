@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException
 from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse
 
-from . import accounts, config, db
+from . import accounts, config, db, membership
 
 router = APIRouter(prefix="/api/app", tags=["app"])
 
@@ -70,4 +70,5 @@ def current_user() -> int | None:
 def app_info():
     user = _user.get()
     return {"edition": "website" if config.CLOUD else "local", "signed_in": db.has_database(),
-            "email": accounts.email_of(user) if user else None}
+            "email": accounts.email_of(user) if user else None,
+            "plan": membership.plan_of(user) if user else None}

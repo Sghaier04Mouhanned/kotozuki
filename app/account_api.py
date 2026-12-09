@@ -1,6 +1,7 @@
-"""The website's account page: who is signed in, other devices, and deleting the account.
+"""The website's account page: who is signed in, their plan, other devices, and deleting the account.
 
-    GET  /api/account                  address, account age, other signed-in devices, data size
+    GET  /api/account                  address, account age, plan, other signed-in devices, data size
+    GET  /api/account/allowance        the plan and what is used and left of today's AI allowance
     POST /api/account/sign-out-others  end every session but this one
     POST /api/account/delete {email}   delete the account and all its data, after the learner
                                        types their own address to confirm
@@ -15,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import accounts, edition
+from . import accounts, edition, membership, usage
 from .auth_api import _secure_cookie, website_only
 
 router = APIRouter(prefix="/api/account", tags=["account"], dependencies=[Depends(website_only)])
@@ -36,6 +37,12 @@ def account(request: Request):
         raise HTTPException(401, "Sign in to continue.")
     path = accounts.database_for(user)
     return {**info, "data_size": path.stat().st_size if path.exists() else 0}
+
+
+@router.get("/allowance")
+def allowance(request: Request):
+    user, _token = _signed_in(request)
+    return {**usage.allowance(user), "plans": membership.PLANS}
 
 
 @router.post("/sign-out-others")

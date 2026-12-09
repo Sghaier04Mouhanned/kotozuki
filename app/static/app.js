@@ -20,7 +20,7 @@ function el(tag, attrs = {}, ...children) {
 }
 
 // The website edition needs a signed-in learner; the local app has no accounts (see boot()).
-const account = { website: false, signedIn: true, email: null, notice: null };
+const account = { website: false, signedIn: true, email: null, plan: null, notice: null };
 
 // Every call to the server goes through here, so an ended session is noticed wherever it happens.
 async function apiFetch(path, options) {
@@ -39,6 +39,7 @@ async function request(method, path, body) {
     const err = new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     err.status = r.status;
     err.signedOut = r.status === 401 && account.website;  // the sign-in page says so already
+    err.upgrade = r.headers.get(UPGRADE_HEADER) === "plus";  // the free plan's daily taste is used up
     throw err;
   }
   return r.json();
@@ -2244,7 +2245,7 @@ function storyCard(s) {
 async function renderStory() {
   const body = $("#story-body");
   if (routeArg) return renderStoryPage(body, Number(routeArg));
-  const info = await api.get("/api/story");
+  const [info] = await Promise.all([api.get("/api/story"), refreshAllowance()]);
   const head = el("div", { class: "panel-head" }, practiceTabs("story"),
     el("span", { class: "muted" }, "Written by Sensei from the words you know"));
   const main = el("div", { class: "story-start" });
@@ -2290,11 +2291,13 @@ async function renderStory() {
         const res = await api.post("/api/story", { topic: topic.value.trim() || null });
         location.hash = `#story/${res.id}`;
       } catch (err) {
-        status.replaceChildren(el("p", { class: "feedback bad" }, err.message));
+        status.replaceChildren(err.upgrade ? upgradeCard(err.message) : el("p", { class: "feedback bad" }, err.message));
         write.disabled = false;
         topic.disabled = false;
       }
     });
+    const storyNote = el("p", { class: "allowance", hidden: true });
+    showAllowance(storyNote, "story");
     main.append(
       el("h2", {}, info.today ? "Today's story is ready" : "Your daily story"),
       info.today
@@ -2303,7 +2306,7 @@ async function renderStory() {
             "Pick a topic or let Sensei choose."),
       chips, topic,
       el("div", { class: "btn-row" }, write, info.choose_writer ? storyWriterRow(info) : ""),
-      status);
+      storyNote, status);
   }
 
   const past = info.stories.filter(s => !info.today || s.id !== info.today.id);
@@ -4361,7 +4364,8 @@ async function renderTutor() {
   furigana.checked = prefs.get("furigana", true);
   $("#messages").classList.toggle("no-furigana", !furigana.checked);
 
-  await Promise.all([loadChatList(), refreshLlmLabel()]);
+  await Promise.all([loadChatList(), refreshLlmLabel(), refreshAllowance()]);
+  showAllowance($("#allowance"), "sensei");
   if (tutor.chatId) await openChat(tutor.chatId);
   else showChatEmpty();
   if (tutor.autoStart) {  // a lesson practice chat that was just created
@@ -4530,10 +4534,11 @@ async function sendMessage(text) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content: text }),
     });
-    if (res.status === 429) {  // too fast: nothing was sent, so give the text back to send again
+    if (res.status === 429) {  // too fast, or today's allowance is used: give the text back to send later
       const { detail } = await res.json().catch(() => ({}));
       userEl?.remove();
-      pending.replaceWith(el("div", { class: "notice" }, detail || "You're going a little fast. Try again in a moment."));
+      pending.replaceWith(res.headers.get(UPGRADE_HEADER) === "plus" ? upgradeCard(detail)
+        : el("div", { class: "notice" }, detail || "You're going a little fast. Try again in a moment."));
       const input = $("#composer-input");
       if (text && !input.value) { input.value = text; input.dispatchEvent(new Event("input")); }
       scrollMessages();
@@ -4589,6 +4594,7 @@ async function sendMessage(text) {
   } finally {
     tutor.busy = false;
     $("#composer-send").disabled = false;
+    refreshAllowance().then(() => showAllowance($("#allowance"), "sensei"));
     loadChatList().then(() => {
       const active = $(".chat-item.active span");
       if (active) $("#chat-title").textContent = active.textContent;
@@ -4780,6 +4786,7 @@ async function renderTalkChat(body, id) {
   const idle = () => {
     mic.className = "talk-mic";
     mic.textContent = "🎤";
+    if (allowanceUsedUp("sensei")) return say("Sensei has no more replies for you today.");
     say(speechStatus?.model_ready ? "Tap the mic and speak Japanese. Tap again when you're done."
       : "Speech recognition isn't ready yet: type your answer with ⌨ Type.");
   };
@@ -4788,6 +4795,7 @@ async function renderTalkChat(body, id) {
 
   async function listen() {
     if (state.busy || state.recording || state.gone) return;
+    if (allowanceUsedUp("sensei")) { showUpgradeInTalk(); return; }  // don't record what can't be answered
     if (!speechStatus?.model_ready) { await refreshSpeechStatus(); if (!speechStatus?.model_ready) return idle(); }
     try {
       state.recording = await recordTurn({
@@ -4857,6 +4865,17 @@ async function renderTalkChat(body, id) {
       state.abort = new AbortController();
       const res = await apiFetch(`/api/chats/${id}/messages`, { method: "POST", signal: state.abort.signal,
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      if (res.status === 429 && res.headers.get(UPGRADE_HEADER) === "plus") {  // nothing was saved
+        const { detail } = await res.json().catch(() => ({}));
+        userEl?.remove();
+        pending.remove();
+        queue.stop();
+        await refreshAllowance();
+        showUpgradeInTalk(detail);
+        state.busy = false;
+        idle();
+        return;
+      }
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -4914,6 +4933,7 @@ async function renderTalkChat(body, id) {
     mic.className = "talk-mic";
     mic.textContent = "🎤";
     say("Sensei is speaking… tap the mic to answer right away.");
+    refreshAllowance().then(() => showAllowance(allowanceSlot, "sensei"));
     await queue.finished();
     state.speaking = false;
     if (state.gone || state.queue !== queue) return;
@@ -4929,9 +4949,17 @@ async function renderTalkChat(body, id) {
     state.speaking = false;
     listen();
   });
+  const allowanceSlot = el("p", { class: "allowance", hidden: true });
+  const showUpgradeInTalk = detail => {
+    log.querySelector(".upgrade-card")?.remove();
+    log.append(upgradeCard(detail || allowanceUsedUp("sensei")));
+    showAllowance(allowanceSlot, "sensei");
+    scroll();
+  };
   keyboard.addEventListener("click", () => { typed.hidden = !typed.hidden; if (!typed.hidden) typed.focus(); });
   typed.addEventListener("keydown", e => {
     if (e.key !== "Enter" || e.isComposing || !typed.value.trim() || state.busy) return;
+    if (allowanceUsedUp("sensei")) { showUpgradeInTalk(); return; }
     const text = typed.value.trim();
     typed.value = "";
     state.queue?.stop();
@@ -4980,6 +5008,7 @@ async function renderTalkChat(body, id) {
     summary,
     el("div", { class: "talk-bar" },
       status,
+      allowanceSlot,
       el("div", { class: "talk-controls" }, keyboard, mic, hintBtn),
       typed,
       el("div", { class: "talk-foot" }, finish)),
@@ -4992,7 +5021,8 @@ async function renderTalkChat(body, id) {
     state.queue?.stop();
     state.abort?.abort();
   });
-  await refreshSpeechStatus();
+  await Promise.all([refreshSpeechStatus(), refreshAllowance()]);
+  showAllowance(allowanceSlot, "sensei");
   if (!state.busy) idle();
   if (!chat.messages.length) turn({ start: true });
 }
@@ -5346,6 +5376,7 @@ function renderAccount() {
   const menu = el("div", { class: "account-menu", id: "account-menu", hidden: true },
     el("p", { class: "account-label" }, "Signed in as"),
     el("p", { class: "account-email" }, account.email),
+    account.plan ? el("p", { class: `account-plan plan-${account.plan}` }, account.plan === "plus" ? "Plus" : "Free plan") : "",
     el("a", { class: "btn account-page-link", href: "#account", onclick: () => closeAccountMenu() }, "Account & data"),
     el("button", { class: "btn account-signout", type: "button", onclick: signOut }, "Sign out"));
   const button = el("button", { class: "account-button", type: "button", title: account.email,
@@ -5361,10 +5392,93 @@ function renderAccount() {
 
 document.addEventListener("click", e => { if (!e.target.closest("#account")) closeAccountMenu(); });
 
+/* ================= website plans: free / plus (app/membership.py) ================= */
+
+// Sent with a refusal that Plus would have allowed (app/usage.py).
+const UPGRADE_HEADER = "X-Kotozuki-Upgrade";
+// Today's AI allowance on the website: {plan, sensei, story, tokens, resets_in, plans}; null locally.
+const allowance = { now: null, resetsAt: 0 };
+
+async function refreshAllowance() {
+  if (!account.website || !account.signedIn) return null;
+  try {
+    allowance.now = await api.get("/api/account/allowance");
+    allowance.resetsAt = Date.now() / 1000 + allowance.now.resets_in;
+    if (account.plan !== allowance.now.plan) { account.plan = allowance.now.plan; renderAccount(); }
+  } catch { /* keep the last one; the server checks every AI call anyway */ }
+  return allowance.now;
+}
+
+function untilReset() {
+  const s = Math.max(60, allowance.resetsAt - Date.now() / 1000);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h ? `${h} h ${m} min` : `${m} min`;
+}
+
+// A message when today's allowance for `cap` is used up, or "" while some is left.
+function allowanceUsedUp(cap) {
+  const a = allowance.now;
+  if (!a || a[cap].used < a[cap].limit) return "";
+  if (a.plan === "plus") return `You've reached today's fair-use limit. It starts again in ${untilReset()}.`;
+  return cap === "story"
+    ? `You've had today's free story. The next one comes in ${untilReset()}.`
+    : `You've used today's ${a[cap].limit} free Sensei replies. They come back in ${untilReset()}.`;
+}
+
+// The small line under Sensei, Talk and stories: what's left today on the free plan.
+function showAllowance(slot, cap) {
+  const a = allowance.now;
+  if (!slot) return;
+  const usedUp = allowanceUsedUp(cap);
+  slot.hidden = !a || (a.plan === "plus" && !usedUp);
+  if (slot.hidden) return;
+  const left = a[cap].limit - a[cap].used;
+  const text = usedUp || (cap === "story"
+    ? "Free plan: one story a day."
+    : `Free plan: ${left} of ${a[cap].limit} Sensei replies left today.`);
+  slot.classList.toggle("used-up", Boolean(usedUp));
+  slot.replaceChildren(text, a.plan === "plus" ? "" : el("a", { href: "#account" }, " What's in Plus?"));
+}
+
+function plusFeatures() {
+  const plus = allowance.now?.plans?.plus || { sensei: 100 };
+  return el("ul", { class: "upgrade-list" },
+    el("li", {}, `Up to ${plus.sensei} Sensei replies a day, across chat, Talk and lesson practice`),
+    el("li", {}, "More stories: Sensei can write several a day"),
+    el("li", {}, "Everything else stays free: lessons, reviews, kana, kanji, reading, listening and mock tests"));
+}
+
+// Shown when the free plan's daily taste runs out (message from the server), and on the account page.
+function upgradeCard(message) {
+  return el("div", { class: "upgrade-card", role: "status" },
+    el("p", { class: "upgrade-badge" }, "Kotozuki Plus"),
+    el("h3", {}, "Keep learning with Sensei"),
+    message ? el("p", { class: "upgrade-why" }, message) : "",
+    plusFeatures(),
+    el("button", { class: "btn btn-primary", type: "button", disabled: true }, "Plus is coming soon"),
+    el("p", { class: "muted upgrade-note" }, "Payments aren't open yet. Until then, your free replies and story come back every day."));
+}
+
+function planSection() {
+  const a = allowance.now;
+  if (!a) return "";
+  const plus = a.plan === "plus";
+  const used = cap => `${a[cap].used} of ${a[cap].limit}`;
+  return el("section", { class: "account-section" },
+    el("h3", {}, "Your plan"),
+    el("dl", { class: "account-facts" },
+      el("dt", {}, "Plan"), el("dd", {}, plus ? "Plus" : "Free"),
+      el("dt", {}, "Sensei replies today"), el("dd", {}, used("sensei")),
+      el("dt", {}, plus ? "Story calls today" : "Stories today"), el("dd", {}, used("story"))),
+    el("p", { class: "muted" }, `Daily allowances start again at midnight UTC, in ${untilReset()}. `,
+      "Deleting your account doesn't reset them."),
+    plus ? "" : upgradeCard());
+}
+
 // The account page (website only): download the data, other devices, delete the account.
 async function renderAccountPage() {
   const body = $("#account-body");
-  const info = await api.get("/api/account");
+  const [info] = await Promise.all([api.get("/api/account"), refreshAllowance()]);
   const since = new Date(info.created_at * 1000).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 
   const devicesNote = el("p", { class: "muted" });
@@ -5408,6 +5522,7 @@ async function renderAccountPage() {
     el("dl", { class: "account-facts" },
       el("dt", {}, "Email"), el("dd", {}, info.email),
       el("dt", {}, "Member since"), el("dd", {}, since)),
+    planSection(),
     el("section", { class: "account-section" },
       el("h3", {}, "Your data"),
       el("p", { class: "muted" }, `All your progress, saved words, chats and stories are in one file (${fileSize(info.data_size)}). `,
@@ -5437,7 +5552,8 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeAccount
 async function boot() {
   try {
     const info = await api.get("/api/app");
-    Object.assign(account, { website: info.edition === "website", signedIn: info.signed_in, email: info.email });
+    Object.assign(account, { website: info.edition === "website", signedIn: info.signed_in, email: info.email,
+      plan: info.plan });
   } catch { /* no answer: carry on as the local app */ }
   // Set by the sign-in link (?signin=done or expired) and by signing out (?signin=out).
   const signin = new URLSearchParams(location.search).get("signin");

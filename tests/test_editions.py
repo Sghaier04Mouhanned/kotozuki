@@ -43,7 +43,7 @@ class LocalEdition(unittest.TestCase):
         client = local_client()
         chat = client.post("/api/chats").json()
         self.assertIn(chat["id"], [c["id"] for c in client.get("/api/chats").json()["chats"]])
-        self.assertEqual(client.get("/api/app").json(), {"edition": "local", "signed_in": True, "email": None})
+        self.assertEqual(client.get("/api/app").json(), {"edition": "local", "signed_in": True, "email": None, "plan": None})
         # Everything lands in the local database.
         self.assertTrue(_rows(config.DB_PATH, f"SELECT 1 FROM chats WHERE id = {chat['id']}"))
 
@@ -74,7 +74,7 @@ class WebsiteEdition(unittest.TestCase):
         self.assertEqual(client.get("/").status_code, 200)
         self.assertEqual(client.get("/static/app.js").status_code, 200)
         self.assertEqual(client.get("/api/credits").status_code, 200)
-        self.assertEqual(client.get("/api/app").json(), {"edition": "website", "signed_in": False, "email": None})
+        self.assertEqual(client.get("/api/app").json(), {"edition": "website", "signed_in": False, "email": None, "plan": None})
 
     def test_bad_sessions_are_refused(self):
         _client, user = self.learner("sam")

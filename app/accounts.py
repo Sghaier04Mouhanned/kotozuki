@@ -34,7 +34,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     email       TEXT    NOT NULL UNIQUE COLLATE NOCASE,
-    created_at  REAL    NOT NULL
+    created_at  REAL    NOT NULL,
+    plan        TEXT    NOT NULL DEFAULT 'free'   -- free or plus (app/membership.py)
 );
 
 -- Only a hash of each session token is kept, so a copy of this file can't sign anyone in.
@@ -89,6 +90,7 @@ def connect():
             with sqlite3.connect(path) as conn:
                 conn.execute("PRAGMA journal_mode = WAL")
                 conn.executescript(SCHEMA)
+                _upgrade(conn)
             conn.close()
             _ready.add(path)
     conn = sqlite3.connect(path, timeout=10)
@@ -99,6 +101,13 @@ def connect():
         conn.commit()
     finally:
         conn.close()
+
+
+def _upgrade(conn: sqlite3.Connection) -> None:
+    """Add columns that came after a file was made (CREATE TABLE IF NOT EXISTS skips them)."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(users)")}
+    if "plan" not in columns:
+        conn.execute("ALTER TABLE users ADD COLUMN plan TEXT NOT NULL DEFAULT 'free'")
 
 
 def _hash(token: str) -> str:
@@ -154,12 +163,12 @@ def account_info(user_id: int, token: str | None) -> dict | None:
     """What the account page shows: address, when the account was made, and how many other
     devices (sessions besides this one) are signed in."""
     with connect() as conn:
-        user = conn.execute("SELECT email, created_at FROM users WHERE id = ?", (user_id,)).fetchone()
+        user = conn.execute("SELECT email, created_at, plan FROM users WHERE id = ?", (user_id,)).fetchone()
         if user is None:
             return None
         others = conn.execute("SELECT COUNT(*) FROM sessions WHERE user_id = ? AND token_hash != ? AND expires_at > ?",
                               (user_id, _hash(token or ""), time.time())).fetchone()[0]
-    return {"email": user["email"], "created_at": user["created_at"], "other_sessions": others}
+    return {"email": user["email"], "created_at": user["created_at"], "plan": user["plan"], "other_sessions": others}
 
 
 def end_other_sessions(user_id: int, token: str | None) -> int:

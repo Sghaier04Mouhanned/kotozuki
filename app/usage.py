@@ -1,5 +1,6 @@
 """AI usage on the website: one record per AI call (who, what for, model, tokens, time), the
-daily fair-use caps each learner is checked against, and a cost report for you.
+daily allowances each learner is checked against (set by their plan, app/membership.py), and a
+cost report for you.
 
     python -m app.usage [--days 30]     the report; on the server:
                                         docker compose exec app python -m app.usage
@@ -22,22 +23,31 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException
 
-from . import accounts, config, edition
+from . import accounts, config, edition, membership
 
 log = logging.getLogger("kotozuki.usage")
 
 KEEP_WHO_DAYS = 7
 
-# Daily fair-use caps per learner (UTC days). Replies count successful AI answers; tokens count
-# every call. A story takes 1 to 3 calls. Plans (roadmap Day 8) will set these per plan.
-CAPS = {
-    "sensei": {"features": ("chat", "talk", "lesson"), "calls": 100,
-               "message": "You've reached today's fair-use limit for Sensei ({limit} replies)."},
-    "story": {"features": ("story",), "calls": 15,
-              "message": "You've reached today's limit for new stories."},
+# What each daily allowance counts; the limits per plan are in app/membership.py. Replies count
+# successful AI answers; tokens count every call.
+FEATURES = {"sensei": ("chat", "talk", "lesson"), "story": ("story",)}
+
+# Set on a refusal that Plus would have allowed, so the page shows the upgrade card.
+UPGRADE_HEADER = "X-Kotozuki-Upgrade"
+
+# Why a learner was refused: (plan, what ran out) -> (message, when it comes back).
+REFUSALS = {
+    ("plus", "sensei"): ("You've reached today's fair-use limit for Sensei ({limit} replies).", "It starts again"),
+    ("plus", "story"): ("You've reached today's limit for new stories.", "It starts again"),
+    ("plus", "tokens"): ("You've reached today's fair-use limit for Sensei.", "It starts again"),
+    ("free", "sensei"): ("You've used today's {limit} free Sensei replies. Plus gives you up to {plus} a day.",
+                         "Your free replies come back"),
+    ("free", "story"): ("You've had today's free story. With Plus, Sensei can write more each day.",
+                        "Your next free story comes"),
+    ("free", "tokens"): ("You've used today's free time with Sensei. Plus gives you much more.",
+                         "It comes back"),
 }
-DAILY_TOKENS = 200_000
-TOKENS_MESSAGE = "You've reached today's fair-use limit for Sensei."
 
 # US dollars per million tokens (input, output), matched by substring, first match wins. These
 # are estimates: Google's prices change (Flash's introductory price ends on 1 January 2027, and
@@ -112,31 +122,48 @@ def _until_midnight(now: float) -> int:
     return max(1, int((midnight - t).total_seconds()))
 
 
-def _resets(seconds: int) -> str:
+def _resets(seconds: int, what: str = "It starts again") -> str:
     hours, minutes = seconds // 3600, (seconds % 3600) // 60
     left = f"{hours} h {minutes} min" if hours else f"{max(1, minutes)} min"
-    return f"It starts again at midnight UTC, in {left}."
+    return f"{what} at midnight UTC, in {left}."
+
+
+def allowance(user_id: int, now: float | None = None) -> dict:
+    """The learner's plan and what is used and left of today's allowance."""
+    now = time.time() if now is None else now
+    plan = membership.plan_of(user_id)
+    rule = membership.limits(plan)
+    email = accounts.email_of(user_id)
+    used = today(accounts.usage_key(email), now) if email else {"calls": {}, "tokens": 0}
+    counts = {cap: sum(used["calls"].get(f, 0) for f in features) for cap, features in FEATURES.items()}
+    return {"plan": plan, "resets_in": _until_midnight(now),
+            **{cap: {"used": counts[cap], "limit": rule[cap]} for cap in FEATURES},
+            "tokens": {"used": used["tokens"], "limit": rule["tokens"]}}
 
 
 def enforce(cap: str, now: float | None = None) -> None:
-    """Refuse with 429 when the signed-in learner has used today's allowance (website only)."""
+    """Refuse with 429 when the signed-in learner has used today's allowance for their plan
+    (website only). Free learners' refusals carry UPGRADE_HEADER."""
     if not config.CLOUD:
         return
-    who = _who()
-    if who is None:
+    user = edition.current_user()
+    if user is None:
         return
-    now = time.time() if now is None else now
-    used = today(who, now)
-    rule = CAPS[cap]
-    calls = sum(used["calls"].get(f, 0) for f in rule["features"])
-    if calls >= rule["calls"]:
-        message = rule["message"].format(limit=rule["calls"])
-    elif used["tokens"] >= DAILY_TOKENS:
-        message = TOKENS_MESSAGE
+    left = allowance(user, now)
+    if left[cap]["used"] >= left[cap]["limit"]:
+        ran_out = cap
+    elif left["tokens"]["used"] >= left["tokens"]["limit"]:
+        ran_out = "tokens"
     else:
         return
-    wait = _until_midnight(now)
-    raise HTTPException(429, f"{message} {_resets(wait)}", headers={"Retry-After": str(wait)})
+    plan = left["plan"]
+    message, comes_back = REFUSALS[(plan, ran_out)]
+    message = message.format(limit=left[cap]["limit"], plus=membership.PLANS["plus"][cap])
+    wait = left["resets_in"]
+    headers = {"Retry-After": str(wait)}
+    if plan != "plus":
+        headers[UPGRADE_HEADER] = "plus"
+    raise HTTPException(429, f"{message} {_resets(wait, comes_back)}", headers=headers)
 
 
 def daily_cap(cap: str):

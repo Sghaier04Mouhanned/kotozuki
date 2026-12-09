@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.8 |
+| **Document version** | 1.9 |
 | **Document date** | 8 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
@@ -29,6 +29,7 @@
 | 1.6 | 2026-12-08 | Project maintainer | Sensei per learner: questionnaire answers (`app/profile.py`, `GET/PUT /api/profile`) replace the built-in learner on the website; the top bar uses two rows below 1,080 px; Articles 3, 6, 10 and 17 updated. |
 | 1.7 | 2026-12-08 | Project maintainer | Rate limits on the website (`app/limits.py`) for sign-in, Sensei, stories, speech, new voice audio and pitch checks; the image trusts Caddy's forwarded address; Articles 6, 10, 11 and 17 updated. |
 | 1.8 | 2026-12-08 | Project maintainer | AI usage records with token counts, daily fair-use caps that survive account deletion, a cost report, plain error words for website learners (`app/usage.py`); Articles 5, 6, 10, 11, 12 and 17 updated. |
+| 1.9 | 2026-12-09 | Project maintainer | Website plans `free` and `plus` (`app/membership.py`, `users.plan`): a daily taste of Sensei and one story a day on the free plan, the full allowance on Plus, an upgrade card in the page, `GET /api/account/allowance`; Articles 1, 5, 6, 10, 12 and 17 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -185,7 +186,7 @@ The system is a single Python web application (FastAPI) that serves a static sin
 - **Local edition** (default, **Implemented**): one learner on their own computer. All progress is stored in one SQLite file (`data/tutor.db`). Optional local components (VOICEVOX speech synthesis, Whisper speech recognition, Ollama language models) run on the same machine.
 - **Website edition** (`TUTOR_MODE=cloud`, **Partial**): many learners on one server, each with a private SQLite database selected per request from a session cookie. Request routing, session storage and the lock-down of local-only settings are implemented and tested; the sign-in flow, hosting and payments are **Planned**.
 
-The intended commercial model is freemium: all study features free, Sensei (chat, Talk mode and AI-written stories) as the paid feature (**Planned**; no billing code exists).
+The intended commercial model is freemium: all study features free, Sensei (chat, Talk mode and AI-written stories) as the paid feature. Plans and their daily allowances are implemented since v1.9 (a free daily taste, the full allowance on Plus); taking payments is **Planned** (roadmap Day 17).
 
 ### 1.2 Main capabilities
 
@@ -211,7 +212,7 @@ The intended commercial model is freemium: all study features free, Sensei (chat
 | Speech synthesis | Natural Japanese voices from a local VOICEVOX engine, cached on disk | `app/tts.py`, `app/tts_api.py` | Implemented (optional) |
 | Backups | Daily database copies, download and restore | `app/backup_api.py` | Implemented (local edition) |
 | Two editions | Same code as local app or multi-learner website | `app/edition.py`, `app/accounts.py`, `app/db.py` | Partial |
-| Sign-in, billing, hosting | Accounts with email links, paywall, deployment | none | Planned |
+| Plans and billing | Free and Plus plans with daily AI allowances; payments | `app/membership.py`, `app/usage.py` | Partial (no payments yet) |
 
 ### 1.3 Architectural principles
 
@@ -542,7 +543,7 @@ Each router follows the same pattern: Pydantic request models with explicit limi
 | `pitch_api` | `/api/pitch` | Pitch sets (word pairs, lesson examples), recording analysis | Requires VOICEVOX (`503` otherwise); stores best scores. |
 | `backup_api` | `/api/backup` | Backup list, download, restore (local only) | Restore validates the file and saves a safety copy first. |
 | `credits_api` | `/api/credits` | Credits page data with the voices in use | Public on the website. |
-| `account_api` | `/api/account` | Website account page: account facts, signing out other devices, deleting the account | Website only (`404` locally); deletion requires the learner's own address. |
+| `account_api` | `/api/account` | Website account page: account facts and plan, today's AI allowance, signing out other devices, deleting the account | Website only (`404` locally); deletion requires the learner's own address. |
 | `profile_api` | `/api/profile` | The learner's questionnaire answers, which shape Sensei | Both editions; the website asks before Sensei first opens (`ask`). |
 
 ### 3.4 AI layer
@@ -1165,6 +1166,7 @@ erDiagram
 | `users.id` | INTEGER | PK AUTOINCREMENT | Also names the learner's database file |
 | `users.email` | TEXT | NN UNIQUE COLLATE NOCASE | Identity; case-insensitive |
 | `users.created_at` | REAL | NN | |
+| `users.plan` | TEXT | NN DEFAULT `'free'` | `free` or `plus` (`app/membership.py`); added to older files by `accounts._upgrade` |
 | `sessions.token_hash` | TEXT | PK | SHA-256 hex of the session token; the token itself is never stored |
 | `sessions.user_id` | INTEGER | NN; FK → `users(id)` ON DELETE CASCADE; index `idx_sessions_user` | |
 | `sessions.created_at` | REAL | NN | |
@@ -1283,7 +1285,8 @@ The following tables list all 95 API routes, grouped by domain. "Website" gives 
 | POST | `/api/auth/request` | `auth_api.request_link` | Email a sign-in link `{email}`; same answer whether or not the address has an account; 404 locally | Public |
 | GET | `/api/auth/verify?token=` | `auth_api.verify` | The emailed link: start a session, set the cookie, `303` to `/?signin=done` (or `/?signin=expired`); 404 locally | Public |
 | POST | `/api/auth/logout` | `auth_api.logout` | End the session and clear the cookie; 404 locally | Public |
-| GET | `/api/account` | `account_api.account` | `{email, created_at, other_sessions, data_size}`; 404 locally | Session |
+| GET | `/api/account` | `account_api.account` | `{email, created_at, plan, other_sessions, data_size}`; 404 locally | Session |
+| GET | `/api/account/allowance` | `account_api.allowance` | `{plan, sensei: {used, limit}, story: {used, limit}, tokens: {used, limit}, resets_in, plans}` for the current UTC day; 404 locally | Session |
 | POST | `/api/account/sign-out-others` | `account_api.sign_out_others` | End every session of the learner except this one → `{ended}`; 404 locally | Session |
 | POST | `/api/account/delete` | `account_api.delete_account` | `{email}` must be the learner's own address (case-insensitive) or `400`; deletes the account and its database, clears the cookie; 404 locally | Session |
 | GET | `/api/profile` | `profile_api.get_profile` | `{profile: answers\|{}\|null, ask: bool}`: `{}` = skipped, `null` = never asked; `ask` is true on the website until answered or skipped | Session |
@@ -1668,7 +1671,7 @@ Model choice: in the local edition, the learner's saved `llm.provider`/`llm.mode
 
 Retry policy: there is no generic retry loop. A retryable error before any text was shown triggers exactly one attempt with the provider's fallback model (`gemini-flash-lite-latest`); the failed model is skipped for 300 s in that process (`chat_api._busy_until`, `story._busy_until`).
 
-The provider's account has its own rate limits. On the website the application also limits how often each learner and each address may ask Sensei (Article 11.6); daily fair-use caps are Planned (roadmap Day 7).
+The provider's account has its own rate limits. On the website the application also limits how often each learner and each address may ask Sensei (Article 11.6); each learner's daily allowance depends on their plan (Article 10.6).
 
 ### 8.3 VOICEVOX engine
 
@@ -1818,7 +1821,16 @@ There is no automated evaluation suite for model quality. Quality was assessed m
 
 **Usage records (website, since v1.8).** Every AI call made by `llm.stream_chat` on the website is recorded in `accounts.db` (`ai_usage`, Table 26) with its feature (`chat`, `talk`, `lesson`, `story`), model, duration, success and token counts. The request asks for counts with `stream_options: {"include_usage": true}` (website only; the local edition's requests are unchanged), which Gemini returns in the last chunk; without counts, they are estimated at about three characters a token and flagged. Who made the call is a keyed hash of the normalised address (lower case, no `+tag`, Gmail dots removed), cleared after 7 days.
 
-**Daily fair-use caps (website).** Before an AI route runs, `usage.daily_cap` checks the learner's records for the current UTC day: at most 100 successful Sensei replies (`chat`, `talk` and `lesson` together), 15 story calls and 200,000 tokens. Over a cap the route answers `429` with the time until midnight UTC. Because the records are keyed by the address and kept when an account is deleted, deleting the account and signing up again the same day does not reset the allowance. Plans (roadmap Day 8) will set the caps per plan.
+**Plans and daily allowances (website, since v1.9).** Every learner is on a plan, `users.plan` in `accounts.db` (Table 26): `free` for new accounts, or `plus`. Before an AI route runs, `usage.daily_cap` checks the learner's records for the current UTC day against their plan (Table 43). Successful Sensei replies in `chat`, `talk` and `lesson` count together; a story takes 1 to 3 calls, so a story limit of 1 call is one story a day. Over a limit the route answers `429` with the time until midnight UTC; for free learners the refusal also carries the header `X-Kotozuki-Upgrade: plus`, and the page answers it with an upgrade card instead of an error. The allowance is daily, not a one-time trial, and because the records are keyed by the address and kept when an account is deleted, deleting the account and signing up again the same day neither resets it nor gives a new taste. Until payments exist (roadmap Day 17) the operator sets plans with `python -m app.membership plus|free|show <email>`.
+
+| Plan | Sensei replies a day | Story calls a day | Tokens a day |
+|---|---|---|---|
+| `free` | 10 | 1 (one story) | 50,000 |
+| `plus` | 100 | 15 | 200,000 |
+
+*Table 43 — Daily allowances per plan (`membership.PLANS`).*
+
+In the page, a line under Sensei, Talk and the story page shows a free learner what is left today; the account page shows the plan, today's use and the Plus card. Talk does not record the learner once the replies are used up.
 
 **Cost report.** `python -m app.usage [--days 30]` (on the server: `docker compose exec app python -m app.usage`) prints calls, learners, tokens and estimated cost per day, model and feature. Prices are estimates per million tokens (default: Flash $1.50 input / $7.50 output, Flash-Lite $0.30 / $2.50, the standard prices after Flash's introductory price ends on 1 January 2027), overridable with `TUTOR_AI_PRICES`; reasoning ("thinking") tokens may be missing from Google's counts, so the estimate is to be compared with the Google bill.
 
@@ -1832,7 +1844,7 @@ Provider failures surface as `LLMError` with learner-readable messages (Table 39
 
 ### 11.1 Attack surface
 
-*Table 43 — Attack surface by edition.*
+*Table 44 — Attack surface by edition.*
 
 | Surface | Local edition | Website edition |
 |---|---|---|
@@ -1872,7 +1884,7 @@ The local edition binds to `127.0.0.1`. No CORS middleware is installed, so brow
 
 **Rate limits (website, since v1.7).** `app/limits.py` counts requests per learner and per network address in a sliding window and refuses extra requests with `429` and a `Retry-After` header; a refused request is not counted. The local edition has no limits.
 
-*Table 44 — Rate limits (`limits.RULES`).*
+*Table 45 — Rate limits (`limits.RULES`).*
 
 | Bucket | Routes | Per learner | Per address |
 |---|---|---|---|
@@ -1888,7 +1900,7 @@ Counts live in process memory (cleared by a restart, one process assumed). Behin
 
 ### 11.7 Known limitations and recommendations
 
-*Table 45 — Security findings and recommendations (all recommendations are Proposed unless stated).*
+*Table 46 — Security findings and recommendations (all recommendations are Proposed unless stated).*
 
 | # | Finding | Risk | Recommendation |
 |---|---|---|---|
@@ -1912,7 +1924,7 @@ All storage is local disk under `data/` (Table 7). There is no object storage in
 
 ### 12.2 Uploads
 
-*Table 46 — File inputs.*
+*Table 47 — File inputs.*
 
 | Input | Route | Format | Limit | Persistence |
 |---|---|---|---|---|
@@ -1949,7 +1961,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 
 **Automated tests.** `tests/test_editions.py` uses only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing. Run with `python -m unittest`. The module points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before importing the app, never touches `data/`, and does not run the lifespan (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`.
 
-*Table 47 — Automated tests (8, all passing at the baseline commit).*
+*Table 48 — Automated tests (8, all passing at the baseline commit).*
 
 | Test | Verifies |
 |---|---|
@@ -1964,7 +1976,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 
 **Content self-checks.** Each content module has a `__main__` block that validates the hand-written data.
 
-*Table 48 — Content self-checks.*
+*Table 49 — Content self-checks.*
 
 | Command | Checks |
 |---|---|
@@ -1994,7 +2006,7 @@ The automated suite covers the riskiest property of the website edition, data is
 
 ### 14.1 Current state
 
-*Table 49 — Observability at the baseline commit.*
+*Table 50 — Observability at the baseline commit.*
 
 | Capability | Status | Details |
 |---|---|---|
@@ -2065,7 +2077,7 @@ The content checks need no downloaded dictionaries, so CI runs them on a clean m
 
 No benchmarks or load tests exist. The figures below are observations recorded during development on the maintainer's PC (32 GB RAM; Ollama on a 4 GB GPU) and are indicative only.
 
-*Table 50 — Observed latencies (development machine, not benchmarks).*
+*Table 51 — Observed latencies (development machine, not benchmarks).*
 
 | Operation | Observation | Source |
 |---|---|---|
@@ -2077,7 +2089,7 @@ No benchmarks or load tests exist. The figures below are observations recorded d
 
 ### 16.2 Caching
 
-*Table 51 — Caches.*
+*Table 52 — Caches.*
 
 | Cache | Scope | Key | Invalidation |
 |---|---|---|---|
@@ -2112,7 +2124,7 @@ None of these caches holds learner data, which matters for the website edition: 
 3. **Windows-specific engine management.** `tts._executable` looks for `run.exe` and `_kill_with_us` uses Windows job objects; other platforms must run VOICEVOX separately and set `VOICEVOX_URL`.
 4. **Mock timer is client-side.** Elapsed time is reported by the browser and not enforced.
 5. **Single-process assumptions.** Cooldowns, rate-limit counts, model choice and the Whisper model live in process memory.
-6. **AI caps are the same for everyone.** Usage is recorded and capped per learner per day (Article 10.6), but caps don't depend on a plan yet (roadmap Day 8), and the cost report is a command, not a page.
+6. **No payments yet.** Plans and their allowances exist (Article 10.6), but nobody can buy Plus: the operator sets plans by command until the checkout is built (roadmap Day 17). The cost report is a command, not a page.
 7. **Old cache files are never purged;** SQLite files are never compacted.
 8. **`GET /api/plan` writes** the `plan_days` setting when a day is completed (a read endpoint with a side effect).
 9. **Content requires code changes.** Lessons and test items are Python modules; non-developers cannot edit them without a pull request.
@@ -2146,7 +2158,7 @@ The product plan defines the next steps; none of them is implemented at the base
 | Step | Content | Status |
 |---|---|---|
 | 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Planned |
-| 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Planned |
+| 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Partial: metering, limits, plans and the free taste done; payments Planned |
 | 4 | Server-rendered SEO pages for kanji, words and grammar; installable PWA; native-speaker content review | Planned |
 | — | Repeatable AI evaluation set; structured logging and error tracking; off-site encrypted backups (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
 
@@ -2186,7 +2198,7 @@ Architecturally, the per-learner database design is expected to carry the websit
 
 ### Appendix B — Technology stack
 
-*Table 52 — Runtime dependencies (`requirements.txt`, pinned).*
+*Table 53 — Runtime dependencies (`requirements.txt`, pinned).*
 
 | Package | Version | Role |
 |---|---|---|
@@ -2201,7 +2213,7 @@ Architecturally, the per-learner database design is expected to carry the websit
 | faster-whisper | 1.2.1 | Speech recognition (pulls in CTranslate2 and NumPy) |
 | av | 19.0.2 | Audio decoding (PyAV, bundles FFmpeg); pinned because newer resolutions built from source on Windows |
 
-*Table 53 — Platform, services and front end.*
+*Table 54 — Platform, services and front end.*
 
 | Layer | Technology |
 |---|---|
@@ -2217,7 +2229,7 @@ Architecturally, the per-learner database design is expected to carry the websit
 
 Environment variables are listed in Table 6. The following constants in code control behaviour and are the values to look for when tuning.
 
-*Table 54 — Important constants.*
+*Table 55 — Important constants.*
 
 | Constant | Value | Location | Effect |
 |---|---|---|---|
@@ -2273,7 +2285,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── backup_api.py                   backups (local edition)
 │   ├── credits.py, credits_api.py      credits page, CREDITS.md
 │   └── static/            index.html, app.js, style.css, logo.svg
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_kana_writing.py (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_kana_writing.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example
