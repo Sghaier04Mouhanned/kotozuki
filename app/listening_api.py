@@ -18,10 +18,11 @@ def _item_or_404(item_id: str) -> dict:
     return item
 
 
-async def voices() -> dict[str, int] | None:
-    """VOICEVOX speaker id per role, or None when the engine isn't running (the page
-    then falls back to the browser's voice)."""
-    if not await tts.running():
+async def voices(fixed: bool = True) -> dict[str, int] | None:
+    """VOICEVOX speaker id per role, or None when the server has no natural voices (the page
+    then falls back to the browser's voice). Fixed scripts (listening items, mock tests) are
+    pre-rendered, so they need no engine; stories (`fixed=False`) do."""
+    if not (await tts.available() if fixed else await tts.running()):
         return None
     try:
         available = {(v["name"], v["style"]): v["id"] for v in await tts.speakers()}

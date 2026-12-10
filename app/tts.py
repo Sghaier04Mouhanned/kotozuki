@@ -3,7 +3,9 @@
 The engine is a separate program (data/voicevox/engine, git-ignored) with its
 own HTTP API. The app starts it in the background if it's installed and falls
 back to the browser's voice otherwise. Generated audio is cached on disk, so
-each sentence is synthesized once.
+each sentence is synthesized once. Fixed content can also be pre-rendered
+(app/audio.py): those recordings play without the engine, which is how the
+website reads lessons, listening and the rest.
 
 VOICEVOX voices are free to use with credit: "VOICEVOX:<character name>".
 """
@@ -18,6 +20,7 @@ from pathlib import Path
 
 import httpx
 
+from . import audio
 from .config import ROOT
 
 ENGINE_DIR = ROOT / "data" / "voicevox" / "engine"
@@ -119,11 +122,23 @@ def stop() -> None:
     _process = None
 
 
+async def available() -> bool:
+    """Whether the server can give natural voices at all: the engine, or pre-rendered audio."""
+    return audio.available() or await running()
+
+
 async def speakers() -> list[dict]:
-    """[{"id": 2, "name": "四国めたん", "style": "ノーマル"}, ...]"""
-    async with httpx.AsyncClient(timeout=10) as client:
-        r = await client.get(f"{ENGINE_URL}/speakers")
-        r.raise_for_status()
+    """[{"id": 2, "name": "四国めたん", "style": "ノーマル"}, ...]: the engine's voices, or the
+    ones recorded in the pre-rendered audio's manifest when the engine isn't reachable."""
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.get(f"{ENGINE_URL}/speakers")
+            r.raise_for_status()
+    except httpx.HTTPError:
+        recorded = audio.manifest()
+        if recorded is None:
+            raise
+        return recorded["speakers"]
     # Speaking styles are typed "talk" or (newer engines) "streaming_talk"; skip singing ones.
     return [{"id": s["id"], "name": sp["name"], "style": s["name"]}
             for sp in r.json() for s in sp["styles"] if "talk" in s.get("type", "talk")]
@@ -162,11 +177,18 @@ def _cache_path(text: str, speaker: int, speed: float) -> Path:
 
 
 def is_cached(text: str, speaker: int, speed: float = 1.0) -> bool:
-    return _cache_path(text, speaker, speed).exists()
+    return _cache_path(text, speaker, speed).exists() or audio.path(text, speaker, speed).exists()
+
+
+def media_type(data: bytes) -> str:
+    return "audio/wav" if data[:4] == b"RIFF" else "audio/mpeg"
 
 
 async def synthesize(text: str, speaker: int, speed: float = 1.0) -> bytes:
-    """WAV audio for `text`, from the cache when possible."""
+    """Audio for `text`: pre-rendered MP3 when there is one, else WAV from the cache or the engine."""
+    recorded = audio.read(text, speaker, speed)
+    if recorded is not None:
+        return recorded
     path = _cache_path(text, speaker, speed)
     text = _for_engine(text)
     if path.exists():

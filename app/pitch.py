@@ -30,7 +30,7 @@ from functools import lru_cache
 import httpx
 import numpy as np
 
-from . import furigana, tts
+from . import audio, furigana, tts
 from .speech import _decode
 
 SR = 16000
@@ -93,6 +93,9 @@ def _phrases(query: dict) -> tuple[list[dict], float]:
 
 
 async def _query(text: str, speaker: int) -> dict:
+    recorded = audio.read_query(text, speaker)  # pre-rendered with the model audio (app/audio.py)
+    if recorded is not None:
+        return recorded
     async with httpx.AsyncClient(timeout=30) as client:
         r = await client.post(f"{tts.ENGINE_URL}/audio_query",
                               params={"text": tts._for_engine(text), "speaker": speaker})

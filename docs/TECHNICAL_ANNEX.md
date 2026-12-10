@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.9 |
+| **Document version** | 1.10 |
 | **Document date** | 8 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
@@ -30,6 +30,7 @@
 | 1.7 | 2026-12-08 | Project maintainer | Rate limits on the website (`app/limits.py`) for sign-in, Sensei, stories, speech, new voice audio and pitch checks; the image trusts Caddy's forwarded address; Articles 6, 10, 11 and 17 updated. |
 | 1.8 | 2026-12-08 | Project maintainer | AI usage records with token counts, daily fair-use caps that survive account deletion, a cost report, plain error words for website learners (`app/usage.py`); Articles 5, 6, 10, 11, 12 and 17 updated. |
 | 1.9 | 2026-12-09 | Project maintainer | Website plans `free` and `plus` (`app/membership.py`, `users.plan`): a daily taste of Sensei and one story a day on the free plan, the full allowance on Plus, an upgrade card in the page, `GET /api/account/allowance`; Articles 1, 5, 6, 10, 12 and 17 updated. |
+| 1.10 | 2026-12-10 | Project maintainer | Pre-rendered audio for fixed content (`app/audio.py`, `data/audio/`): MP3 recordings and pitch analyses that play without the VOICEVOX engine; `prerendered` in `/api/tts/status`; listening and pitch work without the engine; Articles 1, 2, 3, 5, 6, 7, 8, 12, 14 and 15 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -209,7 +210,7 @@ The intended commercial model is freemium: all study features free, Sensei (chat
 | Daily stories | AI-written stories restricted to the learner's known words, verified by the app | `app/story.py`, `app/story_api.py` | Implemented |
 | Pitch-accent shadowing | Compares the learner's recorded melody with the model voice, mora by mora | `app/pitch.py`, `app/pitch_api.py` | Implemented (needs VOICEVOX) |
 | Speech recognition | Japanese speech-to-text with a local Whisper model | `app/speech.py`, `app/speech_api.py` | Implemented (local CPU) |
-| Speech synthesis | Natural Japanese voices from a local VOICEVOX engine, cached on disk | `app/tts.py`, `app/tts_api.py` | Implemented (optional) |
+| Speech synthesis | Natural Japanese voices from a local VOICEVOX engine, cached on disk; fixed content pre-rendered to MP3 so it plays without the engine | `app/tts.py`, `app/tts_api.py`, `app/audio.py` | Implemented (optional) |
 | Backups | Daily database copies, download and restore | `app/backup_api.py` | Implemented (local edition) |
 | Two editions | Same code as local app or multi-learner website | `app/edition.py`, `app/accounts.py`, `app/db.py` | Partial |
 | Plans and billing | Free and Plus plans with daily AI allowances; payments | `app/membership.py`, `app/usage.py` | Partial (no payments yet) |
@@ -288,7 +289,7 @@ flowchart LR
 1. **Page load.** `GET /` returns `app/static/index.html`; the browser loads `app.js` and `style.css` from `/static`. A middleware (`app/main.py::revalidate_ui_files`) marks these responses `Cache-Control: no-cache` so that browsers revalidate after an update. Routing is client-side by URL hash (`#lessons/n5-03`), see Article 3.8.
 2. **Study request** (e.g. answering a kana card). The page calls `POST /api/kana/review`; the router validates the body with Pydantic, opens the learner's database through `connect()`, asks `app/srs.py` for the next FSRS schedule, writes the card and a review row, and returns the result as JSON. All such endpoints are synchronous functions executed in Starlette's worker thread pool.
 3. **Sensei reply.** `POST /api/chats/{id}/messages` stores the learner's message, assembles a system prompt from the learner's progress, streams the model's reply to the browser as Server-Sent Events, strips the hidden mistake log, then saves the reply and any corrections (Article 4.8).
-4. **Audio.** Japanese text is spoken through `GET /api/tts?text=…`, which returns a cached or freshly synthesised WAV from VOICEVOX; recordings are posted as multipart uploads to `/api/speech/transcribe` (Whisper) or `/api/pitch/{key}/check` (pitch analysis) and are never stored.
+4. **Audio.** Japanese text is spoken through `GET /api/tts?text=…`, which returns a pre-rendered MP3 (fixed content, `app/audio.py`) or a cached or freshly synthesised WAV from VOICEVOX; recordings are posted as multipart uploads to `/api/speech/transcribe` (Whisper) or `/api/pitch/{key}/check` (pitch analysis) and are never stored.
 
 ### 1.7 Actors
 
@@ -345,7 +346,7 @@ flowchart TB
     end
     VV["VOICEVOX run.exe :50021<br/>child process in a Windows job object"]
     OL["Ollama :11434<br/>(optional, separately installed)"]
-    FS[("data/<br/>tutor.db · backups/ · dict/ · kanjivg/<br/>models/ · tts_cache/ · voicevox/")]
+    FS[("data/<br/>tutor.db · backups/ · dict/ · kanjivg/<br/>models/ · tts_cache/ · audio/ · voicevox/")]
   end
   GEM["generativelanguage.googleapis.com<br/>(Gemini, HTTPS)"]
   HF["huggingface.co<br/>(Whisper model, first use only)"]
@@ -455,6 +456,7 @@ All runtime data lives under `data/`, which is excluded from version control (`.
 | `kanjivg/` | KanjiVG stroke SVGs | Manual download | 56 MB |
 | `models/` | faster-whisper `small` model | faster-whisper on first use | 464 MB |
 | `tts_cache/` | Synthesised WAV files, one per (voice, speed, text) | `tts.synthesize()` | 36 MB |
+| `audio/` | Pre-rendered fixed audio: `<key[:2]>/<key>.mp3` (48 kbit/s mono, about 6 KB each, same key as the cache), `query/<key>.json` (the engine's accent analysis of each pitch line) and `manifest.json` (engine version, voice list, default voice) | `python -m app.audio` | about 30 MB for lessons, reading, listening, pitch and kana; about 140 MB with words and kanji |
 | `voicevox/engine/` | VOICEVOX engine (Windows CPU build) | Manual download | 4.0 GB |
 
 ### 2.7 Environments
@@ -566,7 +568,8 @@ The AI layer has three prompt builders and one transport (detailed in Article 10
 
 ### 3.6 Audio services
 
-- **`tts`**: locates `run.exe` under `data/voicevox/engine`, starts it on the configured port with `CREATE_NO_WINDOW`, and ties its lifetime to the app with a Windows job object. `synthesize(text, speaker, speed)` rewrites known misreadings (`_SAY_FIXES`, 15 rules), keys the cache by `sha256("speaker|speed|text")`, calls `/audio_query` then `/synthesis`, and writes `data/tts_cache/<hash>.wav`.
+- **`tts`**: locates `run.exe` under `data/voicevox/engine`, starts it on the configured port with `CREATE_NO_WINDOW`, and ties its lifetime to the app with a Windows job object. `synthesize(text, speaker, speed)` rewrites known misreadings (`_SAY_FIXES`, 15 rules), keys the cache by `sha256("speaker|speed|text")`, returns the pre-rendered MP3 with that key when there is one (`app/audio.py`), and otherwise calls `/audio_query` then `/synthesis` and writes `data/tts_cache/<hash>.wav`. When the engine can't be reached, `speakers()` answers from the pre-rendered audio's manifest, so voices can still be named.
+- **`audio`**: pre-rendered fixed audio. `fixed_texts()` lists every fixed text exactly as the page sends it (kana; lesson examples and vocabulary; reading paragraphs with line breaks read as `。` and their vocabulary; listening lines per role and vocabulary; pitch lines; word readings and example sentences; kanji, their first on and kun readings and example words); `python -m app.audio [--only kinds] [--dry-run] [--prune]` records what is missing with the engine (reusing WAVs already in `tts_cache`), encodes MP3 with PyAV's LAME (gapless: the decoded samples line up exactly with the WAV, which the pitch check relies on), saves the pitch lines' `/audio_query` results, and writes `manifest.json`. About 0.5–1 recording a second on the development CPU.
 - **`speech`**: decodes any browser recording (WebM/Ogg/MP4/WAV) with PyAV to 16 kHz mono float32 (`_decode`), transcribes with faster-whisper `small` (`language="ja"`, `beam_size=5`, `vad_filter=True`, no initial prompt), and compares target and heard text by reading (`compare`, a `SequenceMatcher` over hiragana, score 0–100).
 - **`pitch`**: gets accent phrases and mora pitches from VOICEVOX `/audio_query`, aligns the learner's recording to the model WAV by dynamic time warping over MFCCs, tracks pitch with a NumPy YIN implementation (65–650 Hz), and compares each accent phrase in semitones around its mean (Article 4.11).
 
@@ -867,7 +870,7 @@ A phrase **matches** if the mean distance from the model is ≤ 1.5 semitones, o
 | Gemini overloaded (429/5xx) before any text | One retry with the fallback model; main model skipped 300 s | Automatic |
 | Model error after text started | SSE `error` event; nothing saved | "Try again" in the page resends with `content: null` |
 | No API key configured | `LLMError` explaining which variable to set | Operator adds the key |
-| VOICEVOX not installed or not running | `/api/tts` and pitch return `503`; the page uses the browser's voice; pitch practice shows the engine message | Restart the app or install the engine |
+| VOICEVOX not installed or not running | Pre-rendered fixed content still plays and pitch practice still works (`data/audio/`); other text: `/api/tts` returns `503` and the page uses the browser's voice; without recordings pitch practice shows the engine message | Restart the app or install the engine; `python -m app.audio` |
 | Whisper model missing | `/api/speech/transcribe` returns `503` and starts the download in the background | Retry after the download |
 | JMdict / KANJIDIC missing | Lookups report `available: false`; kanji routes return `503` naming the missing file | Download data files (README) |
 | Daily backup fails | Logged with `print`; the loop continues hourly | Next attempt |
@@ -898,6 +901,7 @@ All mutable data is stored in **SQLite** through Python's standard `sqlite3` mod
 | Kanji index (`dict/kanji.json`) | JSON file | 2,138 kanji records | Read-only, cached | Rebuilt automatically when inputs change |
 | JLPT word list (`app/jlpt_words.tsv`) | TSV in the repository | 7,965 words | Read-only, cached | Versioned with the code |
 | Speech cache (`tts_cache/*.wav`) | Files | Synthesised audio | Read/write by `tts.synthesize` | No eviction |
+| Pre-rendered audio (`audio/`) | Files | Fixed content's audio and pitch analyses | Written by `python -m app.audio`; read by `tts.synthesize` and `pitch._query` | `--prune` deletes what nothing uses |
 
 ### 5.2 Entity relationship diagrams
 
@@ -1231,7 +1235,7 @@ Validation happens in Pydantic request models and in code (lengths of correction
 ### 6.1 Conventions
 
 - **Style.** JSON over HTTP, resource-oriented paths under `/api`, no version prefix. The API is internal to the single-page app; it is not a public, stable contract.
-- **Bodies.** Requests are JSON except recordings (`multipart/form-data`, field `audio`) and backup restores (raw `application/octet-stream`). Responses are JSON objects, except `GET /api/tts` (`audio/wav`), `GET /api/backup/download` (`application/vnd.sqlite3`) and `POST /api/chats/{id}/messages` (`text/event-stream`).
+- **Bodies.** Requests are JSON except recordings (`multipart/form-data`, field `audio`) and backup restores (raw `application/octet-stream`). Responses are JSON objects, except `GET /api/tts` (`audio/mpeg` when pre-rendered, otherwise `audio/wav`), `GET /api/backup/download` (`application/vnd.sqlite3`) and `POST /api/chats/{id}/messages` (`text/event-stream`).
 - **Errors.** Application errors raise `HTTPException` and return `{"detail": "<message for the learner>"}`. Validation errors return FastAPI's `422` body listing each failing field.
 - **Japanese text** is returned pre-segmented as `segments` (format in Article 3.5) next to the plain string.
 - **Identifiers.** Database rows use integer ids; content uses stable string ids (`n5-03`, `n5-r01`, `n3-l12`, `ame-0`).
@@ -1394,10 +1398,10 @@ The following tables list all 95 API routes, grouped by domain. "Website" gives 
 | POST | `/api/speech/transcribe` | `transcribe` | Recording → text and segments | Session |
 | POST | `/api/speech/compare` | `compare` | Target vs heard text by reading, score 0–100 | Session |
 | GET | `/api/speech/sentences` | `sentences` | All lesson examples for shadowing | Session |
-| GET | `/api/tts/status` | `status` | Engine installed/running, voice and speed | Session |
+| GET | `/api/tts/status` | `status` | Engine installed/running, `prerendered` (fixed content recorded), voice and speed | Session |
 | GET | `/api/tts/speakers` | `speakers` | VOICEVOX speaking styles | Session |
 | PUT | `/api/tts/settings` | `save_settings` | `{speaker, speed 0.5–1.5}` | Session |
-| GET | `/api/tts?text=&speaker=&speed=` | `speak` | WAV for 1–300 characters (cached 1 day by the browser) | Session |
+| GET | `/api/tts?text=&speaker=&speed=` | `speak` | MP3 (pre-rendered) or WAV for 1–300 characters (cached 1 day by the browser) | Session |
 | GET | `/api/backup` | `list_backups` | Local: copies and folder; website: `{website: true, size}` | Session |
 | GET | `/api/backup/download` | `download` | Consistent copy of the learner's database | Session |
 | POST | `/api/backup/restore` | `restore_upload` | Restore from an uploaded file (≤ 500 MB) | Local-only |
@@ -1920,7 +1924,7 @@ Counts live in process memory (cleared by a restart, one process assumed). Behin
 
 ### 12.1 Storage architecture
 
-All storage is local disk under `data/` (Table 7). There is no object storage in the code; pre-rendering fixed audio to object storage (Cloudflare R2) for the website is **Planned**.
+All storage is local disk under `data/` (Table 7). There is no object storage in the code. Fixed audio is pre-rendered to files in `data/audio/` (v1.10) and served by the app; moving those files to object storage (Cloudflare R2) is Proposed if disk or bandwidth on the server becomes a constraint.
 
 ### 12.2 Uploads
 
@@ -1935,7 +1939,7 @@ All storage is local disk under `data/` (Table 7). There is no object storage in
 ### 12.3 Downloads and generated files
 
 - **Database download** (`GET /api/backup/download`): a consistent copy made with SQLite's backup API in a new temporary directory, returned as `tutor-backup-YYYY-MM-DD-HHMM.db`; the directory is removed after the response by a `BackgroundTasks` callback.
-- **Speech audio** (`GET /api/tts`): WAV bytes from the cache, `Cache-Control: max-age=86400`.
+- **Speech audio** (`GET /api/tts`): pre-rendered MP3 or WAV bytes from the cache, `Cache-Control: max-age=86400`.
 - **Static assets**: served by `StaticFiles` with `Cache-Control: no-cache` (revalidation on every load).
 
 ### 12.4 Naming conventions
@@ -1946,6 +1950,7 @@ All storage is local disk under `data/` (Table 7). There is no object storage in
 | Daily backups | `data/backups/tutor-YYYY-MM-DD.db` |
 | Pre-restore copies | `data/backups/tutor-YYYY-MM-DD-before-restore-HHMMSS.db` |
 | Speech cache | `data/tts_cache/<sha256("speaker|speed|text")>.wav` |
+| Pre-rendered audio | `data/audio/<key[:2]>/<key>.mp3` (same key), `data/audio/query/<sha256("query|speaker|text")>.json`, `data/audio/manifest.json` |
 | Whisper model | `data/models/**/faster-whisper-small*/model.bin` |
 | Dictionary indexes | `data/dict/jmdict.db`, `data/dict/kanji.json` |
 
@@ -2107,7 +2112,7 @@ None of these caches holds learner data, which matters for the website edition: 
 - **Vertical.** The application runs in one process. CPU-heavy work (Whisper, pitch analysis, VOICEVOX) dominates; Whisper transcriptions are serialised by a lock, so a single process transcribes one recording at a time.
 - **Horizontal.** Because learners have separate databases, the website could be split across servers by user id. Running several Uvicorn workers on one server is possible for SQLite, but each worker would load its own Whisper model and the in-memory cooldowns would not be shared.
 - **Bottlenecks.** LLM latency (external), VOICEVOX CPU synthesis, Whisper on CPU, and the process-wide Whisper lock. SQLite is not expected to be the bottleneck at the planned beta scale (hundreds of learners, one file each).
-- **Planned mitigations.** Pre-render fixed audio to object storage; speech recognition in the browser for free features; send Talk audio directly to Gemini instead of server-side Whisper.
+- **Mitigations.** Fixed audio is pre-rendered (v1.10), so the engine only reads Sensei, Talk and stories. Planned: speech recognition in the browser for free features; send Talk audio directly to Gemini instead of server-side Whisper.
 
 ### 16.4 Reliability, backup and disaster recovery
 
@@ -2285,7 +2290,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── backup_api.py                   backups (local edition)
 │   ├── credits.py, credits_api.py      credits page, CREDITS.md
 │   └── static/            index.html, app.js, style.css, logo.svg
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_kana_writing.py (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_kana_writing.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

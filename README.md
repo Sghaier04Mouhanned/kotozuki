@@ -357,6 +357,17 @@ download):
 docker compose run --rm app python -c "from app import speech; speech._load()"
 ```
 
+Lessons, reading, listening, words and the other fixed content are read aloud from recordings
+made ahead of time, so the server's voice engine is only needed for Sensei, Talk and stories.
+Make them on a computer with VOICEVOX installed (the engine starts by itself; it takes a while,
+so `--only` can split the work), then copy `data/audio` into the server's `data` folder:
+
+```bash
+python -m app.audio --dry-run
+python -m app.audio --only kana,lessons,reading,listening,pitch
+python -m app.audio
+```
+
 Every AI call is recorded with its token counts, and each learner has a daily allowance set
 by their plan: free learners get a small taste of Sensei (10 replies and one story a day), Plus
 learners the full fair-use allowance. To see the calls and their estimated cost:

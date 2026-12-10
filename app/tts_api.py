@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from . import limits, tts
+from . import audio, limits, tts
 from .db import connect, get_setting, set_setting
 
 router = APIRouter(prefix="/api/tts", tags=["tts"])
@@ -28,7 +28,9 @@ async def status():
             name = next((f"{v['name']} ({v['style']})" for v in await tts.speakers() if v["id"] == speaker), None)
         except httpx.HTTPError:
             running = False
-    return {"installed": tts.installed(), "running": running, "speaker": speaker, "speaker_name": name, "speed": speed}
+    # prerendered: fixed content (lessons, listening, words...) plays even without the engine
+    return {"installed": tts.installed(), "running": running, "prerendered": audio.available(),
+            "speaker": speaker, "speaker_name": name, "speed": speed}
 
 
 @router.get("/speakers")
@@ -65,7 +67,7 @@ async def speak(request: Request, text: str, speaker: int | None = None, speed: 
         speed = speed if speed is not None else saved_speed
         if not tts.is_cached(text, speaker, speed):  # cached audio costs nothing: only new audio counts
             limits.enforce("voice", request)
-        audio = await tts.synthesize(text, speaker, speed)
+        sound = await tts.synthesize(text, speaker, speed)
     except httpx.HTTPError as err:
         raise HTTPException(503, "The VOICEVOX engine isn't available.") from err
-    return Response(audio, media_type="audio/wav", headers={"Cache-Control": "max-age=86400"})
+    return Response(sound, media_type=tts.media_type(sound), headers={"Cache-Control": "max-age=86400"})

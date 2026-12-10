@@ -131,7 +131,7 @@ async def get_story(story_id: int):
         "questions": [{"q": q["q"], "choices": q["choices"]} for q in data["questions"]],
         "new_words": [_word_out(w, saved, saved_pairs) for w in data["new_words"]],
         "extra_words": [_word_out(w, saved, saved_pairs) for w in data["extra_words"] if w["meaning"]],
-        "voices": await voices(),
+        "voices": await voices(fixed=False),
     }
 
 

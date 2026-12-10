@@ -122,7 +122,9 @@ const ttsChecked = (async () => {
   }
 })();
 
-const hasVoice = () => tts.running || !!jaVoice;
+// tts.prerendered: the server has fixed content (lessons, words, listening...) recorded ahead of time.
+const serverVoice = () => tts.running || tts.prerendered;
+const hasVoice = () => serverVoice() || !!jaVoice;
 
 function browserSpeak(text) {
   if (!jaVoice) return;
@@ -138,7 +140,7 @@ function speak(text) {
   if (!text) return;
   currentAudio?.pause();
   if ("speechSynthesis" in window) speechSynthesis.cancel();
-  if (!tts.running || text.length > 300) return browserSpeak(text);
+  if (!serverVoice() || text.length > 300) return browserSpeak(text);  // unrecorded text falls back below
   const audio = new Audio(`/api/tts?text=${encodeURIComponent(text)}`);
   currentAudio = audio;
   let fellBack = false;
@@ -155,7 +157,7 @@ function prefetchSpeech(texts) {
     if (!text || text.length > 300) continue;
     prefetchQueue = prefetchQueue
       .then(() => ttsChecked)  // pages can open before we know whether the engine is up
-      .then(() => tts.running && apiFetch(`/api/tts?text=${encodeURIComponent(text)}`))
+      .then(() => serverVoice() && apiFetch(`/api/tts?text=${encodeURIComponent(text)}`))
       .catch(() => {});
   }
 }
@@ -2475,7 +2477,7 @@ async function renderPitch() {
     ? el("span", { class: `status-pill ${s.best >= 80 ? "done" : "started"}` }, `${s.practised}/${s.count} · ${s.best}%`) : "";
   body.replaceChildren(
     el("div", { class: "panel-head" }, practiceTabs("pitch"), el("span", { class: "muted" }, "Copy the model's melody")),
-    tts.running ? "" : el("p", { class: "feedback bad" },
+    serverVoice() ? "" : el("p", { class: "feedback bad" },
       "Shadowing needs the VOICEVOX voice engine, which isn't running. Restart the app, or check data/voicevox."),
     el("div", { class: "pitch-intro" },
       el("h3", {}, "Pitch accent"),
