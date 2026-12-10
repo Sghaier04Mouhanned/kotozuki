@@ -338,6 +338,13 @@ The same code runs in two editions, chosen with `TUTOR_MODE` in `.env`:
 `python -m unittest` checks both editions, including that two website learners never see
 each other's data.
 
+## Try the website on this computer
+
+Double-click `run-website.bat`. It opens the website edition at http://127.0.0.1:8002 with its
+own data in `data/website-test`, so the local app's progress isn't touched. Type any email
+address: nothing is sent, and the sign-in link appears in the black window. Sensei uses the
+Gemini key in `.env`, so replies cost a little, as they will on the real website.
+
 ## Run the website with Docker
 
 The website edition runs on a Linux server with Docker: the app, the VOICEVOX voice engine and
