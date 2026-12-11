@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.10 |
+| **Document version** | 1.11 |
 | **Document date** | 8 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
@@ -31,6 +31,7 @@
 | 1.8 | 2026-12-08 | Project maintainer | AI usage records with token counts, daily fair-use caps that survive account deletion, a cost report, plain error words for website learners (`app/usage.py`); Articles 5, 6, 10, 11, 12 and 17 updated. |
 | 1.9 | 2026-12-09 | Project maintainer | Website plans `free` and `plus` (`app/membership.py`, `users.plan`): a daily taste of Sensei and one story a day on the free plan, the full allowance on Plus, an upgrade card in the page, `GET /api/account/allowance`; Articles 1, 5, 6, 10, 12 and 17 updated. |
 | 1.10 | 2026-12-10 | Project maintainer | Pre-rendered audio for fixed content (`app/audio.py`, `data/audio/`): MP3 recordings and pitch analyses that play without the VOICEVOX engine; `prerendered` in `/api/tts/status`; listening and pitch work without the engine; Articles 1, 2, 3, 5, 6, 7, 8, 12, 14 and 15 updated. |
+| 1.11 | 2026-12-11 | Project maintainer | Speech recognition per edition: on the website the 🎤 buttons use the browser's own recognition and Talk turns are written down by Gemini Flash-Lite (`POST /api/speech/hear`, `llm.transcribe`); the local edition keeps Whisper; `mic` and `talk` in `/api/speech/status`; Articles 1, 2, 6, 7, 8, 11, 12, 14 and 15 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -117,7 +118,7 @@
   - [8.1 Overview](#81-overview)
   - [8.2 Language-model providers](#82-language-model-providers)
   - [8.3 VOICEVOX engine](#83-voicevox-engine)
-  - [8.4 Whisper speech recognition](#84-whisper-speech-recognition)
+  - [8.4 Speech recognition](#84-speech-recognition)
   - [8.5 Data exchanged](#85-data-exchanged)
 - [Article 9 — Background Processing and Task Management](#article-9--background-processing-and-task-management)
   - [9.1 Execution model](#91-execution-model)
@@ -209,7 +210,7 @@ The intended commercial model is freemium: all study features free, Sensei (chat
 | Talk mode | Spoken role-play conversations (8 scenarios) with speech recognition and synthesis | `app/talk.py`, `app/chat_api.py`, front end | Implemented |
 | Daily stories | AI-written stories restricted to the learner's known words, verified by the app | `app/story.py`, `app/story_api.py` | Implemented |
 | Pitch-accent shadowing | Compares the learner's recorded melody with the model voice, mora by mora | `app/pitch.py`, `app/pitch_api.py` | Implemented (needs VOICEVOX) |
-| Speech recognition | Japanese speech-to-text with a local Whisper model | `app/speech.py`, `app/speech_api.py` | Implemented (local CPU) |
+| Speech recognition | Japanese speech-to-text: a local Whisper model (local edition); the browser's own recognition for the 🎤 buttons and Gemini for Talk (website) | `app/speech.py`, `app/speech_api.py`, `app/llm.py` | Implemented |
 | Speech synthesis | Natural Japanese voices from a local VOICEVOX engine, cached on disk; fixed content pre-rendered to MP3 so it plays without the engine | `app/tts.py`, `app/tts_api.py`, `app/audio.py` | Implemented (optional) |
 | Backups | Daily database copies, download and restore | `app/backup_api.py` | Implemented (local edition) |
 | Two editions | Same code as local app or multi-learner website | `app/edition.py`, `app/accounts.py`, `app/db.py` | Partial |
@@ -289,7 +290,7 @@ flowchart LR
 1. **Page load.** `GET /` returns `app/static/index.html`; the browser loads `app.js` and `style.css` from `/static`. A middleware (`app/main.py::revalidate_ui_files`) marks these responses `Cache-Control: no-cache` so that browsers revalidate after an update. Routing is client-side by URL hash (`#lessons/n5-03`), see Article 3.8.
 2. **Study request** (e.g. answering a kana card). The page calls `POST /api/kana/review`; the router validates the body with Pydantic, opens the learner's database through `connect()`, asks `app/srs.py` for the next FSRS schedule, writes the card and a review row, and returns the result as JSON. All such endpoints are synchronous functions executed in Starlette's worker thread pool.
 3. **Sensei reply.** `POST /api/chats/{id}/messages` stores the learner's message, assembles a system prompt from the learner's progress, streams the model's reply to the browser as Server-Sent Events, strips the hidden mistake log, then saves the reply and any corrections (Article 4.8).
-4. **Audio.** Japanese text is spoken through `GET /api/tts?text=…`, which returns a pre-rendered MP3 (fixed content, `app/audio.py`) or a cached or freshly synthesised WAV from VOICEVOX; recordings are posted as multipart uploads to `/api/speech/transcribe` (Whisper) or `/api/pitch/{key}/check` (pitch analysis) and are never stored.
+4. **Audio.** Japanese text is spoken through `GET /api/tts?text=…`, which returns a pre-rendered MP3 (fixed content, `app/audio.py`) or a cached or freshly synthesised WAV from VOICEVOX; recordings are posted as multipart uploads to `/api/speech/transcribe` (Whisper), `/api/speech/hear` (Talk on the website: Gemini) or `/api/pitch/{key}/check` (pitch analysis) and are never stored. On the website the 🎤 buttons use the browser's Web Speech API (`SpeechRecognition`, `ja-JP`) and send only the text.
 
 ### 1.7 Actors
 
@@ -300,7 +301,8 @@ flowchart LR
 | Learner | Human, end user | Uses the single-page app in a browser; in the website edition, identified by a session cookie. |
 | Maintainer / content author | Human, internal | Edits content modules and runs the self-checks (`python -m app.lessons`, etc.); installs optional engines and dictionaries. |
 | Website operator | Human, internal (Planned) | Will run the website edition, hold the server's API keys and back up `data/`. |
-| Google Gemini API | External service | Text generation for Sensei, Talk and stories over HTTPS (OpenAI-compatible endpoint). |
+| Google Gemini API | External service | Text generation for Sensei, Talk and stories over HTTPS (OpenAI-compatible endpoint); on the website also the transcription of Talk turns. |
+| Browser speech recognition | External service (browser) | Web Speech API used by the website's 🎤 buttons; the browser sends the sound to its maker's service (Google for Chrome, Microsoft for Edge, Apple or on-device for Safari). Firefox has none: Whisper is used if the server has the model. |
 | Ollama | Local service (optional) | Local language models over HTTP on port 11434 (local edition). |
 | VOICEVOX engine | Local child process (optional) | Japanese speech synthesis and accent data over HTTP on port 50021. |
 | Hugging Face Hub | External service | Source of the Whisper model files, downloaded once by faster-whisper on first use. |
@@ -432,6 +434,7 @@ Configuration is read from environment variables, loaded from a git-ignored `.en
 | `TUTOR_DB_PATH` | Local edition's database file | No | `data/tutor.db` |
 | `GEMINI_API_KEY` | Key for the Gemini API; never sent to the browser | For Gemini | `<your key>` |
 | `GEMINI_MODEL` | Forces a Gemini model instead of the automatic choice | No | `gemini-flash-latest` |
+| `GEMINI_HEAR_MODEL` | The model that writes down Talk turns on the website (default Flash-Lite) | No | `gemini-flash-lite-latest` |
 | `OLLAMA_BASE_URL` | Ollama's OpenAI-compatible endpoint | No | `http://localhost:11434/v1` |
 | `OLLAMA_MODEL` | Forces an Ollama model | No | `qwen3:4b` |
 | `VOICEVOX_URL` | VOICEVOX engine address | No | `http://127.0.0.1:50021` |
@@ -777,7 +780,7 @@ sequenceDiagram
   autonumber
   participant U as Learner
   participant B as Browser (renderTalkChat)
-  participant S as /api/speech/transcribe
+  participant S as /api/speech/transcribe (local: Whisper)<br/>or /api/speech/hear (website: Gemini)
   participant C as /api/chats/{id}/messages
   participant V as /api/tts (VOICEVOX)
   U->>B: speaks
@@ -795,7 +798,7 @@ sequenceDiagram
   B->>B: speech queue finishes → listen again
 ```
 
-In the browser, `speechQueue()` fetches and plays sentences in order while the reply is still streaming, so Sensei starts speaking after the first sentence. Pressing the microphone while Sensei speaks interrupts playback. "Finish" summarises the conversation's tips. Corrections in Talk replies are saved exactly as in text chat.
+The page picks the route from `talk` in `/api/speech/status`. In the browser, `speechQueue()` fetches and plays sentences in order while the reply is still streaming, so Sensei starts speaking after the first sentence. Pressing the microphone while Sensei speaks interrupts playback. "Finish" summarises the conversation's tips. Corrections in Talk replies are saved exactly as in text chat.
 
 ### 4.10 Daily stories
 
@@ -871,7 +874,9 @@ A phrase **matches** if the mean distance from the model is ≤ 1.5 semitones, o
 | Model error after text started | SSE `error` event; nothing saved | "Try again" in the page resends with `content: null` |
 | No API key configured | `LLMError` explaining which variable to set | Operator adds the key |
 | VOICEVOX not installed or not running | Pre-rendered fixed content still plays and pitch practice still works (`data/audio/`); other text: `/api/tts` returns `503` and the page uses the browser's voice; without recordings pitch practice shows the engine message | Restart the app or install the engine; `python -m app.audio` |
-| Whisper model missing | `/api/speech/transcribe` returns `503` and starts the download in the background | Retry after the download |
+| Whisper model missing | `/api/speech/transcribe` returns `503` and starts the download in the background (local edition only) | Retry after the download |
+| Browser without speech recognition (website) | The 🎤 buttons use Whisper if the server has the model, else say which browsers can | Use Chrome, Edge or Safari; Talk is unaffected |
+| Gemini overloaded while writing down a Talk turn | One retry with Sensei's main model, then `503` with plain words | The learner taps the mic again or types |
 | JMdict / KANJIDIC missing | Lookups report `available: false`; kanji routes return `503` naming the missing file | Download data files (README) |
 | Daily backup fails | Logged with `print`; the loop continues hourly | Next attempt |
 | Wrong restore | A copy of the current database is saved first (`tutor-…-before-restore-…db`) | Restore that copy |
@@ -1178,7 +1183,7 @@ erDiagram
 | `ai_usage.id` | INTEGER | PK AUTOINCREMENT | One row per AI call (`app/usage.py`) |
 | `ai_usage.at`, `day` | REAL, TEXT | NN; index `idx_ai_usage_at` | Time and UTC date (`YYYY-MM-DD`) |
 | `ai_usage.who` | TEXT | NULL; index (`who`, `day`) | `usage_key(email)`: HMAC-SHA-256 of the normalised address with the key in `data/secret.key`; set to NULL after 7 days; not a foreign key, so it outlives a deleted account |
-| `ai_usage.feature`, `provider`, `model` | TEXT | NN | `chat`, `talk`, `lesson` or `story`; provider and model used |
+| `ai_usage.feature`, `provider`, `model` | TEXT | NN | `chat`, `talk`, `lesson`, `story` or `hear` (a Talk turn written down); provider and model used |
 | `ai_usage.prompt_tokens`, `completion_tokens` | INTEGER | NN | From the provider's usage figures, or estimated (`estimated` = 1) |
 | `ai_usage.ms`, `ok` | INTEGER | NN | Duration; 1 if a reply came back |
 | `sign_in_links.token_hash` | TEXT | PK | SHA-256 hex of the emailed link's token |
@@ -1393,9 +1398,10 @@ The following tables list all 95 API routes, grouped by domain. "Website" gives 
 | GET | `/api/pitch` | `overview` | Word pairs and lessons with best scores | Session |
 | GET | `/api/pitch/set/{set_id}` | `get_set` | Units with accent phrases to draw (503 without VOICEVOX) | Session |
 | POST | `/api/pitch/{key}/check` | `check` | Analyse a recording (multipart `audio`) | Session |
-| GET | `/api/speech/status` | `status` | Whisper availability and model state | Session |
+| GET | `/api/speech/status` | `status` | Whisper availability and model state; `mic` (`browser` on the website, `server` locally) and `talk` (`gemini` or `whisper`) | Session |
 | POST | `/api/speech/prepare` | `prepare` | Download/load the model in the background | Session |
-| POST | `/api/speech/transcribe` | `transcribe` | Recording → text and segments | Session |
+| POST | `/api/speech/transcribe` | `transcribe` | Recording → text and segments (Whisper) | Session |
+| POST | `/api/speech/hear` | `hear` | Talk recording → text and segments, written down by Gemini (website only; `404` locally; needs Sensei replies left) | Session |
 | POST | `/api/speech/compare` | `compare` | Target vs heard text by reading, score 0–100 | Session |
 | GET | `/api/speech/sentences` | `sentences` | All lesson examples for shadowing | Session |
 | GET | `/api/tts/status` | `status` | Engine installed/running, `prerendered` (fixed content recorded), voice and speed | Session |
@@ -1468,6 +1474,8 @@ Request `{"text": "雨が降りました。"}` (≤ 5,000 characters). Response 
 #### 6.4.4 `POST /api/speech/transcribe` and `/api/speech/compare`
 
 `transcribe` takes a multipart field `audio` (any format PyAV can decode; ≤ 10 MB) and returns `{"text": string, "segments": [...]}`. Errors: `503` (not installed, or model downloading: the download is started), `413` (too large), `400` (empty or undecodable). Recordings under 0.1 s return an empty text.
+
+`hear` (website only, since v1.11) takes the same field, decodes it to 16 kHz mono, keeps at most 30 s and sends it as a WAV `input_audio` part to Gemini with an instruction to write down exactly what was said, mistakes included, without correcting or answering it. The model is `GEMINI_HEAR_MODEL`, else Flash-Lite (`gemini-flash-lite-latest`), with one retry on Sensei's main model when it is overloaded; spaces the model puts between Japanese words are removed. It returns the same shape as `transcribe`. Errors: `429` when the day's Sensei allowance is used up (with the upgrade header for free learners), `400` undecodable, `413`, `503` Gemini unavailable. Tried on recorded lesson sentences (2026-12-11), Flash-Lite wrote each one correctly in 2–3.4 s (Whisper `small` on the development CPU: 2.9–6.5 s), while Flash thought first and took 6–19 s.
 
 `compare` takes `{"target": ≤ 300 chars, "heard": ≤ 500 chars}` and compares readings, so 学校 and がっこう are equal:
 
@@ -1681,13 +1689,16 @@ The provider's account has its own rate limits. On the website the application a
 
 Endpoints used: `GET /version` (health), `GET /speakers` (talk styles only; singing styles skipped), `POST /audio_query?text&speaker` (phonemes, moras, pitches, accent phrases), `POST /synthesis?speaker` (WAV). The query's `speedScale` is set from the learner's speed setting. Fifteen spelling rewrites (`tts._SAY_FIXES`) correct readings the engine gets wrong (for example 何ですか → なんですか, 日本 → にほん). Output WAVs are cached forever under a SHA-256 key, so each sentence is synthesised once per voice and speed. Listening items use fixed character voices by role (`listening.VOICES`: narrator 九州そら, woman 春日部つむぎ, man 玄野武宏, staff 青山龍星); the default voice is 四国めたん. VOICEVOX voice terms require the credit "VOICEVOX:<character>", which the Credits page shows (`app/credits.py`).
 
-### 8.4 Whisper speech recognition
+### 8.4 Speech recognition
+
+In the local edition every 🎤 uses Whisper, below. On the website (v1.11) the server needs no speech model: the 🎤 buttons (lesson shadowing, Sensei's composer) use the browser's Web Speech API with `lang = "ja-JP"`, continuous with interim results shown as the learner speaks, at most 30 s; browsers without it (Firefox) fall back to Whisper when the server has the model. Talk records each turn as before and posts it to `/api/speech/hear`, where Gemini writes it down (Article 6.4.4); the call is recorded in `ai_usage` as feature `hear`, so its tokens count towards the day's allowance, but it is not a reply.
+
 
 `faster_whisper.WhisperModel("small", device="cpu", compute_type="int8", download_root="data/models")` is created on first use. The model files are fetched from the Hugging Face Hub the first time (about 480 MB) and reused afterwards. `POST /api/speech/prepare` starts this in a daemon thread so the page can keep working; `/api/speech/status` reports `available`, `model_ready`, `loaded`, `downloading` and `error`.
 
 ### 8.5 Data exchanged
 
-Only these data leave the machine: chat history (up to 20 messages) and the system prompt (which includes kana and lesson progress counts) are sent to the chosen LLM provider; story prompts include up to 900 of the learner's known words. Recordings, the database and API keys are never sent to third parties; keys are sent only to their own provider in the `Authorization` header. Google Fonts requests reveal the visitor's IP address to Google.
+On the website, Talk recordings are also sent to Gemini to be written down, and the browser's own speech recognition sends the 🎤 buttons' sound to the browser's maker; neither is stored by Kotozuki. Only these data leave the machine: chat history (up to 20 messages) and the system prompt (which includes kana and lesson progress counts) are sent to the chosen LLM provider; story prompts include up to 900 of the learner's known words. Recordings, the database and API keys are never sent to third parties; keys are sent only to their own provider in the `Authorization` header. Google Fonts requests reveal the visitor's IP address to Google.
 
 ## Article 9 — Background Processing and Task Management
 
@@ -1855,7 +1866,7 @@ Provider failures surface as `LLMError` with learner-readable messages (Table 39
 | HTTP API (95 routes) | Loopback only | Internet-facing behind a planned proxy; session required except 5 public routes |
 | API documentation (`/docs`, `/redoc`, `/openapi.json`) | Loopback | Disabled |
 | File uploads | Recordings; backup restore (≤ 500 MB) | Recordings only (restore is local-only) |
-| Outbound requests | Gemini, Ollama, VOICEVOX, Hugging Face | Gemini, VOICEVOX |
+| Outbound requests | Gemini, Ollama, VOICEVOX, Hugging Face | Gemini, VOICEVOX (the browser's speech recognition talks to its own service) |
 | Secrets | `.env` on the learner's PC | `.env` on the server |
 | Stored personal data | One learner's progress and chats | Every learner's progress and chats; emails |
 
@@ -1896,7 +1907,7 @@ The local edition binds to `127.0.0.1`. No CORS middleware is installed, so brow
 | `signin-link` | `GET /api/auth/verify` | — | 30 per 10 min |
 | `sensei` | `POST /api/chats/{id}/messages` (chat, Talk, lesson practice) | 8 per min, 120 per hour | 20 per min, 400 per hour |
 | `story` | `POST /api/story` | 3 per 10 min | 10 per 10 min |
-| `speech` | `POST /api/speech/transcribe` | 12 per min | 30 per min |
+| `speech` | `POST /api/speech/transcribe`, `POST /api/speech/hear` | 12 per min | 30 per min |
 | `voice` | `GET /api/tts`, only audio not already cached | 40 per min | 100 per min |
 | `pitch` | `POST /api/pitch/{key}/check` | 12 per min | 30 per min |
 
@@ -1932,7 +1943,7 @@ All storage is local disk under `data/` (Table 7). There is no object storage in
 
 | Input | Route | Format | Limit | Persistence |
 |---|---|---|---|---|
-| Speech recording | `POST /api/speech/transcribe` | multipart `audio` (WebM/Opus, Ogg, MP4, WAV) | 10 MB | None: in-memory |
+| Speech recording | `POST /api/speech/transcribe`, `POST /api/speech/hear` | multipart `audio` (WebM/Opus, Ogg, MP4, WAV) | 10 MB (30 s sent to Gemini) | None: in-memory |
 | Shadowing recording | `POST /api/pitch/{key}/check` | multipart `audio` | 10 MB | None: in-memory; only the score is stored |
 | Backup file | `POST /api/backup/restore` (local) | raw SQLite database | 500 MB | Temporary file, deleted after the restore |
 
@@ -2089,6 +2100,7 @@ No benchmarks or load tests exist. The figures below are observations recorded d
 | VOICEVOX synthesis of a new sentence (CPU) | About 4 s; cached sentences are served from disk | Development notes |
 | Whisper `small` transcription of a short sentence (CPU, int8) | A few seconds | `app/speech.py` docstring |
 | Gemini Talk turn | 7–24 s per turn while the main model was overloaded and the lite fallback answered | Talk-mode test on 2026-12-03 |
+| Gemini Flash-Lite writing down a Talk turn (1–3 s of speech) | 1.9–3.4 s, about 150 tokens | `/api/speech/hear` test on 2026-12-11 |
 | Local 4B models via Ollama | About 10–20 s per reply after a model load of about 60 s | Development notes |
 | Typical JSON endpoints | Sub-second (single SQLite file, small tables) | Manual use |
 
@@ -2112,7 +2124,7 @@ None of these caches holds learner data, which matters for the website edition: 
 - **Vertical.** The application runs in one process. CPU-heavy work (Whisper, pitch analysis, VOICEVOX) dominates; Whisper transcriptions are serialised by a lock, so a single process transcribes one recording at a time.
 - **Horizontal.** Because learners have separate databases, the website could be split across servers by user id. Running several Uvicorn workers on one server is possible for SQLite, but each worker would load its own Whisper model and the in-memory cooldowns would not be shared.
 - **Bottlenecks.** LLM latency (external), VOICEVOX CPU synthesis, Whisper on CPU, and the process-wide Whisper lock. SQLite is not expected to be the bottleneck at the planned beta scale (hundreds of learners, one file each).
-- **Mitigations.** Fixed audio is pre-rendered (v1.10), so the engine only reads Sensei, Talk and stories. Planned: speech recognition in the browser for free features; send Talk audio directly to Gemini instead of server-side Whisper.
+- **Mitigations.** Fixed audio is pre-rendered (v1.10), so the engine only reads Sensei, Talk and stories. On the website speech recognition runs in the browser and Talk turns are written down by Gemini (v1.11), so the server needs no Whisper model and the Whisper lock is not a bottleneck there.
 
 ### 16.4 Reliability, backup and disaster recovery
 
@@ -2290,7 +2302,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── backup_api.py                   backups (local edition)
 │   ├── credits.py, credits_api.py      credits page, CREDITS.md
 │   └── static/            index.html, app.js, style.css, logo.svg
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_kana_writing.py (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_kana_writing.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

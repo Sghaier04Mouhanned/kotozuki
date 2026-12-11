@@ -6,6 +6,7 @@ API keys are read from the environment (.env) and never sent to the browser.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
@@ -279,14 +280,71 @@ async def stream_chat(provider: Provider, model: str, messages: list[dict],
             _record(feature, provider, model, messages, raw, counts, ok, started)
 
 
+HEAR_PROMPT = """You write down exactly what a learner of Japanese says in a recording.
+Write Japanese the way a Japanese person would write it: kanji, hiragana, katakana and Japanese punctuation.
+Keep the learner's own words, grammar and mistakes. Never correct, complete, translate or answer what they say.
+If they speak English or mix languages, write the English words as they said them.
+Reply with their words only, without quotes or notes. If nobody speaks, reply with nothing."""
+AUDIO_TOKENS_PER_SECOND = 32  # how Gemini counts audio input
+# Flash-Lite: tried on lesson sentences (December 2026) it wrote every one correctly in 2-3 s,
+# while Flash thinks first and took 6-19 s, too slow for a conversation. Flash is the fallback.
+HEAR_MODEL_ENV = "GEMINI_HEAR_MODEL"
+
+
+def _tidy(heard: str) -> str:
+    """The model sometimes spaces Japanese out word by word ("田中 さん です か ?")."""
+    heard = heard.strip().strip('"').strip()
+    heard = re.sub(r"(?<=[^\x00-\x7F])\s+(?=[^\x00-\x7F])", "", heard)
+    heard = re.sub(r"(?<=[^\x00-\x7F])\s*([?!])", lambda m: "？" if m.group(1) == "?" else "！", heard)
+    return re.sub(r"\s+(?=[。、？！])", "", heard)
+
+
+async def transcribe(wav: bytes, seconds: float, feature: str = "hear") -> str:
+    """What the learner said in a recording (a 16 kHz mono WAV), written down by Gemini: Talk on
+    the website uses this instead of a Whisper model on the server. One call, recorded under
+    `feature` (its tokens count towards the day's allowance, but it isn't a reply)."""
+    provider = PROVIDERS["gemini"]
+    _, sensei = await server_choice()
+    model = os.getenv(HEAR_MODEL_ENV) or provider.fallback or sensei
+    audio = base64.b64encode(wav).decode()
+    while True:
+        payload = {"model": model, "temperature": 0, "messages": [
+            {"role": "system", "content": HEAR_PROMPT},
+            {"role": "user", "content": [{"type": "input_audio", "input_audio": {"data": audio, "format": "wav"}}]},
+        ]}
+        raw, counts, ok, started = "", None, False, time.monotonic()
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(connect=10, read=30, write=20, pool=10)) as client:
+                r = await client.post(_url(provider, "chat/completions"), json=payload, headers=_headers(provider))
+            if r.status_code >= 400:
+                raise _status_error(provider, r.status_code, r.content)
+            data = r.json()
+            raw = (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+            counts, ok = data.get("usage"), True
+        except httpx.HTTPError as err:
+            raise _connection_error(provider, err) from err
+        except LLMError as err:
+            # An overloaded model: Sensei's own model writes it down instead, once.
+            if not err.retryable or model == sensei:
+                raise
+            model = sensei
+            continue
+        finally:
+            if config.CLOUD:
+                _record(feature, provider, model, [{"content": HEAR_PROMPT}], raw, counts, ok, started,
+                        audio_seconds=seconds)
+        return _tidy(raw)
+
+
 def _record(feature: str, provider: Provider, model: str, messages: list[dict], raw: str,
-            counts: dict | None, ok: bool, started: float) -> None:
+            counts: dict | None, ok: bool, started: float, audio_seconds: float = 0) -> None:
     prompt = completion = None
     if counts:
         prompt, completion = counts.get("prompt_tokens"), counts.get("completion_tokens")
     estimated = not isinstance(prompt, int) or not isinstance(completion, int)
     if estimated:
-        prompt = usage.estimate_tokens("".join(str(m.get("content", "")) for m in messages)) if raw else 0
+        prompt = usage.estimate_tokens("".join(str(m.get("content", "")) for m in messages)) if raw or ok else 0
+        prompt += int(audio_seconds * AUDIO_TOKENS_PER_SECOND) if prompt else 0
         completion = usage.estimate_tokens(raw)
     try:
         usage.record(feature, provider.id, model, prompt, completion, estimated=estimated,

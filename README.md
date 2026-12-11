@@ -358,8 +358,10 @@ docker compose up -d --build
 
 Point the domain's DNS at the server first. Learner data stays in `./data` on the server.
 Learners sign in with a link sent by email; until email sending is set up, the links appear in
-`docker compose logs app`. Install the Whisper model once (website visitors can't start the
-download):
+`docker compose logs app`. The website needs no speech model: the 🎤 buttons use the
+browser's own speech recognition and Talk sends what learners say to Gemini. Only Firefox, which
+has no speech recognition, needs the Whisper model on the server; install it once if you want
+the 🎤 buttons to work there too (website visitors can't start the download):
 
 ```bash
 docker compose run --rm app python -c "from app import speech; speech._load()"

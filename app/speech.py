@@ -1,6 +1,10 @@
 """Speech-to-text with a local Whisper model (faster-whisper), plus a simple
 "did Whisper understand what you meant to say?" comparison for shadowing.
 
+The local app uses Whisper for every 🎤. The website doesn't need it: the page's 🎤 buttons
+use the browser's own speech recognition (Whisper only for browsers without one, when the
+server has the model), and Talk sends each recording to Gemini (llm.transcribe).
+
 The model runs on the CPU in int8: GPU mode would need over 1 GB of extra
 NVIDIA libraries, and a short sentence takes only a few seconds on the CPU.
 """
@@ -94,6 +98,22 @@ def _decode(audio: BinaryIO):
     if not chunks:
         return np.zeros(0, dtype=np.float32)
     return np.concatenate(chunks).astype(np.float32) / 32768.0
+
+
+def to_wav(samples) -> bytes:
+    """16 kHz mono float32 samples (from _decode) -> a 16-bit WAV file."""
+    import io
+    import wave
+
+    import numpy as np
+
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
+    return out.getvalue()
 
 
 def transcribe(audio: BinaryIO) -> str:

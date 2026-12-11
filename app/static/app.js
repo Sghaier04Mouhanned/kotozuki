@@ -201,44 +201,103 @@ async function startRecording() {
   return activeRecording;
 }
 
-async function transcribeBlob(blob) {
+// Whisper on the server (the local app), or Gemini for Talk on the website (path "/api/speech/hear").
+async function transcribeBlob(blob, path = "/api/speech/transcribe") {
   const form = new FormData();
   form.append("audio", blob, "speech.webm");
-  const r = await apiFetch("/api/speech/transcribe", { method: "POST", body: form });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  const r = await apiFetch(path, { method: "POST", body: form });
+  if (!r.ok) {
+    const err = new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    err.upgrade = r.headers.get(UPGRADE_HEADER) === "plus";
+    throw err;
+  }
   return r.json();
 }
 
-// A mic button: click to record, click again to stop. `onText(result)` gets the transcript.
-function micButton({ onText, onError, label = "🎤", title = "Speak (click again to stop)" }) {
+// The browser's own speech recognition, used by the 🎤 buttons on the website so the server
+// needs no speech model. Chrome and Edge send the sound to Google or Microsoft to do it, Safari
+// to Apple or on the device; Firefox has none (Whisper then, if the server has it).
+const BrowserRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const browserHears = () => speechStatus?.mic === "browser" && !!BrowserRecognition;
+const RECOGNITION_ERRORS = {
+  "not-allowed": "Microphone access was blocked. Allow it in the browser's address bar.",
+  "service-not-allowed": "This browser doesn't allow speech recognition here. Try Chrome, Edge or Safari.",
+  "audio-capture": "No microphone was found.",
+  network: "Your browser couldn't reach its speech recognition service. Check the connection, or try Chrome, Edge or Safari.",
+  "language-not-supported": "This browser can't recognise Japanese. Try Chrome, Edge or Safari.",
+};
+
+// Like startRecording, but the browser writes down what it hears. `ended` settles when it stops,
+// also by itself after a long silence; result() stops it and gives { text } like transcribeBlob.
+function startListening(onInterim) {
+  const rec = new BrowserRecognition();
+  rec.lang = "ja-JP";
+  rec.continuous = true;
+  rec.interimResults = true;
+  let heard = "", failure = null, done = false;
+  const ended = new Promise(resolve => {
+    rec.onresult = e => {
+      if (done) return;
+      heard = Array.from(e.results, r => r[0].transcript).join("");
+      onInterim?.(heard);
+    };
+    rec.onerror = e => { if (e.error !== "no-speech" && e.error !== "aborted") failure = e.error; };
+    rec.onend = () => { done = true; resolve(); };
+  });
+  rec.start();
+  const timer = setTimeout(() => rec.stop(), 30000);  // as with recordings: never listen forever
+  const stop = () => { clearTimeout(timer); rec.stop(); return ended; };
+  return {
+    ended,
+    stop,
+    async result() {
+      await stop();
+      if (failure) throw new Error(RECOGNITION_ERRORS[failure] || `Speech recognition stopped (${failure}). Try again.`);
+      return { text: heard.trim() };
+    },
+  };
+}
+
+// A mic button: click to record, click again to stop. `onText(result)` gets the transcript;
+// `onInterim(text)` the words so far, when the browser writes them down as the learner speaks.
+function micButton({ onText, onError, onInterim, label = "🎤", title = "Speak (click again to stop)" }) {
   const button = el("button", { class: "mic", type: "button", title, "aria-label": title }, label);
   let recording = null;
+  const finish = async () => {
+    const rec = recording;
+    recording = null;
+    button.classList.remove("recording");
+    button.classList.add("busy");
+    button.textContent = "…";
+    try {
+      onText(await rec.result());
+    } catch (err) {
+      onError(err.message);
+    } finally {
+      button.classList.remove("busy");
+      button.textContent = label;
+    }
+  };
   button.addEventListener("click", async () => {
     if (button.classList.contains("busy")) return;
-    if (recording) {
-      const rec = recording;
-      recording = null;
-      button.classList.remove("recording");
-      button.classList.add("busy");
-      button.textContent = "…";
-      try {
-        onText(await transcribeBlob(await rec.stop()));
-      } catch (err) {
-        onError(err.message);
-      } finally {
-        button.classList.remove("busy");
-        button.textContent = label;
-      }
-      return;
-    }
-    const status = speechStatus?.model_ready ? speechStatus : await refreshSpeechStatus();
-    if (!status?.available) return onError("Speech recognition isn't installed on the server yet.");
-    if (!status.model_ready) {
-      api.post("/api/speech/prepare", {});
-      return onError("The speech model is downloading (about 480 MB, one time). Try again in a few minutes.");
-    }
+    if (recording) return finish();
+    const status = speechStatus?.model_ready || speechStatus?.mic === "browser" ? speechStatus : await refreshSpeechStatus();
     try {
-      recording = await startRecording();
+      if (browserHears()) {
+        const rec = recording = startListening(onInterim);
+        rec.ended.then(() => { if (recording === rec) finish(); });  // it stopped by itself
+      } else {
+        if (status?.mic === "browser" && !status.model_ready) {
+          return onError("This browser can't turn speech into text. Chrome, Edge and Safari can.");
+        }
+        if (!status?.available) return onError("Speech recognition isn't installed on the server yet.");
+        if (!status.model_ready) {
+          api.post("/api/speech/prepare", {});
+          return onError("The speech model is downloading (about 480 MB, one time). Try again in a few minutes.");
+        }
+        const rec = await startRecording();
+        recording = { stop: rec.stop, result: async () => transcribeBlob(await rec.stop()) };
+      }
       button.classList.add("recording");
       button.textContent = "■";
     } catch (err) {
@@ -1688,15 +1747,16 @@ async function renderLessons() {
     }));
 }
 
-// Shows which sounds of the target sentence Whisper heard (green) or missed (red).
+// Shows which sounds of the target sentence were heard (green) or missed (red).
 function shadowFeedback(cmp, heardText) {
+  const who = browserHears() ? "your browser" : "Whisper";
   const verdict = cmp.perfect ? "Excellent! 🎉"
-    : cmp.score >= 70 ? "Close! Compare what Whisper heard with the red parts."
+    : cmp.score >= 70 ? `Close! Compare what ${who} heard with the red parts.`
     : "Keep practising. Listen again and repeat slowly.";
   return el("div", {},
     el("div", { class: "shadow-score" }, el("strong", {}, `${cmp.score}%`), ` ${verdict}`),
     el("div", { class: "shadow-runs", lang: "ja" }, cmp.runs.map(r => el("span", { class: r.ok ? "ok" : "miss" }, r.t))),
-    el("div", { class: "muted", style: "font-size:.82rem" }, "Whisper heard: ", el("span", { lang: "ja" }, heardText)));
+    el("div", { class: "muted", style: "font-size:.82rem" }, `${who[0].toUpperCase()}${who.slice(1)} heard: `, el("span", { lang: "ja" }, heardText)));
 }
 
 async function renderLesson(body, id) {
@@ -1719,6 +1779,7 @@ async function renderLesson(body, id) {
         speakButton(ex.jp),
         micButton({
           title: "Say this sentence (click again to stop)",
+          onInterim: text => result.replaceChildren(el("span", { class: "muted", lang: "ja" }, text)),
           onText: async ({ text }) => {
             if (!text) { result.replaceChildren(el("span", { class: "muted" }, "Didn't catch anything. Try again.")); return; }
             const cmp = await api.post("/api/speech/compare", { target: ex.jp, heard: text });
@@ -4387,6 +4448,7 @@ function bindTutorOnce() {
   const voiceNote = $("#composer-voice");
   $("#composer").insertBefore(micButton({
     title: "Speak Japanese (click again to stop). You can edit the text before sending.",
+    onInterim: text => { voiceNote.textContent = text; },
     onText: ({ text }) => {
       voiceNote.textContent = text ? "" : "Didn't catch anything. Try again, a little closer to the mic.";
       if (!text) return;
@@ -4638,12 +4700,16 @@ async function renderTalk() {
   );
 }
 
-// What the page can and can't do right now: hear the learner (Whisper) and speak (VOICEVOX).
+// Whether Talk can write down what the learner says: Gemini on the website, Whisper in the local app.
+const talkHears = () => speechStatus?.talk === "gemini" || !!speechStatus?.model_ready;
+
+// What the page can and can't do right now: hear the learner (Whisper or Gemini) and speak (VOICEVOX).
 function talkReadiness() {
   const box = el("div", { class: "talk-ready" });
   refreshSpeechStatus().then(status => {
     const notes = [];
-    if (!status?.available) notes.push("Speech recognition isn't installed, so you'll type instead of speaking.");
+    if (status?.talk === "gemini") { /* the website: nothing to install */ }
+    else if (!status?.available) notes.push("Speech recognition isn't installed, so you'll type instead of speaking.");
     else if (!status.model_ready) {
       api.post("/api/speech/prepare", {});
       notes.push("The speech model is downloading (about 480 MB, one time). Until it's ready you can type.");
@@ -4789,7 +4855,7 @@ async function renderTalkChat(body, id) {
     mic.className = "talk-mic";
     mic.textContent = "🎤";
     if (allowanceUsedUp("sensei")) return say("Sensei has no more replies for you today.");
-    say(speechStatus?.model_ready ? "Tap the mic and speak Japanese. Tap again when you're done."
+    say(talkHears() ? "Tap the mic and speak Japanese. Tap again when you're done."
       : "Speech recognition isn't ready yet: type your answer with ⌨ Type.");
   };
   // the transcript grows with the page; the controls stay pinned at the bottom
@@ -4798,7 +4864,7 @@ async function renderTalkChat(body, id) {
   async function listen() {
     if (state.busy || state.recording || state.gone) return;
     if (allowanceUsedUp("sensei")) { showUpgradeInTalk(); return; }  // don't record what can't be answered
-    if (!speechStatus?.model_ready) { await refreshSpeechStatus(); if (!speechStatus?.model_ready) return idle(); }
+    if (!talkHears()) { await refreshSpeechStatus(); if (!talkHears()) return idle(); }
     try {
       state.recording = await recordTurn({
         handsFree: handsFree.querySelector("input").checked,
@@ -4819,12 +4885,13 @@ async function renderTalkChat(body, id) {
     mic.textContent = "…";
     say("Writing down what you said…");
     try {
-      const { text } = await transcribeBlob(blob);
+      const { text } = await transcribeBlob(blob, speechStatus.talk === "gemini" ? "/api/speech/hear" : undefined);
       if (!text) { idle(); say("I couldn't make out any words. Try again, a little closer to the mic."); return; }
       await turn({ content: text });
     } catch (err) {
       idle();
-      say(err.message);
+      if (err.upgrade) showUpgradeInTalk(err.message);
+      else say(err.message);
     }
   }
 

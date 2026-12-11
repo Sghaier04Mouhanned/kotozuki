@@ -2,7 +2,7 @@ sequenceDiagram
   autonumber
   participant U as Learner
   participant B as Browser (renderTalkChat)
-  participant S as /api/speech/transcribe
+  participant S as /api/speech/transcribe (local: Whisper)<br/>or /api/speech/hear (website: Gemini)
   participant C as /api/chats/{id}/messages
   participant V as /api/tts (VOICEVOX)
   U->>B: speaks
