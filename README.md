@@ -357,7 +357,31 @@ cp .env.example .env    # set DOMAIN and GEMINI_API_KEY
 docker compose up -d --build
 ```
 
+Instead of building on the server, you can use the image that every green CI run on `main`
+publishes to GitHub's registry (`ghcr.io/sghaier04mouhanned/kotozuki`, tagged `latest` and
+`sha-<commit>`). While the repository is private, sign in to the registry once with a GitHub token
+that can read packages:
+
+```bash
+docker login ghcr.io -u Sghaier04Mouhanned
+docker compose pull
+docker compose up -d
+```
+
 Point the domain's DNS at the server first. Learner data stays in `./data` on the server.
+Copy the dictionaries, kanji data and recordings from this computer into it (they aren't in the
+image): `data/dict`, `data/kanjivg` and `data/audio`, for example with
+`scp -r data/dict data/kanjivg data/audio server:kotozuki/data/`.
+
+`https://DOMAIN/api/health` tells you whether everything works: `"status": "ok"`, or
+`"degraded"` with the optional parts that are missing (voice engine, Gemini key, recordings,
+dictionaries, Whisper), or `"failing"` (HTTP 503) when a database or the data folder is broken.
+Docker uses it as the app's health check, and Caddy starts only once the app is healthy.
+
+Only Caddy may tell the app a visitor's address (`FORWARDED_ALLOW_IPS`, Caddy's fixed address on
+the Compose network), so nobody can dodge the per-address limits by sending a made-up
+`X-Forwarded-For` header. If you put a CDN such as Cloudflare in front, see the note in
+`deploy/Caddyfile`.
 Learners sign in with a link sent by email; until email sending is set up, the links appear in
 `docker compose logs app`. The website needs no speech model: the 🎤 buttons use the
 browser's own speech recognition and Talk sends what learners say to Gemini. Only Firefox, which
@@ -365,7 +389,7 @@ has no speech recognition, needs the Whisper model on the server; install it onc
 the 🎤 buttons to work there too (website visitors can't start the download):
 
 ```bash
-docker compose run --rm app python -c "from app import speech; speech._load()"
+docker compose run --rm app python -m app.speech download
 ```
 
 Lessons, reading, listening, words and the other fixed content are read aloud from recordings

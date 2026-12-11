@@ -16,5 +16,8 @@
 		max_size 12MB
 	}
 
+	# Caddy replaces any X-Forwarded-For a visitor sends with their real address, and the app
+	# trusts only Caddy (docker-compose.yml). Behind a CDN such as Cloudflare, add its address
+	# ranges as trusted_proxies in a global options block, or every visitor shares the CDN's address.
 	reverse_proxy app:8000
 }

@@ -171,3 +171,17 @@ def compare(target: str, heard: str) -> dict:
     score = round(100 * matched / max(len(want), len(got), 1))
     return {"target_reading": want, "heard_reading": got, "runs": runs, "score": score,
             "perfect": want == got}
+
+
+if __name__ == "__main__":
+    # Install the model ahead of time (website visitors can't start the download), e.g. on the server:
+    #     docker compose run --rm app python -m app.speech download
+    import sys
+
+    if sys.argv[1:] != ["download"]:
+        raise SystemExit("usage: python -m app.speech download")
+    if not available():
+        raise SystemExit("faster-whisper isn't installed: pip install -r requirements.txt")
+    print(f"Downloading and loading the Whisper '{MODEL_SIZE}' model (about 480 MB) into {MODEL_DIR} ...")
+    _load()
+    print("Ready: the microphone buttons can use it." if model_downloaded() else "Loaded, but the files weren't found where expected.")

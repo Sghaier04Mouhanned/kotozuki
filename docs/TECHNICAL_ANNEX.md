@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.13 |
+| **Document version** | 1.14 |
 | **Document date** | 8 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
@@ -34,6 +34,7 @@
 | 1.11 | 2026-12-11 | Project maintainer | Speech recognition per edition: on the website the 🎤 buttons use the browser's own recognition and Talk turns are written down by Gemini Flash-Lite (`POST /api/speech/hear`, `llm.transcribe`); the local edition keeps Whisper; `mic` and `talk` in `/api/speech/status`; Articles 1, 2, 6, 7, 8, 11, 12, 14 and 15 updated. |
 | 1.12 | 2026-12-11 | Project maintainer | Landing page for signed-out website visitors (`welcome` view, public `GET /api/welcome`, `app/welcome_api.py`) with the study features, Sensei, plans and prices (`membership.PRICES`: Plus $9 a month or $90 a year), questions and a credits link; the upgrade card shows the price; views hidden until start-up has routed; Articles 1, 3, 5, 6, 12, 14, 15 and 17 updated. |
 | 1.13 | 2026-12-11 | Project maintainer | Privacy policy and terms of use drafts (`app/legal/*.md`), public pages `#privacy` and `#terms` (`GET /api/legal/{name}`, `app/legal_api.py`), age and acceptance line on the sign-in form; `PRAGMA secure_delete` on the website's databases; Articles 1, 3, 5, 6, 11, 12, 13, 15 and 17 updated. |
+| 1.14 | 2026-12-11 | Project maintainer | Production extras: public `GET /api/health` (`app/health_api.py`) as the Docker health check; Caddy starts once the app is healthy; `FORWARDED_ALLOW_IPS` limited to Caddy's fixed address on a fixed Compose subnet; image version label and publishing to GitHub Container Registry from CI; `python -m app.speech download`; Articles 2, 5, 6, 11, 13, 14 and 15 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -388,9 +389,9 @@ The website edition is selected with `TUTOR_MODE=cloud` (`app/config.py`). In co
 
 | File | Content |
 |---|---|
-| `Dockerfile` | `python:3.12.15-slim-bookworm`; installs `requirements.txt`, copies `app/`; runs Uvicorn on port 8000 as the unprivileged user `kotozuki` (uid 1000); `TUTOR_DATA_DIR=/app/data` as a volume; a health check calls `GET /api/app` every 30 s |
+| `Dockerfile` | `python:3.12.15-slim-bookworm`; installs `requirements.txt`, copies `app/`; runs Uvicorn on port 8000 as the unprivileged user `kotozuki` (uid 1000); `TUTOR_DATA_DIR=/app/data` as a volume; a health check calls `GET /api/health` every 30 s; `KOTOZUKI_VERSION` build argument (the git commit, reported by `/api/health` and the `org.opencontainers.image.revision` label); `FORWARDED_ALLOW_IPS=127.0.0.1` by default |
 | `.dockerignore` | Only `requirements.txt` and `app/` enter the image (no `.env`, `data/`, `.git` or docs) |
-| `docker-compose.yml` | Project `kotozuki` with three services: `app` (built image, `TUTOR_MODE=cloud`, `VOICEVOX_URL=http://voicevox:50021`, `TUTOR_ALLOWED_HOSTS=${DOMAIN}`, `./data` mounted at `/app/data`), `voicevox` (`voicevox/voicevox_engine:cpu-0.26.2`) and `caddy` (`caddy:2.11.8-alpine`, ports 80/443); all `restart: unless-stopped` |
+| `docker-compose.yml` | Project `kotozuki` with three services: `app` (built image, `TUTOR_MODE=cloud`, `VOICEVOX_URL=http://voicevox:50021`, `TUTOR_ALLOWED_HOSTS=${DOMAIN}`, `FORWARDED_ALLOW_IPS=172.30.57.10`, `./data` mounted at `/app/data`; image `ghcr.io/sghaier04mouhanned/kotozuki:latest` or built locally), `voicevox` (`voicevox/voicevox_engine:cpu-0.26.2`) and `caddy` (`caddy:2.11.8-alpine`, ports 80/443, fixed address `172.30.57.10` on the network `kotozuki`, subnet `172.30.57.0/24`, started once the app is healthy); all `restart: unless-stopped` |
 | `deploy/Caddyfile` | Automatic HTTPS certificate for `$DOMAIN`, compression, security headers (HSTS, `nosniff`, `X-Frame-Options: DENY`, referrer and permissions policies), request bodies limited to 12 MB, reverse proxy to `app:8000` |
 
 Only Caddy publishes ports; the app and VOICEVOX are reachable only on the Compose network. Settings come from `.env` on the server (`DOMAIN`, `GEMINI_API_KEY`). The Whisper model is not downloaded by website visitors (Article 8.4); the operator installs it into `data/models` once. No server runs this yet: renting it and deploying the beta are **Planned** (roadmap Day 15). Figure 4 shows the request routing inside the app.
@@ -418,7 +419,7 @@ flowchart LR
 |---|---|---|
 | `/` | `app/main.py::index` → `static/index.html` | Public |
 | `/static/*` | Starlette `StaticFiles` (`app/static/`) | Public |
-| `/api/app`, `/api/credits`, `/api/welcome`, `/api/legal/privacy`, `/api/legal/terms`, `/api/auth/request`, `/api/auth/verify`, `/api/auth/logout` | `app/edition.py`, `app/credits_api.py`, `app/welcome_api.py`, `app/legal_api.py`, `app/auth_api.py` | Public (`PUBLIC_API`) |
+| `/api/app`, `/api/health`, `/api/credits`, `/api/welcome`, `/api/legal/privacy`, `/api/legal/terms`, `/api/auth/request`, `/api/auth/verify`, `/api/auth/logout` | `app/edition.py`, `app/health_api.py`, `app/credits_api.py`, `app/welcome_api.py`, `app/legal_api.py`, `app/auth_api.py` | Public (`PUBLIC_API`) |
 | `/api/*` (all other 84 routes) | Routers in `app/*_api.py` | Valid session required (`401` otherwise) |
 | `/docs`, `/redoc`, `/openapi.json` | FastAPI's built-in API documentation | Not served (disabled when `TUTOR_MODE=cloud`, since v1.1) |
 | `/favicon.ico` | `app/main.py::favicon` → `static/logo.svg` | Public |
@@ -1263,7 +1264,7 @@ Validation happens in Pydantic request models and in code (lengths of correction
 | Edition | Rule | Implementation |
 |---|---|---|
 | Local | No authentication; the server listens on `127.0.0.1` only | `run.bat` |
-| Website | Every `/api/*` route needs a valid `kotozuki_session` cookie except `GET /api/app`, `GET /api/credits`, `GET /api/welcome` and the three sign-in routes under `/api/auth` | `edition.LearnerDatabase`, `PUBLIC_API` |
+| Website | Every `/api/*` route needs a valid `kotozuki_session` cookie except `GET /api/app`, `GET /api/health`, `GET /api/credits`, `GET /api/welcome` and the three sign-in routes under `/api/auth` | `edition.LearnerDatabase`, `PUBLIC_API` |
 | Website | Routes marked **local-only** return `403 {"detail": "This isn't available on the website."}` | `Depends(edition.local_only)` |
 
 There are no roles: every signed-in learner can call every non-local-only route, and isolation comes from each learner having their own database (Article 7.4).
@@ -1924,7 +1925,7 @@ The local edition binds to `127.0.0.1`. No CORS middleware is installed, so brow
 | `voice` | `GET /api/tts`, only audio not already cached | 40 per min | 100 per min |
 | `pitch` | `POST /api/pitch/{key}/check` | 12 per min | 30 per min |
 
-Counts live in process memory (cleared by a restart, one process assumed). Behind Caddy, the address is the visitor's own because the image starts uvicorn with `--proxy-headers --forwarded-allow-ips` for loopback and private networks, so Caddy's `X-Forwarded-For` is trusted; the app's port must therefore not be published outside the Compose network. In the page, a `429` is shown as its own message (not "Something went wrong"), and a refused chat message is put back in the text box.
+Counts live in process memory (cleared by a restart, one process assumed). Behind Caddy, the address is the visitor's own: Caddy replaces any `X-Forwarded-For` a client sends with the client's address, and uvicorn (`--proxy-headers`) believes that header only from the addresses in `FORWARDED_ALLOW_IPS`. The image defaults to `127.0.0.1`; Compose sets Caddy's fixed address `172.30.57.10` on a fixed subnet (v1.14). Before v1.14 every private address was trusted, so a client reaching the app's port directly (not through Caddy) could send a made-up header and get a fresh allowance per request; CI now checks that eleven sign-in requests with eleven different headers from one address are refused at the eleventh, and the same was checked through Caddy locally. In the page, a `429` is shown as its own message (not "Something went wrong"), and a refused chat message is put back in the text box.
 
 ### 11.7 Known limitations and recommendations
 
@@ -2044,7 +2045,7 @@ The automated suite covers the riskiest property of the website edition, data is
 | Error tracking | Not implemented | Unhandled exceptions produce `500` and a traceback on stdout |
 | Metrics | Not implemented | — |
 | Tracing | Not applicable / not implemented | Single process |
-| Health check | Partial | No dedicated route; `GET /api/app` (public, no database access when signed out) can serve as a liveness probe |
+| Health check | Implemented (v1.14) | Public `GET /api/health` (`app/health_api.py`): essential checks (accounts or local database readable, data folder writable, at least 500 MB free) give `ok`/`degraded` with `200` or `failing` with `503`; optional checks (VOICEVOX `/version`, Gemini key set, pre-rendered audio, JMdict, kanji data, Whisper model) only make it `degraded`, so a stopped voice engine never gets the app restarted; the image's version; cached 5 s, `Cache-Control: no-store`. Docker's `HEALTHCHECK` and Caddy's start condition use it |
 | Client-side errors | Implemented (in page) | `showError` displays the message in the current view and logs to the browser console |
 | Model attribution | Implemented | Each assistant message stores the provider and model that wrote it |
 
@@ -2074,28 +2075,28 @@ flowchart TB
   end
   subgraph CI["GitHub Actions: .github/workflows/ci.yml (Implemented)"]
     direction LR
-    J1["Job test: pip install,<br/>python -m unittest,<br/>content checks, CREDITS.md"] --> J2["Job docker: build image,<br/>start website edition,<br/>smoke tests, health check"]
+    J1["Job test: pip install,<br/>python -m unittest,<br/>content checks, CREDITS.md"] --> J2["Job docker: build image,<br/>start website edition,<br/>smoke tests, health check"] --> J3["main only: push the image to<br/>ghcr.io/sghaier04mouhanned/kotozuki"]
   end
   subgraph CD["Delivery (Planned, roadmap Day 15)"]
     direction LR
-    P["Push image to a registry"] --> S["Pull and restart on the server<br/>docker compose up -d"] --> B["Smoke test, back up data/"]
+    S["Pull and restart on the server<br/>docker compose pull + up -d"] --> B["Smoke test via /api/health, back up data/"]
   end
   DEV --> CI
   CI -. "on main" .-> CD
 ```
 
-**Continuous integration (Implemented).** `.github/workflows/ci.yml` runs on every push to `main` and every pull request, on `ubuntu-24.04`, with read-only repository permissions and older runs of the same branch cancelled:
+**Continuous integration (Implemented).** `.github/workflows/ci.yml` runs on every push to `main` and every pull request, on `ubuntu-24.04`, with read-only repository permissions (the `docker` job may also write packages, to publish the image) and older runs of the same branch cancelled:
 
 | Job | Steps | Fails when |
 |---|---|---|
 | `test` | Python 3.12 with pip cache; `pip install -r requirements.txt`; `python -m unittest -v`; `python -m app.lessons`, `app.reading`, `app.listening`, `app.mock`, `app.words`; regenerate `CREDITS.md` and `git diff --exit-code` | A test fails, a content check reports problems, or `CREDITS.md` is out of date |
-| `docker` (after `test`) | `docker build`; run the image with `TUTOR_MODE=cloud`; check `/api/app` reports `website`, `/` is served, `/api/plan` returns `401`, `/docs` returns `404`, a cross-site `POST` returns `403`, and the container becomes `healthy`; print the container log | The image does not build or start, or any check above fails |
+| `docker` (after `test`) | `docker build` with the commit as `KOTOZUKI_VERSION`; run the image with `TUTOR_MODE=cloud`; check `/api/app` reports `website`, `/` is served, `/api/plan` returns `401`, `/docs` returns `404`, a cross-site `POST` returns `403`, `/api/health` reports the commit, a made-up `X-Forwarded-For` doesn't dodge the sign-in limit, and the container becomes `healthy`; print the container log; on a push to `main`, sign in to `ghcr.io` with the workflow's token and push the image as `latest` and `sha-<7 characters>` | The image does not build or start, any check above fails, or the push fails |
 
-The content checks need no downloaded dictionaries, so CI runs them on a clean machine. Delivery to a server (CD) is not automated yet.
+The content checks need no downloaded dictionaries, so CI runs them on a clean machine. The published image is private while the repository is (a server signs in with `docker login ghcr.io` and a token that can read packages); delivery to a server (CD) is not automated yet.
 
 ### 15.4 Deployment, migrations and rollback
 
-- **Deployment.** The local edition is "deployed" by pulling the repository and rerunning `run.bat`. The website edition will be deployed with `docker compose up -d --build` on the server (Article 2.3); no server exists yet and automated delivery is **Planned**.
+- **Deployment.** The local edition is "deployed" by pulling the repository and rerunning `run.bat`. The website edition will be deployed with `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published image, on the server (Article 2.3); dictionaries, kanji data and recordings are copied into the server's `data/` (they are not in the image), Whisper is installed with `python -m app.speech download` if wanted, and `/api/health` shows what is missing. No server exists yet and automated delivery is **Planned**.
 - **Environment variables.** Set in `.env` (Table 6); the website will need at least `TUTOR_MODE=cloud`, `TUTOR_DATA_DIR` and `GEMINI_API_KEY`.
 - **Database migrations.** Applied automatically: at start-up for the local database and on each website learner's first request (Article 5.8). Because they are additive, older code can usually still read a migrated database, but this is not tested.
 - **Rollback.** Code: revert or check out an earlier commit. Data (local): restore a daily copy from the Home page, which first saves the current database. Website data rollback is **Planned** together with server backups.
@@ -2268,7 +2269,7 @@ Environment variables are listed in Table 6. The following constants in code con
 | `first_byte_timeout` | 20 s Gemini, 180 s Ollama, 60 s stories | `llm.py`, `story.py` | Read timeout for model responses |
 | `temperature` | 0.6 | `llm.stream_chat` | Sampling temperature |
 | `SESSION_COOKIE` / `SESSION_DAYS` | `kotozuki_session` / 30 | `accounts.py` | Website session cookie and lifetime |
-| `PUBLIC_API` | `/api/app`, `/api/credits`, `/api/welcome`, the three `/api/auth/*` routes | `edition.py` | Routes open without a session |
+| `PUBLIC_API` | `/api/app`, `/api/health`, `/api/credits`, `/api/welcome`, the three `/api/auth/*` routes | `edition.py` | Routes open without a session |
 | `PRICES` | Plus US$9 a month, US$90 a year | `membership.py` | Shown on the landing page and the upgrade card |
 | `LINK_MINUTES` / `LINKS_PER_HOUR` | 15 / 5 | `accounts.py` | Sign-in link lifetime and per-address limit |
 | `desired_retention` | 0.9 | `srs.py` | FSRS target recall |
@@ -2318,7 +2319,8 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── welcome_api.py                  landing page data
 │   ├── legal_api.py, legal/            privacy policy and terms (Markdown)
 │   └── static/            index.html, app.js, style.css, logo.svg
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_kana_writing.py (python -m unittest)
+│   ├── health_api.py                   /api/health
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_kana_writing.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

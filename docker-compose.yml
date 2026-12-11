@@ -2,7 +2,8 @@
 # the HTTPS certificate for DOMAIN and forwards requests to the app.
 #
 #   cp .env.example .env        then set DOMAIN and GEMINI_API_KEY in .env
-#   docker compose up -d --build
+#   docker compose up -d --build                       build the app on the server, or
+#   docker compose pull && docker compose up -d        use the image CI publishes to GitHub
 #
 # Learner databases and other runtime data stay in ./data on the server.
 # ENV_FILE lets a test run use another settings file instead of .env.
@@ -11,6 +12,7 @@ name: kotozuki
 
 services:
   app:
+    image: ${KOTOZUKI_IMAGE:-ghcr.io/sghaier04mouhanned/kotozuki:latest}
     build: .
     restart: unless-stopped
     env_file: ${ENV_FILE:-.env}
@@ -20,14 +22,20 @@ services:
       VOICEVOX_URL: http://voicevox:50021
       TUTOR_ALLOWED_HOSTS: ${DOMAIN:?set DOMAIN in .env}
       TUTOR_PUBLIC_URL: https://${DOMAIN}
+      # Only Caddy may tell the app who a visitor is (X-Forwarded-For): its fixed address below.
+      FORWARDED_ALLOW_IPS: 172.30.57.10
     volumes:
       - ./data:/app/data
     depends_on:
       - voicevox
+    networks:
+      - kotozuki
 
   voicevox:
     image: voicevox/voicevox_engine:cpu-0.26.2
     restart: unless-stopped
+    networks:
+      - kotozuki
 
   caddy:
     image: caddy:2.11.8-alpine
@@ -43,7 +51,17 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - app
+      app:
+        condition: service_healthy  # no "502 Bad Gateway" while the app is still starting
+    networks:
+      kotozuki:
+        ipv4_address: 172.30.57.10  # fixed, so the app can trust this one address
+
+networks:
+  kotozuki:
+    ipam:
+      config:
+        - subnet: 172.30.57.0/24
 
 volumes:
   caddy_data:

@@ -18,7 +18,7 @@ from . import accounts, config, db, membership
 router = APIRouter(prefix="/api/app", tags=["app"])
 
 # API paths anyone may use on the website without signing in.
-PUBLIC_API = {"/api/app", "/api/credits", "/api/welcome", "/api/legal/privacy", "/api/legal/terms",
+PUBLIC_API = {"/api/app", "/api/health", "/api/credits", "/api/welcome", "/api/legal/privacy", "/api/legal/terms",
               "/api/auth/request", "/api/auth/verify", "/api/auth/logout"}
 
 # The signed-in learner's user id during a website request.
