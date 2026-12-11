@@ -14,11 +14,12 @@ set TUTOR_MODE=cloud
 set TUTOR_DATA_DIR=data\website-test
 set TUTOR_COOKIE_SECURE=0
 set TUTOR_PUBLIC_URL=http://127.0.0.1:8002
+set TUTOR_SIGNIN_LINK_ON_PAGE=1
 
 echo.
 echo  The website opens at http://127.0.0.1:8002
-echo  Type any email address there. No email is sent: the sign-in link
-echo  appears in this window ("Sign-in link for ..."). Copy it into the browser.
+echo  Type any email address there. No email is sent: the page shows an
+echo  "Open the sign-in link" button (the link is also printed in this window).
 echo  Close this window to stop the website.
 echo.
 start "" http://127.0.0.1:8002

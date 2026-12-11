@@ -804,6 +804,8 @@ kbd {
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow);
 }
 .account-label { margin: 0; color: var(--muted); font-size: .8rem; }
+.signin-test { margin: 0 0 1rem; padding: .9rem 1rem; border: 1px dashed var(--btn-border); border-radius: var(--radius); background: var(--accent-soft); }
+.signin-test p { margin: 0 0 .6rem; }
 .account-plan { margin: -.55rem 0 .8rem; font-size: .8rem; color: var(--muted); }
 .account-plan.plan-plus { color: var(--accent); font-weight: 600; }
 .account-email { margin: .15rem 0 .8rem; font-weight: 600; overflow-wrap: anywhere; }

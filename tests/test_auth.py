@@ -118,6 +118,15 @@ class SignIn(unittest.TestCase):
         self.assertNotIn(token, stored)
         self.assertIn(accounts._hash(token), stored)
 
+    def test_link_shows_on_the_page_only_when_testing_on_this_computer(self):
+        ask = lambda: browser().post("/api/auth/request", json={"email": f"t-{time.time_ns()}@example.com"}).json()
+        with mock.patch("app.mailer.send_sign_in_link"):
+            self.assertNotIn("link", ask())  # the real website: only the email has it
+            with mock.patch.dict(os.environ, {"TUTOR_SIGNIN_LINK_ON_PAGE": "1"}):
+                self.assertNotIn("link", ask())  # still a public address: never on the page
+                with mock.patch.dict(os.environ, {"TUTOR_PUBLIC_URL": "http://127.0.0.1:8002"}):
+                    self.assertTrue(ask()["link"].startswith("http://127.0.0.1:8002/api/auth/verify?token="))
+
     def test_local_edition_has_no_sign_in(self):
         with mock.patch.object(config, "CLOUD", False):
             local = TestClient(app, base_url="http://127.0.0.1:8000")

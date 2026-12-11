@@ -5279,9 +5279,9 @@ async function renderSignIn(email = "") {
     error.textContent = "";
     try {
       const address = input.value.trim();
-      await api.post("/api/auth/request", { email: address });
+      const sent = await api.post("/api/auth/request", { email: address });
       account.notice = null;
-      showLinkSent(address);
+      showLinkSent(address, sent.link);
     } catch (err) {
       error.textContent = err.message;
       submit.disabled = false;
@@ -5297,7 +5297,7 @@ async function renderSignIn(email = "") {
   input.focus();
 }
 
-function showLinkSent(email) {
+function showLinkSent(email, testLink) {
   const body = $("#signin-body");
   const status = el("p", { class: "muted signin-status", role: "status" });
   const again = el("button", { class: "btn", type: "button" });
@@ -5321,12 +5321,19 @@ function showLinkSent(email) {
     wait = 30;
     showWait();
     try {
-      await api.post("/api/auth/request", { email });
+      const sent = await api.post("/api/auth/request", { email });
       status.textContent = "Another link is on its way. Use the newest one.";
+      if (sent.link) { testBox.hidden = false; testBox.replaceChildren(testLinkButton(sent.link)); }
     } catch (err) { status.textContent = err.message; }
   });
+  // run-website.bat only: no email is sent on this computer, so the link is right here.
+  const testLinkButton = link => el("a", { class: "btn btn-primary", href: link }, el("span", { class: "arrow" }, "Open the sign-in link"));
+  const testBox = el("div", { class: "signin-test", hidden: !testLink },
+    el("p", {}, el("strong", {}, "Testing on this computer: "), "no email is sent, so here is the link."),
+    testLink ? testLinkButton(testLink) : "");
   body.replaceChildren(
     signInHead("Check your email"),
+    testBox,
     el("p", {}, "We sent a sign-in link to ", el("strong", {}, email), ". It works once, for the next 15 minutes."),
     el("p", { class: "muted" }, "Open it on this device or another one. If you open it in this browser, this page carries on by itself."),
     el("div", { class: "btn-row" }, again,

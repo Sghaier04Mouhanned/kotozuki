@@ -19,6 +19,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from urllib.parse import urlsplit
+
 from . import accounts, config, limits, mailer
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -44,6 +46,13 @@ def _secure_cookie() -> bool:
     return os.getenv("TUTOR_COOKIE_SECURE", "1") != "0"
 
 
+def _link_on_page() -> bool:
+    """run-website.bat: trying the website on this computer, where no email is sent, the page
+    shows the sign-in link itself. Only ever for a site whose public address is this computer."""
+    host = urlsplit(os.getenv("TUTOR_PUBLIC_URL", "")).hostname
+    return os.getenv("TUTOR_SIGNIN_LINK_ON_PAGE") == "1" and host in ("127.0.0.1", "localhost", "::1")
+
+
 class SignInRequest(BaseModel):
     email: str = Field(max_length=254)
 
@@ -54,9 +63,11 @@ def request_link(body: SignInRequest, request: Request):
     if not _EMAIL.match(email):
         raise HTTPException(400, "That doesn't look like an email address.")
     token = accounts.create_sign_in_link(email)
-    if token:
-        mailer.send_sign_in_link(email, f"{public_url(request)}/api/auth/verify?token={token}")
-    return {"ok": True, "message": SENT}
+    if not token:
+        return {"ok": True, "message": SENT}
+    link = f"{public_url(request)}/api/auth/verify?token={token}"
+    mailer.send_sign_in_link(email, link)
+    return {"ok": True, "message": SENT, **({"link": link} if _link_on_page() else {})}
 
 
 @router.get("/verify", dependencies=[Depends(website_only), limits.limit("signin-link")])

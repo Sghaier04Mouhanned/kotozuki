@@ -342,7 +342,8 @@ each other's data.
 
 Double-click `run-website.bat`. It opens the website edition at http://127.0.0.1:8002 with its
 own data in `data/website-test`, so the local app's progress isn't touched. Type any email
-address: nothing is sent, and the sign-in link appears in the black window. Sensei uses the
+address: nothing is sent, and the page shows an "Open the sign-in link" button (the link is
+also printed in the black window). Sensei uses the
 Gemini key in `.env`, so replies cost a little, as they will on the real website.
 
 ## Run the website with Docker
