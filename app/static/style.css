@@ -1159,3 +1159,59 @@ kbd {
 .listen-text .jp-line p { margin: 0; }
 .listen-text .en { color: var(--muted); font-size: .88rem; }
 @media (max-width: 640px) { .listen-line { grid-template-columns: 1fr auto; } .listen-who { grid-column: 1 / -1; padding: 0; } }
+
+/* ---------- website: the landing page for signed-out visitors ---------- */
+.welcome-sky { min-height: 440px; padding-bottom: 9rem; }
+.welcome-note { margin: 1.1rem 0 0; font-size: .85rem; color: #cfcbe0; }
+.welcome-section { margin: 3.5rem 0 0; scroll-margin-top: 6rem; }  /* clear of the sticky top bar */
+.welcome-head { text-align: center; max-width: 40rem; margin: 0 auto 1.6rem; }
+.welcome-head h2 { font-size: 2rem; margin: 0 0 .5rem; }
+.welcome-head p { margin: 0; color: var(--muted-page); }
+.welcome-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
+.welcome-feature {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 1.2rem 1.25rem; box-shadow: var(--shadow);
+}
+.welcome-feature h3 { margin: .7rem 0 .35rem; font-size: 1.1rem; }
+.welcome-feature p { margin: 0; color: var(--muted); font-size: .95rem; }
+.welcome-mark {
+  display: inline-grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 10px;
+  background: var(--accent-soft); color: var(--accent); font-size: 1.25rem; font-weight: 500;
+}
+.welcome-period { display: flex; justify-content: center; margin-bottom: 1.1rem; }
+.plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem; max-width: 50rem; margin: 0 auto; }
+.plan {
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 1.5rem; box-shadow: var(--shadow);
+}
+.plan h3 { margin: 0; font-size: 1.3rem; }
+.plan-plus { border-color: var(--btn-border); background: linear-gradient(180deg, rgba(191, 147, 236, .1), var(--surface) 60%); }
+.plan .upgrade-badge { margin-bottom: .3rem; }
+.plan:not(.plan-plus) .upgrade-badge { color: var(--muted); }
+.price { margin: .6rem 0 0; }
+.price-amount { font-family: var(--serif); font-size: 2.4rem; font-weight: 500; letter-spacing: -0.02em; }
+.price-per { color: var(--muted); }
+.price-sub { margin: .1rem 0 0; color: var(--muted); font-size: .88rem; min-height: 1.4em; }
+.plan-list { margin: 1.1rem 0 1.4rem; padding-left: 1.2rem; flex: 1; }
+.plan-list li { margin: .35rem 0; }
+.plan-note { margin: .6rem 0 0; font-size: .8rem; color: var(--muted); }
+.upgrade-price { margin: 0 0 .4rem; font-weight: 600; }
+.welcome-small { margin: 1rem 0 0; text-align: center; font-size: .85rem; color: var(--muted-page); }
+.welcome-faq { max-width: 44rem; margin-left: auto; margin-right: auto; }
+.faq { border-bottom: 1px solid var(--border); padding: .9rem .25rem; }
+.faq summary { cursor: pointer; font-weight: 500; }
+.faq summary:hover { color: var(--accent); }
+.faq p { margin: .6rem 0 0; color: var(--muted-page); }
+.welcome-end { text-align: center; margin: 3.5rem auto 1rem; padding: 2.5rem 1.25rem; border-top: 1px solid var(--border); }
+.welcome-end h2 { font-size: 2rem; margin: 0 0 .5rem; }
+.welcome-end > p:first-of-type { margin: 0 0 1.3rem; color: var(--muted-page); }
+@media (max-width: 640px) {
+  .welcome-sky { padding-bottom: 7rem; }
+  .welcome-section { margin-top: 2.5rem; }
+  .welcome-head h2, .welcome-end h2 { font-size: 1.6rem; }
+}
+
+/* Until boot() knows the edition and who is signed in, show no view: website visitors would
+   otherwise glimpse the local app's home page before the landing page. Shown anyway after 3 s. */
+.booting main, .booting .topbar nav, .booting .account { visibility: hidden; animation: show-anyway 0s 3s forwards; }
+@keyframes show-anyway { to { visibility: visible; } }

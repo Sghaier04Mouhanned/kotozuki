@@ -345,6 +345,7 @@ const views = {
   pitch: renderPitch,
   talk: renderTalk,
   credits: renderCredits,
+  welcome: renderWelcome,
   signin: renderSignIn,
   account: renderAccountPage,
   about: renderAbout,
@@ -358,10 +359,11 @@ function route() {
   // "#lessons/n5-03" -> view "lessons", argument "n5-03"
   const [hashName, ...rest] = location.hash.slice(1).split("/");
   let name = views[hashName] ? hashName : "home";
-  // The website shows the sign-in page until a learner is signed in; the credits stay public.
+  // Signed-out website visitors see the landing page, the sign-in page (straight away when it has
+  // something to tell them, e.g. "your session has ended") and the credits.
   const signedOut = account.website && !account.signedIn;
-  if (signedOut && name !== "credits") name = "signin";
-  else if (name === "signin" && !signedOut) name = "home";
+  if (signedOut && !["credits", "signin", "welcome"].includes(name)) name = account.notice ? "signin" : "welcome";
+  else if ((name === "signin" || name === "welcome") && !signedOut) name = "home";
   else if (name === "account" && !account.website) name = "home";  // the local app has no account
   document.body.classList.toggle("signed-out", signedOut);
   document.body.classList.toggle("on-signin", name === "signin");
@@ -435,7 +437,7 @@ function seeded(seed) {
 
 // One cloud band as SVG: puffs repeated across two widths so the CSS drift can
 // loop seamlessly; a turbulence filter roughens the edges like brush strokes.
-function cloudBand(name, seed, { base, light, puffs, top }) {
+function cloudBand(name, seed, { base, light, puffs, top }, id = `paint-${name}`) {
   const rnd = seeded(seed);
   const shapes = [];
   for (let i = 0; i < puffs; i++) {
@@ -447,33 +449,37 @@ function cloudBand(name, seed, { base, light, puffs, top }) {
     }
   }
   return `<svg viewBox="0 0 2000 300" preserveAspectRatio="none" focusable="false">
-    <defs><filter id="paint-${name}" x="-5%" y="-20%" width="110%" height="140%">
+    <defs><filter id="${id}" x="-5%" y="-20%" width="110%" height="140%">
       <feTurbulence type="fractalNoise" baseFrequency="0.009 0.035" numOctaves="3" seed="${seed}"/>
       <feDisplacementMap in="SourceGraphic" scale="34"/>
       <feGaussianBlur stdDeviation="2.2"/>
     </filter></defs>
-    <g filter="url(#paint-${name})">${shapes.join("")}<rect x="0" y="${top + 120}" width="2000" height="${300 - top - 120}" fill="${base}"/></g>
+    <g filter="url(#${id})">${shapes.join("")}<rect x="0" y="${top + 120}" width="2000" height="${300 - top - 120}" fill="${base}"/></g>
   </svg>`;
 }
 
+// Paints every night sky on the page (home, and the website's landing page) once.
 function paintSky() {
-  const stars = $("#sky-stars");
-  if (!stars || stars.childElementCount) return;
-  const rnd = seeded(7);
-  for (let i = 0; i < 110; i++) {
-    const size = rnd() < 0.85 ? 1 + rnd() * 1.2 : 2 + rnd() * 1.2;
-    stars.append(el("span", { class: "star", style:
-      `left:${(rnd() * 100).toFixed(2)}%;top:${(rnd() * 100).toFixed(2)}%;width:${size.toFixed(1)}px;height:${size.toFixed(1)}px;` +
-      `--o:${(0.35 + rnd() * 0.6).toFixed(2)};--t:${(3 + rnd() * 5).toFixed(1)}s;--d:${(-rnd() * 8).toFixed(1)}s` }));
-  }
   const layers = {
     back: { base: "#4e5d8c", light: "#6f7fb3", puffs: 16, top: 40 },   // slate blue
     mid: { base: "#6b5a9e", light: "#9481c4", puffs: 14, top: 90 },    // muted violet
     front: { base: "#b47f9f", light: "#dcaac3", puffs: 12, top: 150 }, // dusty pink
   };
-  document.querySelectorAll(".cloud-layer").forEach((node, i) => {
-    const name = node.dataset.layer;
-    node.innerHTML = cloudBand(name, 11 + i * 17, layers[name]);
+  document.querySelectorAll(".sky").forEach((sky, n) => {
+    const stars = sky.querySelector(".stars");
+    if (!stars || stars.childElementCount) return;
+    const rnd = seeded(7);
+    for (let i = 0; i < 110; i++) {
+      const size = rnd() < 0.85 ? 1 + rnd() * 1.2 : 2 + rnd() * 1.2;
+      stars.append(el("span", { class: "star", style:
+        `left:${(rnd() * 100).toFixed(2)}%;top:${(rnd() * 100).toFixed(2)}%;width:${size.toFixed(1)}px;height:${size.toFixed(1)}px;` +
+        `--o:${(0.35 + rnd() * 0.6).toFixed(2)};--t:${(3 + rnd() * 5).toFixed(1)}s;--d:${(-rnd() * 8).toFixed(1)}s` }));
+    }
+    // Filter ids are per sky: a sky in a hidden view can't lend its filters to a visible one.
+    sky.querySelectorAll(".cloud-layer").forEach((node, i) => {
+      const name = node.dataset.layer;
+      node.innerHTML = cloudBand(name, 11 + i * 17, layers[name], `paint-${name}-${n}`);
+    });
   });
 }
 
@@ -5294,6 +5300,118 @@ async function renderAbout() {
   if (firstTime) name.focus();
 }
 
+/* ================= welcome (the website's landing page, signed out) ================= */
+
+const money = (amount, currency) => new Intl.NumberFormat("en-US",
+  { style: "currency", currency, minimumFractionDigits: amount % 1 ? 2 : 0 }).format(amount);
+const thousands = n => n.toLocaleString("en-US");
+let welcomeData = null;
+
+// "See plans" and similar buttons scroll to a section of the page (they're not routes).
+document.addEventListener("click", e => {
+  const button = e.target.closest("[data-scroll-to]");
+  if (button) document.getElementById(button.dataset.scrollTo)?.scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
+async function renderWelcome() {
+  paintSky();
+  welcomeData ||= await api.get("/api/welcome");
+  const { counts: n, plans, prices, source } = welcomeData;
+  const price = prices.plus;
+  const startFree = (label = "Start free") => el("a", { class: "btn btn-primary", href: "#signin" }, el("span", { class: "arrow" }, label));
+  const head = (title, text) => el("div", { class: "welcome-head fade-up" }, el("h2", {}, title), text ? el("p", {}, text) : "");
+  const card = (mark, title, text, jp = true) => el("div", { class: "welcome-feature fade-up" },
+    el("span", { class: "welcome-mark", lang: jp ? "ja" : null, "aria-hidden": "true" }, mark),
+    el("h3", {}, title), el("p", {}, text));
+
+  const study = el("section", { class: "welcome-section" },
+    head("Everything for the exam, free", "Study every day without paying anything. Your progress is saved to your account, on any device."),
+    el("div", { class: "welcome-grid" },
+      card("文", "Grammar lessons", `${n.lessons} lessons from N5 to N1, each with example sentences you can hear, then say back to check your pronunciation.`),
+      card("復", "Reviews that stick", "Spaced repetition brings each card back just before you would forget it, so a few minutes a day add up."),
+      card("あ", "Kana", "Hiragana and katakana with stroke-order animations, a writing pad that checks your strokes, and practice modes."),
+      card("字", "Words and kanji", `${thousands(n.words)} JLPT words${n.kanji ? ` and ${thousands(n.kanji)} kanji` : ""}, with readings, example sentences and stroke order.`),
+      card("聴", "Reading and listening", `${n.reading} reading passages and ${n.listening} listening exercises in natural voices, plus timed mock tests for every level.`),
+      card("音", "Pitch accent", "Hear where the pitch rises and falls, record yourself, and see your melody drawn over the model voice, mora by mora.")));
+
+  const sensei = el("section", { class: "welcome-section" },
+    head("Sensei, when you want a teacher",
+      `A patient AI teacher that knows your level. Free learners get ${plans.free.sensei} replies and one story every day.`),
+    el("div", { class: "welcome-grid welcome-grid-3" },
+      card("💬", "Chat", "Ask anything about Japanese. Sensei answers at your level, explains why, and corrects the sentences you write.", false),
+      card("🎙", "Talk", `Speak Japanese out loud in ${n.scenes} everyday scenes, from ordering at a café to checking in at a hotel, and hear Sensei answer.`, false),
+      card("📖", "Stories", "A new short story each day, written with the words you already know, and questions to check you understood.", false)));
+
+  // Pricing: the free plan, and Plus by the month or the year.
+  let yearly = false;
+  const monthsFree = Math.round(12 - price.year / price.month);
+  const amount = el("p", { class: "price" });
+  const per = el("p", { class: "price-sub" });
+  const period = el("div", { class: "segmented", role: "group", "aria-label": "Billing period" });
+  const showPrice = () => {
+    amount.replaceChildren(el("span", { class: "price-amount" }, money(yearly ? price.year : price.month, price.currency)),
+      el("span", { class: "price-per" }, yearly ? " a year" : " a month"));
+    per.textContent = yearly ? `${money(price.year / 12, price.currency)} a month, paid once a year`
+      : `or ${money(price.year, price.currency)} a year${monthsFree > 0 ? `: ${monthsFree} months free` : ""}`;
+    period.querySelectorAll("button").forEach(b => {
+      const on = (b.dataset.period === "year") === yearly;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  };
+  period.append(...[["month", "Monthly"], ["year", "Yearly"]].map(([key, label]) =>
+    el("button", { type: "button", "data-period": key, onclick: () => { yearly = key === "year"; showPrice(); } }, label)));
+  showPrice();
+  const list = items => el("ul", { class: "plan-list" }, items.map(item => el("li", {}, item)));
+  const pricing = el("section", { class: "welcome-section", id: "pricing" },
+    head("Plans", "Start free. Upgrade only if you want more time with Sensei."),
+    el("div", { class: "welcome-period fade-up" }, period),
+    el("div", { class: "plans fade-up" },
+      el("div", { class: "plan" },
+        el("p", { class: "upgrade-badge" }, "For everyone"),
+        el("h3", {}, "Free"),
+        el("p", { class: "price" }, el("span", { class: "price-amount" }, money(0, price.currency)), el("span", { class: "price-per" }, " for good")),
+        el("p", { class: "price-sub" }, "No card needed"),
+        list([`All ${n.lessons} lessons, reviews, kana, words, kanji, reading, listening, pitch practice and mock tests`,
+          `${plans.free.sensei} Sensei replies a day, across chat, Talk and lesson practice`,
+          plans.free.story === 1 ? "One new story a day" : `${plans.free.story} new stories a day`,
+          "Download or delete your data whenever you like"]),
+        startFree()),
+      el("div", { class: "plan plan-plus" },
+        el("p", { class: "upgrade-badge" }, "Kotozuki Plus"),
+        el("h3", {}, "Plus"),
+        amount, per,
+        list(["Everything in Free",
+          `Up to ${plans.plus.sensei} Sensei replies a day, across chat, Talk and lesson practice`,
+          "Several new stories a day",
+          "Cancel whenever you like"]),
+        el("button", { class: "btn btn-primary", type: "button", disabled: true }, "Plus is coming soon"),
+        el("p", { class: "plan-note" }, "Payments open soon. Start free now: your progress stays with you when you upgrade."))),
+    el("p", { class: "welcome-small fade-up" }, `Plus has a fair-use limit of ${plans.plus.sensei} replies a day. Prices in US dollars.`));
+
+  const faq = (q, ...a) => el("details", { class: "faq" }, el("summary", {}, q), el("p", {}, ...a));
+  const questions = el("section", { class: "welcome-section welcome-faq fade-up" },
+    head("Questions"),
+    faq("Do I need to install anything?",
+      "No. Kotozuki runs in your browser, on a computer or a phone. Speaking practice works best in Chrome, Edge or Safari."),
+    faq("What happens to my data?",
+      "Your progress is kept for your account only. From the Account page you can download all of it, or delete your account ",
+      "and everything in it, whenever you like. Recordings are used once to understand you and never kept."),
+    faq("Why is Sensei the paid part?",
+      "Each of Sensei's replies is written by an AI model that we pay for. Everything else runs on our own server, so it stays free."),
+    faq("Can I run Kotozuki myself?",
+      "Yes. Kotozuki is open source (AGPL-3.0). The local edition runs on your own computer, with your own AI key. ",
+      el("a", { href: source, target: "_blank", rel: "noopener" }, "See the source code"), "."));
+
+  $("#welcome-body").replaceChildren(study, sensei, pricing, questions,
+    el("section", { class: "welcome-end fade-up" },
+      el("h2", {}, "Ready when you are"),
+      el("p", {}, "Sign in with your email and start with today's first lesson."),
+      startFree(),
+      el("p", { class: "welcome-small" }, "Built on open dictionaries, voices and fonts: ", el("a", { href: "#credits" }, "see the credits"), ".")));
+  observeReveals();
+}
+
 /* ================= credits ================= */
 
 async function renderCredits() {
@@ -5336,6 +5454,7 @@ const signInHead = (title, text) => el("div", { class: "signin-head" },
 async function renderSignIn(email = "") {
   const body = $("#signin-body");
   const notice = SIGN_IN_NOTICES[account.notice];
+  account.notice = null;  // said once: afterwards the visitor's links lead to the landing page again
   const error = el("p", { class: "feedback bad signin-error", role: "alert" });
   const input = el("input", { class: "signin-input", type: "email", name: "email", autocomplete: "email",
     required: true, maxlength: 254, placeholder: "you@example.com", value: email, "aria-label": "Email address" });
@@ -5347,7 +5466,6 @@ async function renderSignIn(email = "") {
     try {
       const address = input.value.trim();
       const sent = await api.post("/api/auth/request", { email: address });
-      account.notice = null;
       showLinkSent(address, sent.link);
     } catch (err) {
       error.textContent = err.message;
@@ -5360,7 +5478,8 @@ async function renderSignIn(email = "") {
       "Enter your email and we'll send you a link. No password to remember: the first link also creates your account."),
     notice ? el("p", { class: `signin-notice ${notice[0]}`, role: "status" }, notice[1]) : "",
     form, error,
-    el("p", { class: "hint" }, "Your progress is saved to your account, so you can carry on from any device."));
+    el("p", { class: "hint" }, "Your progress is saved to your account, so you can carry on from any device. ",
+      el("a", { href: "#welcome" }, "What's in Kotozuki?")));
   input.focus();
 }
 
@@ -5446,7 +5565,7 @@ function renderAccount() {
   slot.hidden = !account.website;
   if (!account.website) return;
   if (!account.signedIn) {
-    slot.replaceChildren(el("a", { class: "btn btn-primary account-signin", href: "#home" }, "Sign in"));
+    slot.replaceChildren(el("a", { class: "btn btn-primary account-signin", href: "#signin" }, "Sign in"));
     return;
   }
   const menu = el("div", { class: "account-menu", id: "account-menu", hidden: true },
@@ -5526,10 +5645,12 @@ function plusFeatures() {
 
 // Shown when the free plan's daily taste runs out (message from the server), and on the account page.
 function upgradeCard(message) {
+  const price = allowance.now?.prices?.plus;
   return el("div", { class: "upgrade-card", role: "status" },
     el("p", { class: "upgrade-badge" }, "Kotozuki Plus"),
     el("h3", {}, "Keep learning with Sensei"),
     message ? el("p", { class: "upgrade-why" }, message) : "",
+    price ? el("p", { class: "upgrade-price" }, `${money(price.month, price.currency)} a month, or ${money(price.year, price.currency)} a year`) : "",
     plusFeatures(),
     el("button", { class: "btn btn-primary", type: "button", disabled: true }, "Plus is coming soon"),
     el("p", { class: "muted upgrade-note" }, "Payments aren't open yet. Until then, your free replies and story come back every day."));
@@ -5644,6 +5765,7 @@ async function boot() {
   window.addEventListener("hashchange", route);
   syncToggles();
   route();
+  document.body.classList.remove("booting");
 }
 
 boot();

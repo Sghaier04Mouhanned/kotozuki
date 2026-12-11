@@ -28,6 +28,10 @@ PLANS = {
 }
 DEFAULT = "free"
 
+# What Plus costs, shown on the landing page and the upgrade card. The Polar products (roadmap
+# Day 17) must charge the same: change both together.
+PRICES = {"plus": {"currency": "USD", "month": 9, "year": 90}}
+
 
 def plan_of(user_id: int | None) -> str:
     if user_id is None:

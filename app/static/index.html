@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kotozuki · Japanese for the JLPT</title>
+  <meta name="description" content="Free JLPT lessons, reviews, kana, kanji, reading and listening from N5 to N1, and Sensei, a patient AI teacher you can write to or talk with.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:wght@500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
@@ -11,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
   <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body class="booting">
   <header class="topbar">
     <a class="brand" href="#home"><img class="brand-logo" src="/static/logo.svg" alt="" width="28" height="28"><span>Kotozuki <span class="brand-jp" lang="ja">言月</span></span></a>
     <nav class="nav" aria-label="Main">
@@ -287,6 +288,31 @@
     </section>
 
     <!-- SIGN IN (website only) -->
+    <!-- WELCOME (the website's landing page for signed-out visitors; the sections are added by app.js) -->
+    <section class="view" id="view-welcome" hidden>
+      <div class="hero welcome-hero">
+        <div class="sky-box welcome-sky">
+          <div class="sky" aria-hidden="true">
+            <div class="stars"></div>
+            <div class="cloud-layer layer-back" data-layer="back"></div>
+            <div class="cloud-layer layer-mid" data-layer="mid"></div>
+            <div class="cloud-layer layer-front" data-layer="front"></div>
+          </div>
+          <div class="hero-copy">
+            <h1 class="hero-title">Your quiet path to the&nbsp;JLPT</h1>
+            <p class="hero-text">Lessons, reviews, reading and listening from N5 to N1, free. And Sensei, a
+              <span class="underline">patient</span> teacher you can write to or talk with, whenever you want more.</p>
+            <div class="hero-actions">
+              <a class="btn btn-primary" href="#signin"><span class="arrow">Start free</span></a>
+              <button class="btn" type="button" data-scroll-to="pricing">See plans</button>
+            </div>
+            <p class="welcome-note">No password and no card: sign in with a link sent to your email.</p>
+          </div>
+        </div>
+      </div>
+      <div id="welcome-body"></div>
+    </section>
+
     <section class="view" id="view-signin" hidden>
       <div class="panel signin" id="signin-body"></div>
     </section>

@@ -42,7 +42,7 @@ def account(request: Request):
 @router.get("/allowance")
 def allowance(request: Request):
     user, _token = _signed_in(request)
-    return {**usage.allowance(user), "plans": membership.PLANS}
+    return {**usage.allowance(user), "plans": membership.PLANS, "prices": membership.PRICES}
 
 
 @router.post("/sign-out-others")
