@@ -28,6 +28,7 @@ Dates are a target, not a promise: a day that runs over simply moves the rest.
 | 9 | Sun 13 Dec | Pre-render all fixed audio (lessons, listening, reading, pitch models) to static files so the website does not need the voice engine for them | Dev |
 | 10 | Mon 14 Dec | Speech recognition in the browser for free features; try sending Talk audio straight to Gemini; keep Whisper for the local app | Dev |
 | — | this week | Talk to an accountant about SUARL + Startup Label; open a Polar account (check Tunisian payouts) | You |
+| — | before Day 21 | Have the privacy policy and terms read by a lawyer; ask about declaring the processing of personal data to the INPDP (Organic Law 2004-63); choose the refund rule | You |
 
 ## Week 3 — Public pages and hosting
 
@@ -36,9 +37,9 @@ Dates are a target, not a promise: a day that runs over simply moves the rest.
 | 11 | Tue 15 Dec | Landing page for signed-out visitors; pricing section; credits link | Dev |
 | 12 | Wed 16 Dec | Privacy policy and terms drafts (18+ age rule, no recordings kept, data export/deletion; Talk recordings are sent to Google's Gemini to be written down, and the browser's own speech recognition sends the 🎤 sound to the browser's maker) for you to review | Dev + You |
 | 13 | Thu 17 Dec | Production extras for the Docker setup: a health route that checks the databases and VOICEVOX, Whisper model setup, trusted proxy settings for the per-IP limits, image published to GitHub's registry | Dev |
-| 14 | Fri 18 Dec | Server backups: nightly copies of `data/users`, `accounts.db` and `secret.key` (it keys the usage records) to off-site storage, plus a written restore drill | Dev |
-| 15 | Sat 19 Dec | Rent the server, point the domain, deploy the beta, smoke-test everything; real email sending (Resend); automatic delivery (CD): a green CI run on `main` updates the server | Dev + You |
-| 16 | Sun 20 Dec | Structured logs and error tracking; fix what the beta shows | Dev |
+| 14 | Fri 18 Dec | Server backups: nightly copies of `data/users`, `accounts.db` and `secret.key` (it keys the usage records) to off-site storage, plus a written restore drill; backups deleted after the number of days the privacy policy states | Dev |
+| 15 | Sat 19 Dec | Rent the server, point the domain, deploy the beta, smoke-test everything; real email sending (Resend); automatic delivery (CD): a green CI run on `main` updates the server; fill in every `[TO FILL: …]` of `app/legal/privacy.md` and `terms.md` (the pages say "Draft" until then) | Dev + You |
+| 16 | Sun 20 Dec | Structured logs and error tracking, kept at most 30 days as the privacy policy says; fix what the beta shows | Dev |
 
 ## Week 4 — Payments and growth
 
@@ -85,3 +86,4 @@ weekly fixes from feedback, then the July 2027 JLPT season.
 | 9 | Done: `python -m app.audio` records every fixed text (kana, lessons, reading, listening with each role's voice, pitch lines and their accent analysis, words, kanji: about 23,000 recordings) to small MP3s in `data/audio` that play without the engine; listening and pitch practice work without it (checked on a test site with no engine: pitch score 100 on the model audio); lessons, reading, listening, pitch and kana recorded (about 4,400); words and kanji (about 19,000, 6–8 h on this PC) still to record; 75 tests pass | see git log |
 | 10 | Done: on the website the 🎤 buttons (lesson shadowing, Sensei's composer) use the browser's own speech recognition, with the words shown as you speak (Whisper only for browsers without it); Talk turns go to Gemini Flash-Lite (`/api/speech/hear`): every recorded test sentence written correctly in 2–3 s (Flash took 6–19 s), about 150 tokens a turn, counted in the day's allowance but not as a reply; the local app keeps Whisper; checked on a test site; 85 tests pass | see git log |
 | 11 | Done: landing page for signed-out visitors (night-sky hero, the six study features with real counts, Sensei, plans, questions, credits link) from a public `/api/welcome`; Plus priced at $9 a month or $90 a year (`membership.PRICES`, also on the upgrade card; "coming soon" until Day 17); sign-in notices shown once; no glimpse of the local home page while the page starts; local app unchanged; checked in the browser on desktop and phone; 89 tests pass | see git log |
+| 12 | Done: privacy policy and terms of use drafts in plain English (`app/legal/*.md`, public pages `#privacy` and `#terms` from `/api/legal/…`), covering the 18+ rule, what is kept and for how long, no recordings kept, Talk audio to Gemini, the browser's own speech recognition, the services used, download and deletion, Plus renewal and cancellation; your details marked `[TO FILL: …]` with a "Draft" banner until filled; links from the footer, sign-in form ("18 or older and agree"), landing page and Account page; deleted data now overwritten in the website's databases (`secure_delete`), so a deleted chat isn't left inside "Download my data"; tests tie the policy's numbers to the code; 96 tests pass | see git log |

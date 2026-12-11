@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.12 |
+| **Document version** | 1.13 |
 | **Document date** | 8 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
@@ -33,6 +33,7 @@
 | 1.10 | 2026-12-10 | Project maintainer | Pre-rendered audio for fixed content (`app/audio.py`, `data/audio/`): MP3 recordings and pitch analyses that play without the VOICEVOX engine; `prerendered` in `/api/tts/status`; listening and pitch work without the engine; Articles 1, 2, 3, 5, 6, 7, 8, 12, 14 and 15 updated. |
 | 1.11 | 2026-12-11 | Project maintainer | Speech recognition per edition: on the website the 🎤 buttons use the browser's own recognition and Talk turns are written down by Gemini Flash-Lite (`POST /api/speech/hear`, `llm.transcribe`); the local edition keeps Whisper; `mic` and `talk` in `/api/speech/status`; Articles 1, 2, 6, 7, 8, 11, 12, 14 and 15 updated. |
 | 1.12 | 2026-12-11 | Project maintainer | Landing page for signed-out website visitors (`welcome` view, public `GET /api/welcome`, `app/welcome_api.py`) with the study features, Sensei, plans and prices (`membership.PRICES`: Plus $9 a month or $90 a year), questions and a credits link; the upgrade card shows the price; views hidden until start-up has routed; Articles 1, 3, 5, 6, 12, 14, 15 and 17 updated. |
+| 1.13 | 2026-12-11 | Project maintainer | Privacy policy and terms of use drafts (`app/legal/*.md`), public pages `#privacy` and `#terms` (`GET /api/legal/{name}`, `app/legal_api.py`), age and acceptance line on the sign-in form; `PRAGMA secure_delete` on the website's databases; Articles 1, 3, 5, 6, 11, 12, 13, 15 and 17 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -417,7 +418,7 @@ flowchart LR
 |---|---|---|
 | `/` | `app/main.py::index` → `static/index.html` | Public |
 | `/static/*` | Starlette `StaticFiles` (`app/static/`) | Public |
-| `/api/app`, `/api/credits`, `/api/welcome`, `/api/auth/request`, `/api/auth/verify`, `/api/auth/logout` | `app/edition.py`, `app/credits_api.py`, `app/welcome_api.py`, `app/auth_api.py` | Public (`PUBLIC_API`) |
+| `/api/app`, `/api/credits`, `/api/welcome`, `/api/legal/privacy`, `/api/legal/terms`, `/api/auth/request`, `/api/auth/verify`, `/api/auth/logout` | `app/edition.py`, `app/credits_api.py`, `app/welcome_api.py`, `app/legal_api.py`, `app/auth_api.py` | Public (`PUBLIC_API`) |
 | `/api/*` (all other 84 routes) | Routers in `app/*_api.py` | Valid session required (`401` otherwise) |
 | `/docs`, `/redoc`, `/openapi.json` | FastAPI's built-in API documentation | Not served (disabled when `TUTOR_MODE=cloud`, since v1.1) |
 | `/favicon.ico` | `app/main.py::favicon` → `static/logo.svg` | Public |
@@ -505,6 +506,7 @@ Only a development environment exists: the maintainer's PC, which is also the pr
 | `tts.py` / `tts_api.py` (176 / 68) | httpx, subprocess | VOICEVOX process control and cached synthesis | VOICEVOX | Disk cache, child process |
 | `backup_api.py` (171) | sqlite3 backup API | Daily copies, download, restore | `db` | `data/backups` |
 | `credits.py` / `credits_api.py` (121 / 22) | — | Credits page data and `CREDITS.md` generation | `tts`, `listening` | Static |
+| `legal_api.py` (35) | — | Privacy policy and terms (`app/legal/*.md`) with a `draft` flag | — | Reads the files on each request |
 | `welcome_api.py` (30) | — | Landing page data: content counts, plans, prices, source link | `lessons`, `words`, `kanji`, `reading`, `listening`, `talk`, `membership`, `credits` | Counts cached per process |
 | `checks.py` (172) | — | Kana↔romaji consistency, "appears in" matching | — | Cached table |
 | Front end (`app/static/`) | HTML, CSS, vanilla JS | 18 hash-routed views, audio, recording, charts | REST API | `localStorage` preferences |
@@ -551,6 +553,7 @@ Each router follows the same pattern: Pydantic request models with explicit limi
 | `backup_api` | `/api/backup` | Backup list, download, restore (local only) | Restore validates the file and saves a safety copy first. |
 | `credits_api` | `/api/credits` | Credits page data with the voices in use | Public on the website. |
 | `welcome_api` | `/api/welcome` | Landing page data | Public on the website. |
+| `legal_api` | `/api/legal/{privacy,terms}` | Privacy policy and terms of use | Public on the website. |
 | `account_api` | `/api/account` | Website account page: account facts and plan, today's AI allowance, signing out other devices, deleting the account | Website only (`404` locally); deletion requires the learner's own address. |
 | `profile_api` | `/api/profile` | The learner's questionnaire answers, which shape Sensei | Both editions; the website asks before Sensei first opens (`ask`). |
 
@@ -612,6 +615,8 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 **Start-up and the website.** `boot()` asks `GET /api/app` for the edition before the first `route()`. In the local edition nothing else changes (the `signin` view cannot be reached). On the website, while no learner is signed in, `route()` shows the `welcome` landing page (v1.12) for every hash except `#signin` and `#credits`, or the `signin` view once when it has a notice to show (session ended, signed out, account deleted), and hides both navigation bars; the header's account slot shows the signed-in email (initial in a round button, full address in its menu, with **Sign out**). `boot()` also reads the `?signin=` value left by the server or by signing out (`done` shows a "Signed in as …" notice, `expired` and `out` show a message on the sign-in page) and removes it from the address bar. Until `boot()` has routed, `body.booting` keeps the views and navigation invisible (shown anyway after 3 s by a CSS animation), so website visitors never glimpse the local home page.
 
 **The landing page** (`renderWelcome`, website, signed out). A night-sky hero (the home page's painted sky; `paintSky()` paints every `.sky` on the page with its own SVG filter ids) with **Start free** (`#signin`) and **See plans**; six study features with counts from `GET /api/welcome`; Sensei's chat, Talk and stories with the free allowance; the plans with a monthly/yearly switch (Free; Plus with the price, "Plus is coming soon" until payments, roadmap Day 17); four questions; and a closing call to action with a link to the credits. Limits and prices come from `membership.PLANS` and `membership.PRICES`, so the page cannot promise other numbers than the ones enforced.
+
+**Privacy policy and terms of use** (v1.13, `renderLegal`, public). `#privacy` and `#terms` show `app/legal/privacy.md` and `terms.md`, which `legalHtml()` renders (headings, paragraphs, `- ` lists, tables that become one card per row on phones, bold, and `#`/`https:` links; text is escaped first). Details only the operator can give are written `[TO FILL: …]`; they are highlighted and, while any is left, a "Draft" banner says the text is not in force. The footer, the sign-in form ("By continuing, you confirm you're 18 or older and agree to the terms of use and the privacy policy"), the landing page's questions and the Account page link to them. `tests/test_legal.py` checks that the numbers the policy states (sign-in link minutes, session days, usage-record days) match the code.
 
 **Helpers.** `el(tag, attrs, ...children)` builds DOM nodes (skipping `null` children); every server call goes through `apiFetch`, which notices a `401` on the website and returns the page to sign-in with "Your session has ended"; `api.get/post/put/delete` wrap it and raise the server's `detail` message (marked `signedOut`, which `showError` ignores, for a `401`); `prefs` stores per-browser conveniences in `localStorage` inside `try/catch` (for example `furigana`, `review.writeKanji`, `words.level`).
 
@@ -1306,6 +1311,7 @@ The following tables list all 95 API routes, grouped by domain. "Website" gives 
 | GET | `/api/profile` | `profile_api.get_profile` | `{profile: answers\|{}\|null, ask: bool}`: `{}` = skipped, `null` = never asked; `ask` is true on the website until answered or skipped | Session |
 | PUT | `/api/profile` | `profile_api.put_profile` | Save `{name ≤40, level, reasons[], jlpt_goal, interests ≤200}` (all optional; `{}` skips); unknown choices → `422` | Session |
 | GET | `/api/credits` | `credits_api.get_credits` | Credits page data and the VOICEVOX voices in use | Public |
+| GET | `/api/legal/{name}` | `legal_api.legal` | `privacy` or `terms`: `{name, markdown, draft}`; other names `404` (`401` on the website, being outside `PUBLIC_API`) | Public |
 | GET | `/api/welcome` | `welcome_api.welcome` | Landing page data: `{counts: {lessons, words, kanji, reading, listening, scenes}, plans, prices, source}` | Public |
 | GET | `/api/llm/status` | `llm_status` | Providers, configured flags, current model, `locked` | Session |
 | GET | `/api/llm/models?provider=` | `llm_models` | Models offered by a provider | Local-only |
@@ -1891,6 +1897,7 @@ API keys are read from environment variables loaded from `.env` (`app/config.py`
 
 - **Per-learner databases** make cross-learner access impossible through the API (Article 7.4); `NoLearner` prevents writes without a learner context.
 - **Session tokens** are stored as SHA-256 hashes only.
+- **Deleted data is overwritten** on the website: learner databases and `accounts.db` use `PRAGMA secure_delete = ON` (v1.13), so a deleted chat, story or account is zeroed instead of lingering in free pages of the file that "Download my data" copies (tested). The local edition is unchanged.
 - **Recordings are not stored**; they are processed in memory and discarded.
 - **Data at rest is not encrypted** by the application; it relies on the host's disk and file permissions.
 - **Data in transit** is plain HTTP on loopback in the local edition; TLS for the website is **Planned** at the reverse proxy.
@@ -1973,7 +1980,7 @@ All storage is local disk under `data/` (Table 7). There is no object storage in
 
 ### 12.5 Retention and deletion
 
-Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_api._prune`). The speech cache has no automatic deletion. A website learner's file is deleted with their account (Article 7.3); there is no automatic deletion of inactive accounts. Deleting a learner's chats, words, mistakes or stories removes the rows immediately; SQLite space is reused but the file is not compacted (`VACUUM` is never run).
+Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_api._prune`). The speech cache has no automatic deletion. A website learner's file is deleted with their account (Article 7.3); there is no automatic deletion of inactive accounts. Deleting a learner's chats, words, mistakes or stories removes the rows immediately; SQLite space is reused but the file is not compacted (`VACUUM` is never run); on the website deleted content is zeroed (`secure_delete`, Article 11.4). The retention periods promised to website learners are in the privacy policy (`app/legal/privacy.md`): usage records lose the address hash after 7 days, sign-in link records go a day after expiry, server logs at most 30 days, backups after a period still to be set (roadmap Day 14).
 
 ## Article 13 — Testing and Quality Assurance
 
@@ -2180,7 +2187,7 @@ The product plan defines the next steps; none of them is implemented at the base
 
 | Step | Content | Status |
 |---|---|---|
-| 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Partial: sign-in, signed-out experience and landing page done; privacy and terms, hosting Planned |
+| 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Partial: sign-in, signed-out experience, landing page and privacy and terms drafts done (operator details to fill in, legal review pending); hosting Planned |
 | 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Partial: metering, limits, plans and the free taste done; payments Planned |
 | 4 | Server-rendered SEO pages for kanji, words and grammar; installable PWA; native-speaker content review | Planned |
 | — | Repeatable AI evaluation set; structured logging and error tracking; off-site encrypted backups (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
@@ -2309,8 +2316,9 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── backup_api.py                   backups (local edition)
 │   ├── credits.py, credits_api.py      credits page, CREDITS.md
 │   ├── welcome_api.py                  landing page data
+│   ├── legal_api.py, legal/            privacy policy and terms (Markdown)
 │   └── static/            index.html, app.js, style.css, logo.svg
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_kana_writing.py (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_kana_writing.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

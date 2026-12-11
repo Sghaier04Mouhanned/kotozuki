@@ -346,6 +346,8 @@ const views = {
   talk: renderTalk,
   credits: renderCredits,
   welcome: renderWelcome,
+  privacy: () => renderLegal("privacy"),
+  terms: () => renderLegal("terms"),
   signin: renderSignIn,
   account: renderAccountPage,
   about: renderAbout,
@@ -360,9 +362,11 @@ function route() {
   const [hashName, ...rest] = location.hash.slice(1).split("/");
   let name = views[hashName] ? hashName : "home";
   // Signed-out website visitors see the landing page, the sign-in page (straight away when it has
-  // something to tell them, e.g. "your session has ended") and the credits.
+  // something to tell them, e.g. "your session has ended"), the credits, privacy policy and terms.
   const signedOut = account.website && !account.signedIn;
-  if (signedOut && !["credits", "signin", "welcome"].includes(name)) name = account.notice ? "signin" : "welcome";
+  if (signedOut && !["credits", "signin", "welcome", "privacy", "terms"].includes(name)) {
+    name = account.notice ? "signin" : "welcome";
+  }
   else if ((name === "signin" || name === "welcome") && !signedOut) name = "home";
   else if (name === "account" && !account.website) name = "home";  // the local app has no account
   document.body.classList.toggle("signed-out", signedOut);
@@ -5392,11 +5396,14 @@ async function renderWelcome() {
   const faq = (q, ...a) => el("details", { class: "faq" }, el("summary", {}, q), el("p", {}, ...a));
   const questions = el("section", { class: "welcome-section welcome-faq fade-up" },
     head("Questions"),
+    faq("Who can use Kotozuki?",
+      "Anyone aged 18 or older. ", el("a", { href: "#terms" }, "The terms of use"), " explain the rest in plain words."),
     faq("Do I need to install anything?",
       "No. Kotozuki runs in your browser, on a computer or a phone. Speaking practice works best in Chrome, Edge or Safari."),
     faq("What happens to my data?",
       "Your progress is kept for your account only. From the Account page you can download all of it, or delete your account ",
-      "and everything in it, whenever you like. Recordings are used once to understand you and never kept."),
+      "and everything in it, whenever you like. Recordings are used once to understand you and never kept. ",
+      el("a", { href: "#privacy" }, "Read the privacy policy"), "."),
     faq("Why is Sensei the paid part?",
       "Each of Sensei's replies is written by an AI model that we pay for. Everything else runs on our own server, so it stays free."),
     faq("Can I run Kotozuki myself?",
@@ -5410,6 +5417,52 @@ async function renderWelcome() {
       startFree(),
       el("p", { class: "welcome-small" }, "Built on open dictionaries, voices and fonts: ", el("a", { href: "#credits" }, "see the credits"), ".")));
   observeReveals();
+}
+
+/* ================= privacy policy and terms (public) ================= */
+
+// app/legal/*.md: headings, paragraphs, "- " lists, tables, **bold** and [links](#credits or https://...).
+// Lines are joined into paragraphs; "[TO FILL: ...]" marks details still missing from a draft.
+function legalHtml(md) {
+  const inline = s => escapeHtml(s)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\[TO FILL:([^\]]*)\]/g, '<mark class="to-fill">[TO FILL:$1]</mark>')
+    .replace(/\[([^\]]+)\]\(((?:https:\/\/|#)[^)\s]+)\)/g, (_, label, href) =>
+      `<a href="${href}"${href.startsWith("#") ? "" : ' target="_blank" rel="noopener"'}>${label}</a>`);
+  return md.trim().split(/\n{2,}/).map(block => {
+    const lines = block.split("\n");
+    const heading = lines[0].match(/^(#{1,3})\s+(.*)$/);
+    if (heading) return `<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>`;
+    if (lines[0].startsWith("|")) {
+      const [head, ...rows] = lines.filter(l => !/^\|[\s|:-]+\|$/.test(l))
+        .map(l => l.replace(/^\||\|$/g, "").split("|").map(cell => inline(cell.trim())));
+      return `<div class="legal-table"><table><thead><tr>${head.map(c => `<th>${c}</th>`).join("")}</tr></thead>` +
+        `<tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-label="${head[i]}">${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    }
+    if (lines[0].startsWith("- ")) {
+      const items = [];
+      for (const line of lines) {
+        if (line.startsWith("- ")) items.push(line.slice(2));
+        else items[items.length - 1] += ` ${line.trim()}`;  // a wrapped item
+      }
+      return `<ul>${items.map(item => `<li>${inline(item)}</li>`).join("")}</ul>`;
+    }
+    return `<p>${inline(lines.map(l => l.trim()).join(" "))}</p>`;
+  }).join("");
+}
+
+async function renderLegal(name) {
+  const body = $(`#${name}-body`);
+  const page = await api.get(`/api/legal/${name}`);
+  const other = name === "privacy" ? ["#terms", "Terms of use"] : ["#privacy", "Privacy policy"];
+  const text = el("div", { class: "legal-text" });
+  text.innerHTML = legalHtml(page.markdown);
+  body.replaceChildren(
+    page.draft ? el("p", { class: "legal-draft", role: "note" },
+      el("strong", {}, "Draft. "), "This text isn't in force yet: the highlighted parts are still to be filled in.") : "",
+    text,
+    el("p", { class: "legal-other" }, "See also: ", el("a", { href: other[0] }, other[1]), " · ",
+      el("a", { href: "#credits" }, "Credits & licences")));
 }
 
 /* ================= credits ================= */
@@ -5478,6 +5531,8 @@ async function renderSignIn(email = "") {
       "Enter your email and we'll send you a link. No password to remember: the first link also creates your account."),
     notice ? el("p", { class: `signin-notice ${notice[0]}`, role: "status" }, notice[1]) : "",
     form, error,
+    el("p", { class: "signin-terms" }, "By continuing, you confirm you're 18 or older and agree to the ",
+      el("a", { href: "#terms" }, "terms of use"), " and the ", el("a", { href: "#privacy" }, "privacy policy"), "."),
     el("p", { class: "hint" }, "Your progress is saved to your account, so you can carry on from any device. ",
       el("a", { href: "#welcome" }, "What's in Kotozuki?")));
   input.focus();
@@ -5724,7 +5779,8 @@ async function renderAccountPage() {
       el("h3", {}, "Your data"),
       el("p", { class: "muted" }, `All your progress, saved words, chats and stories are in one file (${fileSize(info.data_size)}). `,
         "Download a copy whenever you like. It's an SQLite database, the same kind the free local Kotozuki app uses, ",
-        "so you can also open it there with Restore from a file."),
+        "so you can also open it there with Restore from a file. ",
+        el("a", { href: "#privacy" }, "What we keep and why"), "."),
       el("div", { class: "btn-row account-actions" },
         el("a", { class: "btn btn-primary", href: "/api/backup/download", download: "" },
           el("span", { class: "arrow" }, "Download my data")))),

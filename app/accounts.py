@@ -96,6 +96,7 @@ def connect():
     conn = sqlite3.connect(path, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA secure_delete = ON")  # deleted accounts and links are overwritten, not just unlinked
     try:
         yield conn
         conn.commit()

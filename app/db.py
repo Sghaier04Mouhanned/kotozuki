@@ -327,6 +327,10 @@ def _open(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    if config.CLOUD:
+        # Deleted rows are overwritten with zeros, so a deleted chat isn't left inside the file
+        # that "Download my data" hands out (the privacy policy promises deletion).
+        conn.execute("PRAGMA secure_delete = ON")
     return conn
 
 

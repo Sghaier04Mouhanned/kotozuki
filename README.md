@@ -379,6 +379,10 @@ python -m app.audio --only kana,lessons,reading,listening,pitch
 python -m app.audio
 ```
 
+The privacy policy and terms of use are `app/legal/privacy.md` and `app/legal/terms.md`, shown at
+`#privacy` and `#terms`. Fill in every `[TO FILL: …]` before the website opens to the public:
+until then both pages say they are a draft.
+
 Every AI call is recorded with its token counts, and each learner has a daily allowance set
 by their plan: free learners get a small taste of Sensei (10 replies and one story a day), Plus
 learners the full fair-use allowance. To see the calls and their estimated cost:
