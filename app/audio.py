@@ -10,7 +10,7 @@ Fixed content means kana, lesson examples and vocabulary, reading passages, list
 the pitch-accent lines, for which the engine's accent analysis is kept too. What Sensei says,
 stories and corrections are new every time and still need the engine (or the browser's voice).
 
-Files live in data/audio/ (git-ignored, about 6 KB each): <key[:2]>/<key>.mp3, named by the same
+Files live in data/audio/ (git-ignored, 4-20 KB each): <key[:2]>/<key>.mp3, named by the same
 key as the engine's cache (voice, speed and the text the engine reads), query/<key>.json for the
 pitch lines, and manifest.json with the engine version and its voice list, so the app can name
 voices without the engine. Copy the folder to the server's data volume (or re-run it there).
@@ -253,7 +253,7 @@ def _dry_run() -> None:
     for kind, items in texts.items():
         unique.update(items)
         print(f"{kind:>10}: {len(items):6} lines, {len(set(items)):6} different")
-    print(f"{'in all':>10}: {len(unique):6} recordings (about {len(unique) * 6 / 1000:.0f} MB)")
+    print(f"{'in all':>10}: {len(unique):6} recordings")
 
 
 if __name__ == "__main__":

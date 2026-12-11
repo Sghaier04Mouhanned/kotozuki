@@ -456,7 +456,7 @@ All runtime data lives under `data/`, which is excluded from version control (`.
 | `kanjivg/` | KanjiVG stroke SVGs | Manual download | 56 MB |
 | `models/` | faster-whisper `small` model | faster-whisper on first use | 464 MB |
 | `tts_cache/` | Synthesised WAV files, one per (voice, speed, text) | `tts.synthesize()` | 36 MB |
-| `audio/` | Pre-rendered fixed audio: `<key[:2]>/<key>.mp3` (48 kbit/s mono, about 6 KB each, same key as the cache), `query/<key>.json` (the engine's accent analysis of each pitch line) and `manifest.json` (engine version, voice list, default voice) | `python -m app.audio` | about 30 MB for lessons, reading, listening, pitch and kana; about 140 MB with words and kanji |
+| `audio/` | Pre-rendered fixed audio: `<key[:2]>/<key>.mp3` (48 kbit/s mono, 4–20 KB each, same key as the cache), `query/<key>.json` (the engine's accent analysis of each pitch line) and `manifest.json` (engine version, voice list, default voice) | `python -m app.audio` | 79 MB for lessons, reading, listening, pitch and kana (3,808 recordings); words and kanji not recorded yet |
 | `voicevox/engine/` | VOICEVOX engine (Windows CPU build) | Manual download | 4.0 GB |
 
 ### 2.7 Environments
