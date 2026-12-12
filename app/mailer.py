@@ -65,6 +65,18 @@ def _post(message: dict) -> httpx.Response:
                       headers={"Authorization": f"Bearer {os.environ['RESEND_API_KEY']}"})
 
 
+def send_alert(to: str, subject: str, text: str) -> None:
+    """An error report for the operator (app/errors.py). Best effort: a failure is only logged."""
+    if not configured():
+        return
+    try:
+        response = _post({"from": sender(), "to": [to], "subject": subject, "text": text})
+        if not response.is_success:
+            log.warning("Resend didn't send an error alert: %s", response.status_code)
+    except httpx.HTTPError as err:
+        log.warning("Resend didn't send an error alert: %s", type(err).__name__)
+
+
 def send_sign_in_link(email: str, link: str) -> None:
     minutes = accounts.LINK_MINUTES
     if not configured():

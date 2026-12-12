@@ -5,25 +5,34 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (account_api, auth_api, backup_api, chat_api, config, credits_api, deck_api, edition, furigana,
-               health_api, kana_api, kanji_api, legal_api, lessons_api, listening_api, missed_api, mock_api, pitch_api,
-               plan_api, profile_api, progress_api, quiz_api, reading_api, security, speech_api, story_api, tts, tts_api,
-               welcome_api, words_api)
+from . import (account_api, auth_api, backup_api, chat_api, config, credits_api, deck_api, edition, errors, furigana,
+               health_api, kana_api, kanji_api, legal_api, lessons_api, listening_api, logs, missed_api, mock_api,
+               pitch_api, plan_api, profile_api, progress_api, quiz_api, reading_api, security, speech_api, story_api,
+               tts, tts_api, welcome_api, words_api)
 from .config import STATIC_DIR
 from .db import init_db
+
+if config.CLOUD:
+    logs.setup()  # JSON lines for the server's journal; errors recorded in data/errors.db
+
+
+async def prune_error_reports() -> None:
+    while True:  # reports past errors.KEEP_DAYS go even when nothing new fails
+        await asyncio.to_thread(errors.prune)
+        await asyncio.sleep(3600)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    backups = None
     if not config.CLOUD:  # the website opens each learner's database on their first request
         init_db()
-        backups = asyncio.create_task(backup_api.keep_backing_up())  # a copy of tutor.db each day
+        housekeeping = asyncio.create_task(backup_api.keep_backing_up())  # a copy of tutor.db each day
+    else:
+        housekeeping = asyncio.create_task(prune_error_reports())
     furigana.annotate("日本")  # load the dictionary now, not on the first chat message
     await tts.start()  # VOICEVOX, if installed; it warms up in the background
     yield
-    if backups:
-        backups.cancel()
+    housekeeping.cancel()
     tts.stop()
 
 
@@ -71,6 +80,8 @@ app.include_router(auth_api.router)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 # Added last, so it runs first: other websites' requests are refused before anything else.
 app.add_middleware(security.RequestGuard)
+if config.CLOUD:
+    app.add_middleware(logs.AccessLog)  # outermost: refused requests are logged too
 
 
 @app.get("/", include_in_schema=False)

@@ -58,6 +58,7 @@ adds swap, turns off password sign-in over SSH, and creates the user `deploy` wi
    DOMAIN=kotozuki.com
    GEMINI_API_KEY=...
    RESEND_API_KEY=...
+   ERROR_ALERT_EMAIL=<your own address, for error alerts>
    RESTIC_REPOSITORY=s3:https://s3.eu-central-003.backblazeb2.com/kotozuki-backups
    RESTIC_PASSWORD=...
    AWS_ACCESS_KEY_ID=<Backblaze key ID>
@@ -105,6 +106,14 @@ All checks should pass. Then in a browser, on a computer and a phone:
 - `https://kotozuki.com/api/health`: `"status": "ok"` or `"degraded"` only for parts you chose
   to leave out (for example Whisper), with `"email"` and, after the first backup, `"backup"` ok.
 - `docker compose logs backup` (in `~/kotozuki`): the first backup and the restore drill passed.
+
+Day to day, in `~/kotozuki`:
+
+- `docker compose exec app python -m app.errors` lists what went wrong, most frequent first
+  (`--show <number>` for the details). New errors are also emailed to `ERROR_ALERT_EMAIL`.
+- `docker compose logs --since 1h app` shows the last hour of requests, one JSON line each;
+  `docker compose logs app | grep '"level": "error"'` only the errors. Logs and error reports are
+  deleted after at most 30 days, as the privacy policy says.
 
 Make yourself Plus to test without limits: `docker compose exec app python -m app.membership plus you@example.com`.
 

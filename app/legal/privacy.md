@@ -53,6 +53,9 @@ of the subscription. Polar's own privacy policy applies to what it collects.
 **Server logs.** Like any website, our server records each request (time, page or address
 requested, your IP address and browser type) to keep the service running and safe, for example
 to limit how fast one address can send sign-in links. Logs are deleted after at most 30 days.
+When something goes wrong on our side, we keep a report of the error (what failed, the address
+requested and technical details, which can include part of what was being processed) to fix it,
+for at most 30 days.
 Limits on how fast you can use some features are counted in the server's memory only.
 
 **Backups.** We copy our databases every night to separate storage, so a broken server doesn't

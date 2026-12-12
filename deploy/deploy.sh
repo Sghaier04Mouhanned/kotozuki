@@ -36,6 +36,10 @@ check() {  # healthy, and running the commit that was asked for
 	esac
 }
 
+if [ "$(docker info --format '{{.LoggingDriver}}')" != journald ]; then
+	echo "Warning: Docker doesn't log to the journal, so logs may be kept longer than the privacy" >&2
+	echo "policy's 30 days. deploy/setup-server.sh sets it up." >&2
+fi
 echo "Deploying $REPO:$tag (before: ${previous:-nothing})"
 if start "$tag" && check "$tag"; then
 	echo "$tag" >"$STATE"

@@ -4,9 +4,10 @@
 #   scp deploy/setup-server.sh root@SERVER:
 #   ssh root@SERVER bash setup-server.sh
 #
-# Installs Docker and automatic security updates, opens only SSH, HTTP and HTTPS, adds 2 GB of
-# swap, and creates the user `deploy` (allowed to run Docker, signs in with root's SSH keys) with
-# the folder ~/kotozuki/data that the app's containers can write to.
+# Installs Docker and automatic security updates, keeps every log at most 30 days (the system
+# journal), opens only SSH, HTTP and HTTPS, adds 2 GB of swap, and creates the user `deploy`
+# (allowed to run Docker, signs in with root's SSH keys) with the folder ~/kotozuki/data that the
+# app's containers can write to.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run this as root." >&2; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
@@ -26,9 +27,21 @@ if ! command -v docker >/dev/null; then
 	apt-get update -q
 	apt-get install -yq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 fi
-# Container logs: rotated by size so they can't fill the disk
+# Container logs go to the system journal, which deletes them after at most 30 days, as the
+# privacy policy says: one journal file per day, removed once all of it is 29 days old. Nothing is
+# copied to /var/log/syslog, which Ubuntu keeps for about five weeks.
+mkdir -p /etc/systemd/journald.conf.d /var/log/journal
+cat >/etc/systemd/journald.conf.d/kotozuki.conf <<'CONF'
+[Journal]
+Storage=persistent
+MaxFileSec=1day
+MaxRetentionSec=29day
+SystemMaxUse=2G
+ForwardToSyslog=no
+CONF
+systemctl restart systemd-journald
 cat >/etc/docker/daemon.json <<'JSON'
-{ "log-driver": "local", "log-opts": { "max-size": "20m", "max-file": "5" } }
+{ "log-driver": "journald", "log-opts": { "tag": "{{.Name}}" } }
 JSON
 systemctl restart docker
 

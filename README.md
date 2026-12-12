@@ -442,6 +442,11 @@ switches to the new image and goes back to the previous one if it isn't healthy,
 Sign-in emails are sent with Resend when `RESEND_API_KEY` is set; without it, the links are
 written to the server log.
 
+On the website the app logs one JSON line per request (no query strings, so no sign-in tokens)
+and records errors, grouped by cause, in `data/errors.db`: `docker compose exec app python -m
+app.errors` lists them, and `ERROR_ALERT_EMAIL` gets new ones by email. The server's journal and
+the error reports keep at most 30 days, as the privacy policy says.
+
 ## Project layout
 
 ```

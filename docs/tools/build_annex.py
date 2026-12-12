@@ -36,7 +36,7 @@ MERMAID = "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"
 
 HEADER_LEFT = "Kotozuki · Technical Annex"  # Latin-1 only: the header font has no em dash
 HEADER_RIGHT = "Technical Architecture Specification"
-FOOTER_LEFT = "Version 1.16 · 12 December 2026"
+FOOTER_LEFT = "Version 1.17 · 12 December 2026"
 
 CAPTION = re.compile(r"^\*(Figure|Table) (\d+) — (.+?)\*$")
 HEADING = re.compile(r"^(#{2,4}) (.+?)\s*$")

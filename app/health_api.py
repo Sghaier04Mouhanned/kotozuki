@@ -22,7 +22,7 @@ import uuid
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from . import accounts, audio, config, dictionary, kanji, llm, mailer, offsite, speech, tts
+from . import accounts, audio, config, dictionary, errors, kanji, llm, mailer, offsite, speech, tts
 
 router = APIRouter(prefix="/api/health", tags=["health"])
 
@@ -95,6 +95,8 @@ async def report() -> tuple[int, dict]:
     else:
         status, code = "ok", 200
     body = {"status": status, "edition": "website" if config.CLOUD else "local", "version": VERSION, "checks": checks}
+    if config.CLOUD:
+        body["errors_24h"] = errors.recent(24)  # kinds of error seen in the last day: python -m app.errors
     _cache = (now, code, body)
     return code, body
 

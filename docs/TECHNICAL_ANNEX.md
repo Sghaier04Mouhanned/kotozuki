@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.16 |
+| **Document version** | 1.17 |
 | **Document date** | 8 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
@@ -37,6 +37,7 @@
 | 1.14 | 2026-12-11 | Project maintainer | Production extras: public `GET /api/health` (`app/health_api.py`) as the Docker health check; Caddy starts once the app is healthy; `FORWARDED_ALLOW_IPS` limited to Caddy's fixed address on a fixed Compose subnet; image version label and publishing to GitHub Container Registry from CI; `python -m app.speech download`; Articles 2, 5, 6, 11, 13, 14 and 15 updated. |
 | 1.15 | 2026-12-12 | Project maintainer | Website backups: `app/offsite.py` and the Compose `backup` service send a consistent, encrypted copy of `accounts.db`, `secret.key` and every learner's database off-site every night with restic 0.19.1 (in the image), delete it after 30 days as the privacy policy says, and run a restore drill weekly; `/api/health` reports the last backup; `docs/RESTORE.md`; Articles 2, 5, 12, 13, 14, 16 and 17 updated. |
 | 1.16 | 2026-12-12 | Project maintainer | Delivery: sign-in emails through Resend (`app/mailer.py`); CD job deploying each green `main` run to the server with automatic rollback (`deploy/deploy.sh`) and a live smoke test (`deploy/smoke.sh`); `deploy/setup-server.sh`; `docs/DEPLOY.md`; hosting (Hetzner, Germany), backup storage (Backblaze, Netherlands) and refund rule in the legal texts; Articles 2, 6, 11, 13, 14 and 15 updated. |
+| 1.17 | 2026-12-12 | Project maintainer | Website logs and error tracking: one JSON line per request without query strings (`app/logs.py`), uvicorn's messages in the same format; errors grouped by cause in `data/errors.db`, kept 30 days, report and optional email alerts (`app/errors.py`); `errors_24h` in `/api/health`; container logs in the system journal, deleted after at most 30 days (`deploy/setup-server.sh`); privacy policy sentence on error reports; Articles 2, 6, 12 and 14 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -443,6 +444,7 @@ Configuration is read from environment variables, loaded from a git-ignored `.en
 | `GEMINI_MODEL` | Forces a Gemini model instead of the automatic choice | No | `gemini-flash-latest` |
 | `GEMINI_HEAR_MODEL` | The model that writes down Talk turns on the website (default Flash-Lite) | No | `gemini-flash-lite-latest` |
 | `RESEND_API_KEY` | Website: sends sign-in emails through Resend; unset, links go to the server log | No | — |
+| `ERROR_ALERT_EMAIL` | Website: where new errors are emailed (`app/errors.py`, needs `RESEND_API_KEY`) | No | — |
 | `TUTOR_MAIL_FROM` | Website: the sender of sign-in emails | No | `Kotozuki <signin@` host of `TUTOR_PUBLIC_URL` `>` |
 | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Website: where the nightly backups go and their encryption password (`app/offsite.py`) | No (backups off) | — |
 | `OLLAMA_BASE_URL` | Ollama's OpenAI-compatible endpoint | No | `http://localhost:11434/v1` |
@@ -1988,7 +1990,7 @@ All storage is local disk under `data/` (Table 7). There is no object storage in
 
 ### 12.5 Retention and deletion
 
-Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_api._prune`). The speech cache has no automatic deletion. A website learner's file is deleted with their account (Article 7.3); there is no automatic deletion of inactive accounts. Deleting a learner's chats, words, mistakes or stories removes the rows immediately; SQLite space is reused but the file is not compacted (`VACUUM` is never run); on the website deleted content is zeroed (`secure_delete`, Article 11.4). The retention periods promised to website learners are in the privacy policy (`app/legal/privacy.md`): usage records lose the address hash after 7 days, sign-in link records go a day after expiry, server logs at most 30 days, off-site backups 30 days (`offsite.KEEP_DAYS`, restic `forget --keep-within 30d --prune` after each nightly backup; `tests/test_legal.py` fails if the policy and the constant disagree). The backup storage must not keep old object versions, or deleted backups would outlive that period (`docs/RESTORE.md`).
+Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_api._prune`). The speech cache has no automatic deletion. A website learner's file is deleted with their account (Article 7.3); there is no automatic deletion of inactive accounts. Deleting a learner's chats, words, mistakes or stories removes the rows immediately; SQLite space is reused but the file is not compacted (`VACUUM` is never run); on the website deleted content is zeroed (`secure_delete`, Article 11.4). The retention periods promised to website learners are in the privacy policy (`app/legal/privacy.md`): usage records lose the address hash after 7 days, sign-in link records go a day after expiry, server logs at most 30 days (the system journal, Article 14), error reports 30 days after last seen (`errors.KEEP_DAYS`), off-site backups 30 days (`offsite.KEEP_DAYS`, restic `forget --keep-within 30d --prune` after each nightly backup; `tests/test_legal.py` fails if the policy and the constant disagree). The backup storage must not keep old object versions, or deleted backups would outlive that period (`docs/RESTORE.md`).
 
 ## Article 13 — Testing and Quality Assurance
 
@@ -2043,14 +2045,15 @@ The automated suite covers the riskiest property of the website edition, data is
 
 ### 14.1 Current state
 
-*Table 50 — Observability at the baseline commit.*
+*Table 50 — Observability (website edition since v1.17; the local edition keeps uvicorn's plain logs).*
 
 | Capability | Status | Details |
 |---|---|---|
-| Access logs | Implemented (default) | Uvicorn's access log to stdout (method, path, status) |
-| Application logs | Minimal | No `logging` module use; one `print` when a daily backup fails |
-| Error tracking | Not implemented | Unhandled exceptions produce `500` and a traceback on stdout |
-| Metrics | Not implemented | — |
+| Access logs | Implemented (v1.17) | `logs.AccessLog`, the outermost ASGI middleware: one JSON line per request with `method`, `path` (never the query string, so sign-in tokens stay out), `status`, `ms`, `ip` (the visitor's, through Caddy), `ua` (200 characters); `5xx` at `warning`; `/api/health` answered `200` is left out (Docker asks every 30 s). Uvicorn's access log is disabled |
+| Application logs | Implemented (v1.17) | `logs.setup()` (website only, at import): every logger, uvicorn's included, writes one JSON object per line to stdout (`time` in UTC with milliseconds, `level`, `logger`, `message`, the access fields, `error_id`, `exception`); `httpx` only from `warning`. The backup service prints plain timestamped lines |
+| Log retention | Implemented (v1.17) | Docker's `journald` log driver and journald with `MaxFileSec=1day`, `MaxRetentionSec=29day`, `ForwardToSyslog=no` (`deploy/setup-server.sh`), so container logs are gone after at most 30 days as the privacy policy says; `deploy/deploy.sh` warns when the driver isn't `journald`; `tests/test_logs.py` ties the numbers to the policy |
+| Error tracking | Implemented (v1.17) | `errors.Recorder`, a logging handler for `ERROR` and above, stores each error in `data/errors.db` grouped by a fingerprint of its kind (exception type, or `logged`) and place (the innermost frame in `app/` other than the access log, or the logging call), with the count, first and last time, the request (`logs.current_request`), the image version, the latest message and traceback. Unhandled exceptions are recorded by `AccessLog` and marked, so uvicorn's own report of them isn't counted twice. Reports are deleted 30 days after last seen (on each write and hourly, `secure_delete`). `python -m app.errors [--days N] [--show ID]`; `/api/health` gives `errors_24h`. With `ERROR_ALERT_EMAIL`, a new error or one back after 24 h is emailed in a background thread (once a day per error, 20 a day in all). Recording never raises |
+| Metrics | Not implemented | AI usage and cost per call are in `accounts.db` (`python -m app.usage`, Article 7.4) |
 | Tracing | Not applicable / not implemented | Single process |
 | Health check | Implemented (v1.14) | Public `GET /api/health` (`app/health_api.py`): essential checks (accounts or local database readable, data folder writable, at least 500 MB free) give `ok`/`degraded` with `200` or `failing` with `503`; optional checks (VOICEVOX `/version`, Gemini key set, pre-rendered audio, JMdict, kanji data, Whisper model, and on the website a successful off-site backup in the last 26 hours, v1.15) only make it `degraded`, so a stopped voice engine never gets the app restarted; the image's version; cached 5 s, `Cache-Control: no-store`. Docker's `HEALTHCHECK` and Caddy's start condition use it |
 | Client-side errors | Implemented (in page) | `showError` displays the message in the current view and logs to the browser console |
@@ -2058,7 +2061,7 @@ The automated suite covers the riskiest property of the website edition, data is
 
 ### 14.2 Recommendations (Proposed)
 
-For the website edition: structured JSON logs with request id, learner id, route, status and duration; AI usage records per call (model, input and output tokens, latency, fallback used); error tracking (for example Sentry's free tier); privacy-preserving page analytics; a `/healthz` route that checks the accounts database and VOICEVOX; and alerts on error rate, provider failures, AI spend and disk usage of `data/`.
+Done since this article was first written: JSON logs, AI usage records, error tracking with alerts, the health route. Still proposed: an outside uptime monitor on `/api/health` (it also shows failed backups and `errors_24h`), alerts on AI spend and disk usage, and privacy-preserving page analytics. Errors in the page itself are not reported to the server.
 
 ## Article 15 — CI/CD and Deployment Procedures
 
@@ -2206,7 +2209,7 @@ The product plan defines the next steps; none of them is implemented at the base
 | 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Partial: sign-in, signed-out experience, landing page and privacy and terms drafts done (operator details to fill in, legal review pending); hosting Planned |
 | 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Partial: metering, limits, plans and the free taste done; payments Planned |
 | 4 | Server-rendered SEO pages for kanji, words and grammar; installable PWA; native-speaker content review | Planned |
-| — | Repeatable AI evaluation set; structured logging and error tracking (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
+| — | Repeatable AI evaluation set (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
 
 Architecturally, the per-learner database design is expected to carry the website through its beta on one server. If the service outgrows one machine, the natural evolution is to partition learners across servers by id, move audio generation and speech recognition to separate services or to the client, and keep the accounts store as the only shared database.
 
@@ -2335,10 +2338,11 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── credits.py, credits_api.py      credits page, CREDITS.md
 │   ├── welcome_api.py                  landing page data
 │   ├── legal_api.py, legal/            privacy policy and terms (Markdown)
-│   ├── mailer.py                       sign-in emails (Resend)
+│   ├── mailer.py                       sign-in emails and error alerts (Resend)
+│   ├── logs.py, errors.py              JSON logs, error tracking (website)
 │   └── static/            index.html, app.js, style.css, logo.svg
 │   ├── health_api.py                   /api/health
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_kana_writing.py (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_kana_writing.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example
