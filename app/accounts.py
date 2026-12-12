@@ -239,10 +239,14 @@ def normalise_email(email: str) -> str:
 _secret_lock = threading.Lock()
 
 
+def secret_path() -> Path:
+    return config.DATA_DIR / "secret.key"  # backed up with the databases (app/offsite.py)
+
+
 def _secret() -> bytes:
     """A random key made on first use and kept in data/secret.key, so usage keys can't be
     turned back into addresses by hashing guesses."""
-    path = config.DATA_DIR / "secret.key"
+    path = secret_path()
     with _secret_lock:
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)

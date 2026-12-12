@@ -378,6 +378,12 @@ image): `data/dict`, `data/kanjivg` and `data/audio`, for example with
 dictionaries, Whisper), or `"failing"` (HTTP 503) when a database or the data folder is broken.
 Docker uses it as the app's health check, and Caddy starts only once the app is healthy.
 
+Every night the `backup` service sends an encrypted copy of the accounts, every learner's
+database and `data/secret.key` to storage away from the server, and deletes copies older than
+30 days, as the privacy policy says. Set `RESTIC_REPOSITORY`, `RESTIC_PASSWORD` and the storage's
+keys in `.env` (see `.env.example`), and keep the password somewhere other than the server.
+[docs/RESTORE.md](docs/RESTORE.md) covers setting it up, the restore drill and bringing data back.
+
 Only Caddy may tell the app a visitor's address (`FORWARDED_ALLOW_IPS`, Caddy's fixed address on
 the Compose network), so nobody can dodge the per-address limits by sending a made-up
 `X-Forwarded-For` header. If you put a CDN such as Cloudflare in front, see the note in
@@ -450,6 +456,7 @@ app/
   missed_api.py reading and listening questions whose latest answer was wrong
   plan_api.py   today's study plan on Home
   backup_api.py daily copies of tutor.db, download and restore
+  offsite.py    website: nightly encrypted off-site backups, restore drill
   story.py      daily stories: prompt, word check against your saved words, question check
   story_api.py  write, read, answer and save words from daily stories
   pitch.py      pitch-accent shadowing: model melody, pitch tracking, alignment, comparison

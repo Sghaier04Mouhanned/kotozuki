@@ -56,7 +56,8 @@ to limit how fast one address can send sign-in links. Logs are deleted after at 
 Limits on how fast you can use some features are counted in the server's memory only.
 
 **Backups.** We copy our databases every night to separate storage, so a broken server doesn't
-lose your progress. Backups are deleted after [TO FILL: number of days, e.g. 30] days.
+lose your progress. They are encrypted before they leave the server. Backups are deleted after
+30 days.
 
 **On your device.** Your browser keeps your page settings (for example whether romaji is shown)
 in its own storage. They never leave your device.

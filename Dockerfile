@@ -14,6 +14,9 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+# restic sends the nightly off-site backups (app/offsite.py, the `backup` service in Compose).
+COPY --from=restic/restic:0.19.1 /usr/bin/restic /usr/local/bin/restic
+
 COPY app ./app
 
 # The git commit this image was built from (CI passes it); /api/health reports it.

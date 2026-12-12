@@ -90,6 +90,18 @@ jobs:
           done
           test "$(docker inspect -f '{{.State.Health.Status}}' kotozuki)" = healthy
 
+      - name: Backup, restore drill and restore (restic in the image)
+        run: |
+          set -x
+          offsite() { docker exec -e RESTIC_REPOSITORY=/tmp/repo -e RESTIC_PASSWORD=ci kotozuki python -m app.offsite "$@"; }
+          offsite run
+          offsite run    # the second night finds the first backup and adds almost nothing
+          offsite list | grep -c nightly | grep -qx 2
+          offsite drill
+          offsite restore | grep -q 'Restored and checked'
+          sleep 6        # past /api/health's cache
+          curl -fs http://127.0.0.1:8000/api/health | grep -q '"backup":{"ok":true'
+
       - name: Container log
         if: always()
         run: docker logs kotozuki || true

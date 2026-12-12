@@ -14,7 +14,7 @@ _TMP, _paths_on, _paths_off = isolate("legal")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import accounts, config, db, legal_api, usage  # noqa: E402
+from app import accounts, config, db, legal_api, offsite, usage  # noqa: E402
 from app.main import app  # noqa: E402
 
 SITE = "https://kotozuki.test"
@@ -74,6 +74,7 @@ class WhatTheyPromise(unittest.TestCase):
         self.assertIn(f"works once, for {accounts.LINK_MINUTES} minutes", privacy)
         self.assertIn(f"signed in for {accounts.SESSION_DAYS} days", privacy)
         self.assertIn(f"removed after {usage.KEEP_WHO_DAYS} days", privacy)
+        self.assertIn(f"Backups are deleted after {offsite.KEEP_DAYS} days", privacy)
 
     def test_where_voices_and_messages_go(self):
         privacy = flat("privacy")

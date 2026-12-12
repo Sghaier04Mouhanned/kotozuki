@@ -5,7 +5,8 @@
 
 Essential: the databases answer and the data folder can be written, with room to spare.
 Optional (reported, but they never make the server unhealthy, so a stopped voice engine doesn't
-get the app restarted): VOICEVOX, the Gemini key, pre-rendered audio, dictionaries, Whisper.
+get the app restarted): VOICEVOX, the Gemini key, pre-rendered audio, dictionaries, Whisper,
+and on the website a successful off-site backup in the last day (app/offsite.py).
 Results are cached for a few seconds, so calling it often costs nothing.
 """
 
@@ -20,7 +21,7 @@ import uuid
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from . import accounts, audio, config, dictionary, kanji, llm, speech, tts
+from . import accounts, audio, config, dictionary, kanji, llm, offsite, speech, tts
 
 router = APIRouter(prefix="/api/health", tags=["health"])
 
@@ -63,7 +64,7 @@ def _storage() -> dict:
 
 
 async def _checks() -> dict:
-    return {
+    checks = {
         "database": {**_database(), "essential": True},
         "storage": {**_storage(), "essential": True},
         "voicevox": {"ok": await tts.running(), "essential": False},
@@ -73,6 +74,9 @@ async def _checks() -> dict:
         "kanji_data": {"ok": kanji.available(), "essential": False},
         "whisper_model": {"ok": speech.available() and speech.model_downloaded(), "essential": False},
     }
+    if config.CLOUD:
+        checks["backup"] = {**offsite.health(), "essential": False}
+    return checks
 
 
 async def report() -> tuple[int, dict]:

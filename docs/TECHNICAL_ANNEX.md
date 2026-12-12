@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.14 |
+| **Document version** | 1.15 |
 | **Document date** | 8 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
@@ -35,6 +35,7 @@
 | 1.12 | 2026-12-11 | Project maintainer | Landing page for signed-out website visitors (`welcome` view, public `GET /api/welcome`, `app/welcome_api.py`) with the study features, Sensei, plans and prices (`membership.PRICES`: Plus $9 a month or $90 a year), questions and a credits link; the upgrade card shows the price; views hidden until start-up has routed; Articles 1, 3, 5, 6, 12, 14, 15 and 17 updated. |
 | 1.13 | 2026-12-11 | Project maintainer | Privacy policy and terms of use drafts (`app/legal/*.md`), public pages `#privacy` and `#terms` (`GET /api/legal/{name}`, `app/legal_api.py`), age and acceptance line on the sign-in form; `PRAGMA secure_delete` on the website's databases; Articles 1, 3, 5, 6, 11, 12, 13, 15 and 17 updated. |
 | 1.14 | 2026-12-11 | Project maintainer | Production extras: public `GET /api/health` (`app/health_api.py`) as the Docker health check; Caddy starts once the app is healthy; `FORWARDED_ALLOW_IPS` limited to Caddy's fixed address on a fixed Compose subnet; image version label and publishing to GitHub Container Registry from CI; `python -m app.speech download`; Articles 2, 5, 6, 11, 13, 14 and 15 updated. |
+| 1.15 | 2026-12-12 | Project maintainer | Website backups: `app/offsite.py` and the Compose `backup` service send a consistent, encrypted copy of `accounts.db`, `secret.key` and every learner's database off-site every night with restic 0.19.1 (in the image), delete it after 30 days as the privacy policy says, and run a restore drill weekly; `/api/health` reports the last backup; `docs/RESTORE.md`; Articles 2, 5, 12, 13, 14, 16 and 17 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -216,6 +217,7 @@ The intended commercial model is freemium: all study features free, Sensei (chat
 | Speech recognition | Japanese speech-to-text: a local Whisper model (local edition); the browser's own recognition for the 🎤 buttons and Gemini for Talk (website) | `app/speech.py`, `app/speech_api.py`, `app/llm.py` | Implemented |
 | Speech synthesis | Natural Japanese voices from a local VOICEVOX engine, cached on disk; fixed content pre-rendered to MP3 so it plays without the engine | `app/tts.py`, `app/tts_api.py`, `app/audio.py` | Implemented (optional) |
 | Backups | Daily database copies, download and restore | `app/backup_api.py` | Implemented (local edition) |
+| Off-site backups | Nightly encrypted copies of the website's data, kept 30 days, weekly restore drill | `app/offsite.py`, `docs/RESTORE.md` | Implemented (website, v1.15) |
 | Two editions | Same code as local app or multi-learner website | `app/edition.py`, `app/accounts.py`, `app/db.py` | Partial |
 | Plans and billing | Free and Plus plans with daily AI allowances; payments | `app/membership.py`, `app/usage.py` | Partial (no payments yet) |
 
@@ -391,7 +393,7 @@ The website edition is selected with `TUTOR_MODE=cloud` (`app/config.py`). In co
 |---|---|
 | `Dockerfile` | `python:3.12.15-slim-bookworm`; installs `requirements.txt`, copies `app/`; runs Uvicorn on port 8000 as the unprivileged user `kotozuki` (uid 1000); `TUTOR_DATA_DIR=/app/data` as a volume; a health check calls `GET /api/health` every 30 s; `KOTOZUKI_VERSION` build argument (the git commit, reported by `/api/health` and the `org.opencontainers.image.revision` label); `FORWARDED_ALLOW_IPS=127.0.0.1` by default |
 | `.dockerignore` | Only `requirements.txt` and `app/` enter the image (no `.env`, `data/`, `.git` or docs) |
-| `docker-compose.yml` | Project `kotozuki` with three services: `app` (built image, `TUTOR_MODE=cloud`, `VOICEVOX_URL=http://voicevox:50021`, `TUTOR_ALLOWED_HOSTS=${DOMAIN}`, `FORWARDED_ALLOW_IPS=172.30.57.10`, `./data` mounted at `/app/data`; image `ghcr.io/sghaier04mouhanned/kotozuki:latest` or built locally), `voicevox` (`voicevox/voicevox_engine:cpu-0.26.2`) and `caddy` (`caddy:2.11.8-alpine`, ports 80/443, fixed address `172.30.57.10` on the network `kotozuki`, subnet `172.30.57.0/24`, started once the app is healthy); all `restart: unless-stopped` |
+| `docker-compose.yml` | Project `kotozuki` with four services: `app` (built image, `TUTOR_MODE=cloud`, `VOICEVOX_URL=http://voicevox:50021`, `TUTOR_ALLOWED_HOSTS=${DOMAIN}`, `FORWARDED_ALLOW_IPS=172.30.57.10`, `./data` mounted at `/app/data`; image `ghcr.io/sghaier04mouhanned/kotozuki:latest` or built locally), `voicevox` (`voicevox/voicevox_engine:cpu-0.26.2`) `caddy` (`caddy:2.11.8-alpine`, ports 80/443, fixed address `172.30.57.10` on the network `kotozuki`, subnet `172.30.57.0/24`, started once the app is healthy) and `backup` (the app's image running `python -m app.offsite daemon`, same `./data` mount and `.env`, `RESTIC_CACHE_DIR=/tmp/restic-cache`, the image's health check disabled; v1.15); all `restart: unless-stopped` |
 | `deploy/Caddyfile` | Automatic HTTPS certificate for `$DOMAIN`, compression, security headers (HSTS, `nosniff`, `X-Frame-Options: DENY`, referrer and permissions policies), request bodies limited to 12 MB, reverse proxy to `app:8000` |
 
 Only Caddy publishes ports; the app and VOICEVOX are reachable only on the Compose network. Settings come from `.env` on the server (`DOMAIN`, `GEMINI_API_KEY`). The Whisper model is not downloaded by website visitors (Article 8.4); the operator installs it into `data/models` once. No server runs this yet: renting it and deploying the beta are **Planned** (roadmap Day 15). Figure 4 shows the request routing inside the app.
@@ -1941,7 +1943,7 @@ Counts live in process memory (cleared by a restart, one process assumed). Behin
 | S5 | Prompt injection can steer Sensei off-task | Use of the paid model as a general chatbot | Daily caps since v1.8 bound the cost; topic reminder and monitoring Proposed |
 | S6 | No audit log or structured security logging | Incidents hard to investigate | Structured logs with learner id and route (Article 14) |
 | S7 | Expired sessions never purged | Table growth | **Fixed in v1.5**: purged when a session starts |
-| S8 | Data at rest unencrypted | Exposure if the server disk is copied | Encrypted volumes and encrypted off-site backups |
+| S8 | Data at rest unencrypted | Exposure if the server disk is copied | Encrypted volumes; off-site backups are encrypted by restic (AES-256, key from `RESTIC_PASSWORD`) since v1.15 |
 | S9 | Google Fonts loaded from Google | Visitor IPs sent to a third party | Self-host the fonts |
 | S10 | Session lookup on the event loop | Latency under load | Move to a thread or cache sessions briefly |
 
@@ -1981,7 +1983,7 @@ All storage is local disk under `data/` (Table 7). There is no object storage in
 
 ### 12.5 Retention and deletion
 
-Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_api._prune`). The speech cache has no automatic deletion. A website learner's file is deleted with their account (Article 7.3); there is no automatic deletion of inactive accounts. Deleting a learner's chats, words, mistakes or stories removes the rows immediately; SQLite space is reused but the file is not compacted (`VACUUM` is never run); on the website deleted content is zeroed (`secure_delete`, Article 11.4). The retention periods promised to website learners are in the privacy policy (`app/legal/privacy.md`): usage records lose the address hash after 7 days, sign-in link records go a day after expiry, server logs at most 30 days, backups after a period still to be set (roadmap Day 14).
+Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_api._prune`). The speech cache has no automatic deletion. A website learner's file is deleted with their account (Article 7.3); there is no automatic deletion of inactive accounts. Deleting a learner's chats, words, mistakes or stories removes the rows immediately; SQLite space is reused but the file is not compacted (`VACUUM` is never run); on the website deleted content is zeroed (`secure_delete`, Article 11.4). The retention periods promised to website learners are in the privacy policy (`app/legal/privacy.md`): usage records lose the address hash after 7 days, sign-in link records go a day after expiry, server logs at most 30 days, off-site backups 30 days (`offsite.KEEP_DAYS`, restic `forget --keep-within 30d --prune` after each nightly backup; `tests/test_legal.py` fails if the policy and the constant disagree). The backup storage must not keep old object versions, or deleted backups would outlive that period (`docs/RESTORE.md`).
 
 ## Article 13 — Testing and Quality Assurance
 
@@ -2045,7 +2047,7 @@ The automated suite covers the riskiest property of the website edition, data is
 | Error tracking | Not implemented | Unhandled exceptions produce `500` and a traceback on stdout |
 | Metrics | Not implemented | — |
 | Tracing | Not applicable / not implemented | Single process |
-| Health check | Implemented (v1.14) | Public `GET /api/health` (`app/health_api.py`): essential checks (accounts or local database readable, data folder writable, at least 500 MB free) give `ok`/`degraded` with `200` or `failing` with `503`; optional checks (VOICEVOX `/version`, Gemini key set, pre-rendered audio, JMdict, kanji data, Whisper model) only make it `degraded`, so a stopped voice engine never gets the app restarted; the image's version; cached 5 s, `Cache-Control: no-store`. Docker's `HEALTHCHECK` and Caddy's start condition use it |
+| Health check | Implemented (v1.14) | Public `GET /api/health` (`app/health_api.py`): essential checks (accounts or local database readable, data folder writable, at least 500 MB free) give `ok`/`degraded` with `200` or `failing` with `503`; optional checks (VOICEVOX `/version`, Gemini key set, pre-rendered audio, JMdict, kanji data, Whisper model, and on the website a successful off-site backup in the last 26 hours, v1.15) only make it `degraded`, so a stopped voice engine never gets the app restarted; the image's version; cached 5 s, `Cache-Control: no-store`. Docker's `HEALTHCHECK` and Caddy's start condition use it |
 | Client-side errors | Implemented (in page) | `showError` displays the message in the current view and logs to the browser console |
 | Model attribution | Implemented | Each assistant message stores the provider and model that wrote it |
 
@@ -2099,7 +2101,7 @@ The content checks need no downloaded dictionaries, so CI runs them on a clean m
 - **Deployment.** The local edition is "deployed" by pulling the repository and rerunning `run.bat`. The website edition will be deployed with `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published image, on the server (Article 2.3); dictionaries, kanji data and recordings are copied into the server's `data/` (they are not in the image), Whisper is installed with `python -m app.speech download` if wanted, and `/api/health` shows what is missing. No server exists yet and automated delivery is **Planned**.
 - **Environment variables.** Set in `.env` (Table 6); the website will need at least `TUTOR_MODE=cloud`, `TUTOR_DATA_DIR` and `GEMINI_API_KEY`.
 - **Database migrations.** Applied automatically: at start-up for the local database and on each website learner's first request (Article 5.8). Because they are additive, older code can usually still read a migrated database, but this is not tested.
-- **Rollback.** Code: revert or check out an earlier commit. Data (local): restore a daily copy from the Home page, which first saves the current database. Website data rollback is **Planned** together with server backups.
+- **Rollback.** Code: revert or check out an earlier commit. Data (local): restore a daily copy from the Home page, which first saves the current database. Data (website): restore one learner's database or everything from a nightly off-site backup (`python -m app.offsite restore [--snapshot ID] [--replace]`, `docs/RESTORE.md`); `--replace` moves the current data to `data/before-restore-<time>/` first.
 
 ## Article 16 — Performance, Scalability and Reliability
 
@@ -2143,7 +2145,14 @@ None of these caches holds learner data, which matters for the website edition: 
 ### 16.4 Reliability, backup and disaster recovery
 
 - **Local edition.** Daily database copies (14 kept), on-demand download, restore with a safety copy, and automatic schema upgrade of older backups. Recovery point: up to one day, or the last manual download. Optional components fail independently without stopping the app.
-- **Website edition.** No server backup exists yet. **Proposed:** continuous or nightly copies of `data/users/` and `data/accounts.db` to off-site storage, encrypted, with a restore drill.
+- **Website edition (v1.15).** The Compose `backup` service (`app/offsite.py`) runs after 03:00 UTC each night (at once on a first start, again an hour after a failure):
+  1. **Copy.** `accounts.db` and every `users/<id>.db` are copied with SQLite's backup API into `/tmp/kotozuki-backup/data` (consistent while the app writes; opened with `mode=rw` so a database deleted meanwhile is skipped, not recreated; converted to `journal_mode=DELETE` so each copy is one file), with `secret.key` and a manifest `backup.json` (time, image version, SHA-256 of every file).
+  2. **Send.** `restic backup --host kotozuki --tag nightly` encrypts and deduplicates the copy into `RESTIC_REPOSITORY` (S3-compatible storage at another provider); the repository is created on first use. The plain copy is deleted.
+  3. **Expire.** `restic forget --keep-within 30d --prune`.
+  4. **Record.** `data/backup-status.json` (last attempt, last success, error, drill result), which `/api/health` reads.
+  5. **Drill** (weekly, or `python -m app.offsite drill`): `restic check`, restore the latest snapshot into a scratch folder, verify every file against the manifest, `PRAGMA integrity_check` on every database and a count of the accounts.
+
+  Recovery point: up to one day. Not backed up (copied again from the maintainer's computer): dictionaries, kanji data, recordings, the speech cache, the Whisper model. CI's Docker job runs two backups, the drill and a restore against a local repository on every push.
 - **Process failure.** A crash stops all features; VOICEVOX is terminated with the app by the job object. For the website, the Compose services use `restart: unless-stopped` and the app container has a health check (Article 2.3).
 
 ## Article 17 — Technical Limitations and Future Improvements
@@ -2167,7 +2176,7 @@ None of these caches holds learner data, which matters for the website edition: 
 | `app/static/app.js` is a single 5,446-line file | Harder navigation and review | Split into ES modules per view (still no build step) |
 | Responses are untyped dictionaries | No generated client types; API drift possible | Pydantic response models for stable routes |
 | Logging by `print` | No diagnosis in production | `logging` with structured output |
-| Backup routes tied to `DB_PATH` in the local edition | Website backup needs a separate design | Server-level backup job for `data/users/` |
+| Backup routes tied to `DB_PATH` in the local edition | Website backup needs a separate design | Done in v1.15: `app/offsite.py` |
 | Migrations are additive only | Renames and type changes need manual scripts | A numbered migration list with a schema version |
 | Large content modules (`reading.py` 5,538 lines, `listening.py` 4,769) | Slow reviews of content changes | Move content to data files (JSON/TOML) with schema checks |
 
@@ -2179,7 +2188,7 @@ None of these caches holds learner data, which matters for the website edition: 
 | Provider terms (age limits, data use, regional rules) | Medium | High | Paid tier from launch; review terms before launch (product plan) |
 | Model quality regressions after provider updates | Medium | Medium | Evaluation set (Proposed); model attribution stored per message |
 | A missed learner context in new code | Low | High | `NoLearner` fails closed; isolation tests; CONTRIBUTING rule to use `connect()` |
-| Single server failure (website) | Medium | High | Off-site backups and restart policy (Proposed) |
+| Single server failure (website) | Medium | High | Nightly off-site backups with a weekly restore drill (v1.15), restart policy |
 | Dependency on third-party voices' terms | Low | Medium | Credits page; limit to voices whose terms allow commercial use |
 
 ### 17.4 Proposed improvements and future evolution
@@ -2191,7 +2200,7 @@ The product plan defines the next steps; none of them is implemented at the base
 | 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Partial: sign-in, signed-out experience, landing page and privacy and terms drafts done (operator details to fill in, legal review pending); hosting Planned |
 | 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Partial: metering, limits, plans and the free taste done; payments Planned |
 | 4 | Server-rendered SEO pages for kanji, words and grammar; installable PWA; native-speaker content review | Planned |
-| — | Repeatable AI evaluation set; structured logging and error tracking; off-site encrypted backups (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
+| — | Repeatable AI evaluation set; structured logging and error tracking (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
 
 Architecturally, the per-learner database design is expected to carry the website through its beta on one server. If the service outgrows one machine, the natural evolution is to partition learners across servers by id, move audio generation and speech recognition to separate services or to the client, and keep the accounts store as the only shared database.
 
@@ -2281,6 +2290,7 @@ Environment variables are listed in Table 6. The following constants in code con
 | `MODEL_SIZE` | `small` | `speech.py` | Whisper model |
 | `MATCH_ST` / `CLOSE_ST` / `SHAPE_R` / `SHAPE_RANGE` / `OFF_ST` | 1.5 / 2.5 / 0.8 / 0.4 / 2.0 | `pitch.py` | Pitch verdict thresholds |
 | `KEEP` / `KEEP_BEFORE_RESTORE` / `MAX_UPLOAD` | 14 / 5 / 500 MB | `backup_api.py` | Backup retention and restore limit |
+| `KEEP_DAYS` / `HOUR_UTC` / `RETRY_MINUTES` / `DRILL_EVERY_DAYS` / `STALE_HOURS` | 30 / 3 / 60 / 7 / 26 | `offsite.py` | Off-site backup retention (the privacy policy's number), schedule and health threshold |
 | `DEFAULT_SPEAKER_NAME` | 四国めたん | `tts.py` | Default VOICEVOX voice |
 | `ACTIVITY_DAYS` | 30 | `progress_api.py` | Days in the activity chart |
 
@@ -2315,12 +2325,13 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── tts.py, tts_api.py              VOICEVOX control, cached synthesis
 │   ├── furigana.py, dictionary.py, checks.py, srs.py
 │   ├── backup_api.py                   backups (local edition)
+│   ├── offsite.py                      off-site backups, restore drill (website)
 │   ├── credits.py, credits_api.py      credits page, CREDITS.md
 │   ├── welcome_api.py                  landing page data
 │   ├── legal_api.py, legal/            privacy policy and terms (Markdown)
 │   └── static/            index.html, app.js, style.css, logo.svg
 │   ├── health_api.py                   /api/health
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_kana_writing.py (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_kana_writing.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example
