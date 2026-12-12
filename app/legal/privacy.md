@@ -3,7 +3,7 @@
 Last updated: [TO FILL: date it takes effect]
 
 This policy explains what the Kotozuki website keeps about you, why, who else sees it, and how
-to download or delete it. It covers the website at [TO FILL: website address]. The free local
+to download or delete it. It covers the website at {site}. The free local
 app that you run on your own computer keeps everything on that computer and is not covered here.
 
 ## Who we are
@@ -80,11 +80,11 @@ We use these services, which handle data only on our behalf:
 
 | Service | What it does | What it receives | Where |
 |---|---|---|---|
-| [TO FILL: hosting provider] | Runs our server and stores our databases | Everything above | [TO FILL: country] |
+| Hetzner Online | Runs our server and stores our databases | Everything above | Germany |
 | Google Gemini API | Writes Sensei's replies and stories, and writes down Talk turns | Your messages to Sensei and the recent conversation, your "About you" answers, counts of your progress, the words you know (for stories), Talk recordings | United States |
 | Resend | Sends sign-in emails | Your email address | United States |
-| Polar | Takes payments for Plus | What you give it at checkout | [TO FILL: Polar's country] |
-| [TO FILL: backup storage provider] | Stores the nightly backups | Copies of our databases | [TO FILL: country] |
+| Polar | Takes payments for Plus | What you give it at checkout | United States |
+| Backblaze | Stores the nightly backups, encrypted so that Backblaze can't read them | Copies of our databases | Netherlands (EU region) |
 | Google Fonts | Serves the page's fonts | Your IP address and browser type, when the page loads | United States |
 
 We use Google's paid Gemini API. Under its terms Google doesn't use what we send to improve its

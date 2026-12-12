@@ -7,9 +7,9 @@ flowchart TB
     direction LR
     J1["Job test: pip install,<br/>python -m unittest,<br/>content checks, CREDITS.md"] --> J2["Job docker: build image,<br/>start website edition,<br/>smoke tests, health check"] --> J3["main only: push the image to<br/>ghcr.io/sghaier04mouhanned/kotozuki"]
   end
-  subgraph CD["Delivery (Planned, roadmap Day 15)"]
+  subgraph CD["Job deploy: main only, once DEPLOY_HOST is set (Implemented, v1.16)"]
     direction LR
-    S["Pull and restart on the server<br/>docker compose pull + up -d"] --> B["Smoke test via /api/health, back up data/"]
+    S["Copy docker-compose.yml and deploy/<br/>to the server over SSH"] --> P["deploy.sh sha-commit: pull, up --wait,<br/>health reports the commit,<br/>else back to the previous image"] --> B["smoke.sh against<br/>the live site"]
   end
   DEV --> CI
   CI -. "on main" .-> CD

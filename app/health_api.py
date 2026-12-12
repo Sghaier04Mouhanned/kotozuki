@@ -6,7 +6,8 @@
 Essential: the databases answer and the data folder can be written, with room to spare.
 Optional (reported, but they never make the server unhealthy, so a stopped voice engine doesn't
 get the app restarted): VOICEVOX, the Gemini key, pre-rendered audio, dictionaries, Whisper,
-and on the website a successful off-site backup in the last day (app/offsite.py).
+and on the website a successful off-site backup in the last day (app/offsite.py) and email
+sending (app/mailer.py).
 Results are cached for a few seconds, so calling it often costs nothing.
 """
 
@@ -21,7 +22,7 @@ import uuid
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from . import accounts, audio, config, dictionary, kanji, llm, offsite, speech, tts
+from . import accounts, audio, config, dictionary, kanji, llm, mailer, offsite, speech, tts
 
 router = APIRouter(prefix="/api/health", tags=["health"])
 
@@ -76,6 +77,8 @@ async def _checks() -> dict:
     }
     if config.CLOUD:
         checks["backup"] = {**offsite.health(), "essential": False}
+        checks["email"] = {"ok": mailer.configured(), "essential": False,
+                           **({} if mailer.configured() else {"error": "RESEND_API_KEY not set: sign-in links go to the log"})}
     return checks
 
 

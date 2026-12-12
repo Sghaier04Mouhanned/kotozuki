@@ -350,7 +350,8 @@ Gemini key in `.env`, so replies cost a little, as they will on the real website
 ## Run the website with Docker
 
 The website edition runs on a Linux server with Docker: the app, the VOICEVOX voice engine and
-Caddy, which gets the HTTPS certificate.
+Caddy, which gets the HTTPS certificate. [docs/DEPLOY.md](docs/DEPLOY.md) walks through putting
+it online step by step (server, domain, email, backups, automatic updates); the short version:
 
 ```bash
 cp .env.example .env    # set DOMAIN and GEMINI_API_KEY
@@ -433,7 +434,13 @@ docker compose exec app python -m app.membership plus someone@example.com
 Every push to `main` and every pull request runs `.github/workflows/ci.yml` on GitHub: the tests,
 the content checks and a check that `CREDITS.md` is up to date, then a build of the Docker image
 with smoke tests of the website edition (sign-in required, API docs hidden, other websites'
-requests refused, health check passing).
+requests refused, health check passing, a real backup and restore). A green run on `main` then
+publishes the image and, once the server is set up, deploys it: `deploy/deploy.sh` on the server
+switches to the new image and goes back to the previous one if it isn't healthy, and
+`deploy/smoke.sh` checks the live site (docs/DEPLOY.md, section 5).
+
+Sign-in emails are sent with Resend when `RESEND_API_KEY` is set; without it, the links are
+written to the server log.
 
 ## Project layout
 
@@ -473,10 +480,10 @@ app/
   static/       web UI (HTML/CSS/JS)
 data/           your progress database (git-ignored)
 tests/          tests for the two editions (python -m unittest)
-docs/           technical annex (TECHNICAL_ANNEX.md and .pdf), roadmap, diagrams and build tools
-deploy/         Caddyfile (HTTPS for the website)
+docs/           technical annex (TECHNICAL_ANNEX.md and .pdf), roadmap, DEPLOY.md, RESTORE.md, diagrams, build tools
+deploy/         Caddyfile (HTTPS), setup-server.sh, deploy.sh (update with rollback), smoke.sh
 Dockerfile, docker-compose.yml   the website on a Linux server
-.github/workflows/ci.yml         tests, content checks and Docker build on every push
+.github/workflows/ci.yml         tests, content checks, Docker build on every push; deploy from main
 ```
 
 ## Contributing

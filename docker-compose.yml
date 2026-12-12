@@ -45,8 +45,11 @@ services:
     volumes:
       - ./data:/app/data
     command: ["python", "-m", "app.offsite", "daemon"]
-    healthcheck:
-      disable: true  # the image's check asks the web app; /api/health reports the backups
+    healthcheck:  # running is healthy (the image's own check asks the web app); /api/health
+      test: ["CMD", "true"]  # says whether the backups themselves succeed
+      interval: 60s
+      start_period: 10s
+      start_interval: 1s
     depends_on:
       - app
     networks:

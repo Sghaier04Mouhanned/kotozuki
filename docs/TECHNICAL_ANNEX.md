@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.15 |
+| **Document version** | 1.16 |
 | **Document date** | 8 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
@@ -36,6 +36,7 @@
 | 1.13 | 2026-12-11 | Project maintainer | Privacy policy and terms of use drafts (`app/legal/*.md`), public pages `#privacy` and `#terms` (`GET /api/legal/{name}`, `app/legal_api.py`), age and acceptance line on the sign-in form; `PRAGMA secure_delete` on the website's databases; Articles 1, 3, 5, 6, 11, 12, 13, 15 and 17 updated. |
 | 1.14 | 2026-12-11 | Project maintainer | Production extras: public `GET /api/health` (`app/health_api.py`) as the Docker health check; Caddy starts once the app is healthy; `FORWARDED_ALLOW_IPS` limited to Caddy's fixed address on a fixed Compose subnet; image version label and publishing to GitHub Container Registry from CI; `python -m app.speech download`; Articles 2, 5, 6, 11, 13, 14 and 15 updated. |
 | 1.15 | 2026-12-12 | Project maintainer | Website backups: `app/offsite.py` and the Compose `backup` service send a consistent, encrypted copy of `accounts.db`, `secret.key` and every learner's database off-site every night with restic 0.19.1 (in the image), delete it after 30 days as the privacy policy says, and run a restore drill weekly; `/api/health` reports the last backup; `docs/RESTORE.md`; Articles 2, 5, 12, 13, 14, 16 and 17 updated. |
+| 1.16 | 2026-12-12 | Project maintainer | Delivery: sign-in emails through Resend (`app/mailer.py`); CD job deploying each green `main` run to the server with automatic rollback (`deploy/deploy.sh`) and a live smoke test (`deploy/smoke.sh`); `deploy/setup-server.sh`; `docs/DEPLOY.md`; hosting (Hetzner, Germany), backup storage (Backblaze, Netherlands) and refund rule in the legal texts; Articles 2, 6, 11, 13, 14 and 15 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -393,10 +394,11 @@ The website edition is selected with `TUTOR_MODE=cloud` (`app/config.py`). In co
 |---|---|
 | `Dockerfile` | `python:3.12.15-slim-bookworm`; installs `requirements.txt`, copies `app/`; runs Uvicorn on port 8000 as the unprivileged user `kotozuki` (uid 1000); `TUTOR_DATA_DIR=/app/data` as a volume; a health check calls `GET /api/health` every 30 s; `KOTOZUKI_VERSION` build argument (the git commit, reported by `/api/health` and the `org.opencontainers.image.revision` label); `FORWARDED_ALLOW_IPS=127.0.0.1` by default |
 | `.dockerignore` | Only `requirements.txt` and `app/` enter the image (no `.env`, `data/`, `.git` or docs) |
-| `docker-compose.yml` | Project `kotozuki` with four services: `app` (built image, `TUTOR_MODE=cloud`, `VOICEVOX_URL=http://voicevox:50021`, `TUTOR_ALLOWED_HOSTS=${DOMAIN}`, `FORWARDED_ALLOW_IPS=172.30.57.10`, `./data` mounted at `/app/data`; image `ghcr.io/sghaier04mouhanned/kotozuki:latest` or built locally), `voicevox` (`voicevox/voicevox_engine:cpu-0.26.2`) `caddy` (`caddy:2.11.8-alpine`, ports 80/443, fixed address `172.30.57.10` on the network `kotozuki`, subnet `172.30.57.0/24`, started once the app is healthy) and `backup` (the app's image running `python -m app.offsite daemon`, same `./data` mount and `.env`, `RESTIC_CACHE_DIR=/tmp/restic-cache`, the image's health check disabled; v1.15); all `restart: unless-stopped` |
+| `docker-compose.yml` | Project `kotozuki` with four services: `app` (built image, `TUTOR_MODE=cloud`, `VOICEVOX_URL=http://voicevox:50021`, `TUTOR_ALLOWED_HOSTS=${DOMAIN}`, `FORWARDED_ALLOW_IPS=172.30.57.10`, `./data` mounted at `/app/data`; image `ghcr.io/sghaier04mouhanned/kotozuki:latest` or built locally), `voicevox` (`voicevox/voicevox_engine:cpu-0.26.2`) `caddy` (`caddy:2.11.8-alpine`, ports 80/443, fixed address `172.30.57.10` on the network `kotozuki`, subnet `172.30.57.0/24`, started once the app is healthy) and `backup` (the app's image running `python -m app.offsite daemon`, same `./data` mount and `.env`, `RESTIC_CACHE_DIR=/tmp/restic-cache`, a health check that only needs it running, so `docker compose up --wait` works; v1.15); all `restart: unless-stopped` |
 | `deploy/Caddyfile` | Automatic HTTPS certificate for `$DOMAIN`, compression, security headers (HSTS, `nosniff`, `X-Frame-Options: DENY`, referrer and permissions policies), request bodies limited to 12 MB, reverse proxy to `app:8000` |
+| `deploy/setup-server.sh`, `deploy/deploy.sh`, `deploy/smoke.sh` | One-time preparation of an Ubuntu 24.04 server; switching the stack to one image tag with automatic rollback; outside checks of the live site (v1.16, Article 15) |
 
-Only Caddy publishes ports; the app and VOICEVOX are reachable only on the Compose network. Settings come from `.env` on the server (`DOMAIN`, `GEMINI_API_KEY`). The Whisper model is not downloaded by website visitors (Article 8.4); the operator installs it into `data/models` once. No server runs this yet: renting it and deploying the beta are **Planned** (roadmap Day 15). Figure 4 shows the request routing inside the app.
+Only Caddy publishes ports; the app and VOICEVOX are reachable only on the Compose network. Settings come from `.env` on the server (`DOMAIN`, `GEMINI_API_KEY`, `RESEND_API_KEY`, `RESTIC_*` and the storage keys). The Whisper model is not downloaded by website visitors (Article 8.4); the operator installs it into `data/models` once. The server (Hetzner, Germany, x86 with 4 vCPU and 8 GB) is prepared once with `deploy/setup-server.sh` (Docker, unattended security updates, `ufw` allowing SSH, HTTP and HTTPS, 2 GB swap, key-only SSH, the user `deploy`, `~/kotozuki/data` owned by uid 1000) and then updated by CD (Article 15); `docs/DEPLOY.md` lists the operator's steps. Renting it is the operator's step and has not happened yet (v1.16). Figure 4 shows the request routing inside the app.
 
 *Figure 4 — Website edition: per-request database selection (implemented) inside a planned host.*
 
@@ -440,6 +442,9 @@ Configuration is read from environment variables, loaded from a git-ignored `.en
 | `GEMINI_API_KEY` | Key for the Gemini API; never sent to the browser | For Gemini | `<your key>` |
 | `GEMINI_MODEL` | Forces a Gemini model instead of the automatic choice | No | `gemini-flash-latest` |
 | `GEMINI_HEAR_MODEL` | The model that writes down Talk turns on the website (default Flash-Lite) | No | `gemini-flash-lite-latest` |
+| `RESEND_API_KEY` | Website: sends sign-in emails through Resend; unset, links go to the server log | No | — |
+| `TUTOR_MAIL_FROM` | Website: the sender of sign-in emails | No | `Kotozuki <signin@` host of `TUTOR_PUBLIC_URL` `>` |
+| `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Website: where the nightly backups go and their encryption password (`app/offsite.py`) | No (backups off) | — |
 | `OLLAMA_BASE_URL` | Ollama's OpenAI-compatible endpoint | No | `http://localhost:11434/v1` |
 | `OLLAMA_MODEL` | Forces an Ollama model | No | `qwen3:4b` |
 | `VOICEVOX_URL` | VOICEVOX engine address | No | `http://127.0.0.1:50021` |
@@ -469,7 +474,7 @@ All runtime data lives under `data/`, which is excluded from version control (`.
 
 ### 2.7 Environments
 
-Only a development environment exists: the maintainer's PC, which is also the production environment of the local edition. There is no staging or production server and no deployment pipeline yet; environment-specific configuration is `.env` (and, for the website, the Compose file of Article 2.3). Tests run against temporary directories (`tests/test_editions.py`), and manual testing uses a scratch database through `TUTOR_DB_PATH`. A hosted beta environment is **Planned** (Article 15.4).
+Only a development environment exists: the maintainer's PC, which is also the production environment of the local edition. There is no staging or production server and no deployment pipeline yet; environment-specific configuration is `.env` (and, for the website, the Compose file of Article 2.3). Tests run against temporary directories (`tests/test_editions.py`), and manual testing uses a scratch database through `TUTOR_DB_PATH`. The production server is set up following `docs/DEPLOY.md` and updated by CD (Article 15); there is no separate staging environment.
 
 ## Article 3 — Detailed Component and Module Specifications
 
@@ -1579,7 +1584,7 @@ The local edition has no user accounts, no authentication and no authorization: 
 
 ### 7.2 Website edition: sign-in and sessions (Implemented)
 
-Signing in is passwordless (`app/auth_api.py`, since v1.3). The learner submits an email address to `POST /api/auth/request`; the server creates a single-use token valid for 15 minutes (`accounts.create_sign_in_link`, at most 5 per address per hour; further requests get the same answer but send nothing) and emails the link `${TUTOR_PUBLIC_URL}/api/auth/verify?token=…` (`app/mailer.py` writes it to the server log until real sending exists, roadmap Day 15). The answer is the same whether or not the address has an account. Opening the link redeems the token atomically (`redeem_sign_in_link`), creates the learner on first sign-in, starts a session and sets the cookie `kotozuki_session` with `HttpOnly`, `SameSite=Lax`, `Secure` (unless `TUTOR_COOKIE_SECURE=0` for plain-HTTP testing), `Path=/` and a 30-day `Max-Age`, then redirects to `/?signin=done`; an unknown, used or expired token redirects to `/?signin=expired`. `POST /api/auth/logout` deletes the session row and clears the cookie. The three routes return `404` in the local edition. Links are built from `TUTOR_PUBLIC_URL`, never from the request's `Host` header, so a forged header cannot redirect a sign-in link. Covered by `tests/test_auth.py`.
+Signing in is passwordless (`app/auth_api.py`, since v1.3). The learner submits an email address to `POST /api/auth/request`; the server creates a single-use token valid for 15 minutes (`accounts.create_sign_in_link`, at most 5 per address per hour; further requests get the same answer but send nothing) and emails the link `${TUTOR_PUBLIC_URL}/api/auth/verify?token=…` (`app/mailer.py`, since v1.16: `POST https://api.resend.com/emails` with a plain-text and an HTML part from `TUTOR_MAIL_FROM`, 10 s timeout, one retry on a network error, `429` or `5xx`; when it still fails the request answers `503` "try again in a few minutes" and the log gets the reason without the link or the address; without `RESEND_API_KEY` the link is written to the server log instead). The answer is the same whether or not the address has an account. Opening the link redeems the token atomically (`redeem_sign_in_link`), creates the learner on first sign-in, starts a session and sets the cookie `kotozuki_session` with `HttpOnly`, `SameSite=Lax`, `Secure` (unless `TUTOR_COOKIE_SECURE=0` for plain-HTTP testing), `Path=/` and a 30-day `Max-Age`, then redirects to `/?signin=done`; an unknown, used or expired token redirects to `/?signin=expired`. `POST /api/auth/logout` deletes the session row and clears the cookie. The three routes return `404` in the local edition. Links are built from `TUTOR_PUBLIC_URL`, never from the request's `Host` header, so a forged header cannot redirect a sign-in link. Covered by `tests/test_auth.py`.
 
 Website learners are identified by an opaque session token carried in the `kotozuki_session` cookie.
 
@@ -1626,7 +1631,7 @@ sequenceDiagram
 ### 7.3 What is not implemented
 
 - **The sign-in page** (since v1.4, Article 3.8): an email field, then a "Check your email" step with **Send another link** (after 30 seconds) and **Use a different email**. That step asks `GET /api/app` every 3 seconds, so when the link is opened in another tab of the same browser the waiting tab carries on signed in. Signing out reloads the page at `/?signin=out`, so nothing of the learner's stays in memory. Google sign-in is undecided.
-- **No real email sending.** Links are written to the server log (roadmap Day 15).
+- **Email depends on Resend.** If Resend is down, nobody can sign in (the page says to try again); sessions already open last 30 days. Click tracking must stay off in Resend, or links would pass through its servers (`docs/DEPLOY.md`).
 - **No passwords.** There is no password storage or hashing, and none is planned.
 - **The account page** (since v1.5, `#account`, reached from the account menu): the address and account age; **Download my data** (`GET /api/backup/download`, the learner's whole database as `kotozuki-data-….db`, which the local edition can restore); the number of other signed-in devices with **Sign out other devices**; and **Delete my account**, enabled only once the learner has typed their own address. Deleting removes the `users` row, every session, any pending sign-in links for the address and the learner's database file (with its `-wal`/`-shm` files), clears the cookie and reloads the page at `/?signin=deleted`. Signing in again with the same address creates a new, empty account. Covered by `tests/test_account.py`.
 - **No separate export format** (for example JSON or CSV): the download is the SQLite database itself.
@@ -1903,7 +1908,7 @@ API keys are read from environment variables loaded from `.env` (`app/config.py`
 - **Deleted data is overwritten** on the website: learner databases and `accounts.db` use `PRAGMA secure_delete = ON` (v1.13), so a deleted chat, story or account is zeroed instead of lingering in free pages of the file that "Download my data" copies (tested). The local edition is unchanged.
 - **Recordings are not stored**; they are processed in memory and discarded.
 - **Data at rest is not encrypted** by the application; it relies on the host's disk and file permissions.
-- **Data in transit** is plain HTTP on loopback in the local edition; TLS for the website is **Planned** at the reverse proxy.
+- **Data in transit** is plain HTTP on loopback in the local edition; on the website, Caddy terminates TLS with an automatic certificate, redirects HTTP to HTTPS and sends HSTS (`deploy/Caddyfile`); `deploy/smoke.sh` checks the redirect and the header after each deploy.
 
 ### 11.5 File upload security
 
@@ -2079,29 +2084,30 @@ flowchart TB
     direction LR
     J1["Job test: pip install,<br/>python -m unittest,<br/>content checks, CREDITS.md"] --> J2["Job docker: build image,<br/>start website edition,<br/>smoke tests, health check"] --> J3["main only: push the image to<br/>ghcr.io/sghaier04mouhanned/kotozuki"]
   end
-  subgraph CD["Delivery (Planned, roadmap Day 15)"]
+  subgraph CD["Job deploy: main only, once DEPLOY_HOST is set (Implemented, v1.16)"]
     direction LR
-    S["Pull and restart on the server<br/>docker compose pull + up -d"] --> B["Smoke test via /api/health, back up data/"]
+    S["Copy docker-compose.yml and deploy/<br/>to the server over SSH"] --> P["deploy.sh sha-commit: pull, up --wait,<br/>health reports the commit,<br/>else back to the previous image"] --> B["smoke.sh against<br/>the live site"]
   end
   DEV --> CI
   CI -. "on main" .-> CD
 ```
 
-**Continuous integration (Implemented).** `.github/workflows/ci.yml` runs on every push to `main` and every pull request, on `ubuntu-24.04`, with read-only repository permissions (the `docker` job may also write packages, to publish the image) and older runs of the same branch cancelled:
+**Continuous integration (Implemented).** `.github/workflows/ci.yml` runs on every push to `main` and every pull request, on `ubuntu-24.04`, with read-only repository permissions (the `docker` job may also write packages, to publish the image; `deploy` may read them). A newer push cancels an older run of the same pull request; runs on `main` wait their turn instead, so a deploy is never stopped halfway:
 
 | Job | Steps | Fails when |
 |---|---|---|
 | `test` | Python 3.12 with pip cache; `pip install -r requirements.txt`; `python -m unittest -v`; `python -m app.lessons`, `app.reading`, `app.listening`, `app.mock`, `app.words`; regenerate `CREDITS.md` and `git diff --exit-code` | A test fails, a content check reports problems, or `CREDITS.md` is out of date |
 | `docker` (after `test`) | `docker build` with the commit as `KOTOZUKI_VERSION`; run the image with `TUTOR_MODE=cloud`; check `/api/app` reports `website`, `/` is served, `/api/plan` returns `401`, `/docs` returns `404`, a cross-site `POST` returns `403`, `/api/health` reports the commit, a made-up `X-Forwarded-For` doesn't dodge the sign-in limit, and the container becomes `healthy`; print the container log; on a push to `main`, sign in to `ghcr.io` with the workflow's token and push the image as `latest` and `sha-<7 characters>` | The image does not build or start, any check above fails, or the push fails |
+| `deploy` (after `docker`, push to `main` only, skipped until the repository variable `DEPLOY_HOST` is set; environment `production`, one at a time) | Write the SSH key (`DEPLOY_SSH_KEY` secret) and the server's host key (`DEPLOY_KNOWN_HOSTS`); `scp` `docker-compose.yml` and `deploy/` to `~/kotozuki`; `docker login ghcr.io` on the server with the run's token piped over SSH; `bash kotozuki/deploy/deploy.sh sha-<7>`; `docker logout`; `deploy/smoke.sh SITE_URL <commit>` from the runner | The server can't be reached, the new image isn't healthy or doesn't report the commit (the server is back on the previous image), or a live check fails |
 
-The content checks need no downloaded dictionaries, so CI runs them on a clean machine. The published image is private while the repository is (a server signs in with `docker login ghcr.io` and a token that can read packages); delivery to a server (CD) is not automated yet.
+The content checks need no downloaded dictionaries, so CI runs them on a clean machine. The published image is private while the repository is (a server signs in with `docker login ghcr.io` and a token that can read packages); the deploy job lets the server pull with the run's own token, which expires with the run, so no GitHub token stays on the server. `deploy/deploy.sh` exports `KOTOZUKI_IMAGE=ghcr.io/…:<tag>`, runs `docker compose pull` and `up -d --remove-orphans --wait --wait-timeout 180`, asks `/api/health` inside the app container, and requires the commit as `version` (for a `sha-` tag) or a status other than `failing`; on success it records the tag in `deploy/.deployed` and prunes images older than a week, otherwise it prints the app's log and starts the recorded previous tag again. Both paths, and the smoke test, were exercised against a local registry and the full Compose stack (v1.16).
 
 ### 15.4 Deployment, migrations and rollback
 
-- **Deployment.** The local edition is "deployed" by pulling the repository and rerunning `run.bat`. The website edition will be deployed with `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published image, on the server (Article 2.3); dictionaries, kanji data and recordings are copied into the server's `data/` (they are not in the image), Whisper is installed with `python -m app.speech download` if wanted, and `/api/health` shows what is missing. No server exists yet and automated delivery is **Planned**.
+- **Deployment.** The local edition is "deployed" by pulling the repository and rerunning `run.bat`. The website edition is deployed by CD (Article 15.3) or by hand with `bash deploy/deploy.sh <tag>` on the server (Article 2.3, `docs/DEPLOY.md`); dictionaries, kanji data and recordings are copied into the server's `data/` (they are not in the image), Whisper is installed with `python -m app.speech download` if wanted, and `/api/health` shows what is missing.
 - **Environment variables.** Set in `.env` (Table 6); the website will need at least `TUTOR_MODE=cloud`, `TUTOR_DATA_DIR` and `GEMINI_API_KEY`.
 - **Database migrations.** Applied automatically: at start-up for the local database and on each website learner's first request (Article 5.8). Because they are additive, older code can usually still read a migrated database, but this is not tested.
-- **Rollback.** Code: revert or check out an earlier commit. Data (local): restore a daily copy from the Home page, which first saves the current database. Data (website): restore one learner's database or everything from a nightly off-site backup (`python -m app.offsite restore [--snapshot ID] [--replace]`, `docs/RESTORE.md`); `--replace` moves the current data to `data/before-restore-<time>/` first.
+- **Rollback.** Code: revert or check out an earlier commit; on the server, `deploy.sh` goes back by itself when a new image isn't healthy, and `bash deploy/deploy.sh sha-<earlier commit>` goes back by hand (a week of images is kept). Data (local): restore a daily copy from the Home page, which first saves the current database. Data (website): restore one learner's database or everything from a nightly off-site backup (`python -m app.offsite restore [--snapshot ID] [--replace]`, `docs/RESTORE.md`); `--replace` moves the current data to `data/before-restore-<time>/` first.
 
 ## Article 16 — Performance, Scalability and Reliability
 
@@ -2329,9 +2335,10 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── credits.py, credits_api.py      credits page, CREDITS.md
 │   ├── welcome_api.py                  landing page data
 │   ├── legal_api.py, legal/            privacy policy and terms (Markdown)
+│   ├── mailer.py                       sign-in emails (Resend)
 │   └── static/            index.html, app.js, style.css, logo.svg
 │   ├── health_api.py                   /api/health
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_kana_writing.py (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_kana_writing.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

@@ -10,6 +10,9 @@ venv/
 # Your personal progress database
 data/
 
+# On the server: the image deployed last (deploy/deploy.sh)
+deploy/.deployed
+
 # Editors / OS
 .vscode/
 .idea/

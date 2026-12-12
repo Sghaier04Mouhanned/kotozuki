@@ -4,7 +4,7 @@ Last updated: [TO FILL: date it takes effect]
 
 These terms are the agreement between you and [TO FILL: your full name, or the company's name and
 registration number], [TO FILL: postal address], Tunisia ("we"), for using the Kotozuki website at
-[TO FILL: website address]. By making an account you accept them, and our
+{site}. By making an account you accept them, and our
 [privacy policy](#privacy). Questions: [TO FILL: contact email].
 
 ## Kotozuki
@@ -42,8 +42,8 @@ When Plus is available:
   sales tax or VAT, and its terms of sale apply to the purchase.
 - Your subscription renews automatically at the end of each period until you cancel it. You can
   cancel at any time; you keep Plus until the end of the period you've paid for.
-- Refunds: [TO FILL: your refund rule, e.g. "if you're not happy, write to us within 14 days of
-  your first payment for a full refund"]. This doesn't limit any right to a refund that the law
+- Refunds: if you're not happy, write to us within 14 days of your first payment and we'll refund
+  it in full. This doesn't limit any right to a refund that the law
   where you live gives you.
 - If we change the price, we will tell you at least 30 days before it applies to your
   subscription, so you can cancel first.

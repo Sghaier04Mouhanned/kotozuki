@@ -42,6 +42,14 @@ class Pages(unittest.TestCase):
                 self.assertEqual(r.status_code, 200, name)
                 self.assertEqual(r.json()["draft"], legal_api.TO_FILL in r.json()["markdown"])
 
+    def test_the_site_address_comes_from_the_settings(self):
+        with mock.patch.object(config, "CLOUD", True), \
+                mock.patch.dict("os.environ", {"TUTOR_PUBLIC_URL": "https://kotozuki.example"}):
+            for name in legal_api.NAMES:
+                markdown = TestClient(app, base_url=SITE).get(f"/api/legal/{name}").json()["markdown"]
+                self.assertIn("kotozuki.example", markdown)
+                self.assertNotIn(legal_api.SITE, markdown)
+
     def test_unknown_pages(self):
         local = TestClient(app, base_url="http://127.0.0.1:8000")
         self.assertEqual(local.get("/api/legal/cookies").status_code, 404)

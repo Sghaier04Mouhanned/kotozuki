@@ -1,6 +1,7 @@
 # Every push and pull request: run the tests and the content checks, then build the Docker image
 # and check that the website edition starts, is healthy and refuses unsigned requests. A green run
-# on main publishes the image to GitHub's registry: ghcr.io/sghaier04mouhanned/kotozuki.
+# on main publishes the image to GitHub's registry: ghcr.io/sghaier04mouhanned/kotozuki, then
+# updates the website's server to it (once the server is set up: docs/DEPLOY.md).
 name: CI
 
 on:
@@ -13,7 +14,9 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push replaces a pull request's run; on main, runs wait their turn instead, so a
+  # deploy is never stopped halfway.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -117,3 +120,51 @@ jobs:
             docker tag kotozuki:ci "$image:$tag"
             docker push "$image:$tag"
           done
+
+  deploy:
+    name: Deploy to the website
+    needs: docker
+    # Only from main, and only once the server's details are set in the repository's settings
+    # (Settings → Secrets and variables → Actions; docs/DEPLOY.md).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: ${{ vars.SITE_URL }}
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read  # the server pulls the private image with this run's token
+    env:
+      TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: SSH key
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Copy the Compose setup
+        run: scp -r docker-compose.yml deploy "$TARGET:kotozuki/"
+
+      - name: Update the server (goes back to the previous image if this one isn't healthy)
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | ssh "$TARGET" "docker login ghcr.io -u '${{ github.actor }}' --password-stdin"
+          status=0
+          ssh "$TARGET" "bash kotozuki/deploy/deploy.sh sha-${GITHUB_SHA::7}" || status=$?
+          ssh "$TARGET" "docker logout ghcr.io"  # the token stops working when this run ends anyway
+          exit $status
+
+      - name: Smoke test the live site
+        run: bash deploy/smoke.sh "${{ vars.SITE_URL }}" "${{ github.sha }}"

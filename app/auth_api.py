@@ -66,7 +66,10 @@ def request_link(body: SignInRequest, request: Request):
     if not token:
         return {"ok": True, "message": SENT}
     link = f"{public_url(request)}/api/auth/verify?token={token}"
-    mailer.send_sign_in_link(email, link)
+    try:
+        mailer.send_sign_in_link(email, link)
+    except mailer.MailError:
+        raise HTTPException(503, "We couldn't send the email just now. Please try again in a few minutes.") from None
     return {"ok": True, "message": SENT, **({"link": link} if _link_on_page() else {})}
 
 
