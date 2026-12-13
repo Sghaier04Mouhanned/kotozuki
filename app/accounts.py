@@ -75,6 +75,23 @@ CREATE TABLE IF NOT EXISTS ai_usage (
 );
 CREATE INDEX IF NOT EXISTS idx_ai_usage_who ON ai_usage (who, day);
 CREATE INDEX IF NOT EXISTS idx_ai_usage_at ON ai_usage (at);
+
+-- Plus subscriptions, from Polar's webhook (app/billing.py).
+CREATE TABLE IF NOT EXISTS subscriptions (
+    id                    TEXT    PRIMARY KEY,               -- Polar's subscription id
+    user_id               INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    status                TEXT    NOT NULL,                  -- Polar's: active, canceled, past_due, ...
+    period                TEXT,                              -- month or year
+    current_period_end    REAL,
+    cancel_at_period_end  INTEGER NOT NULL DEFAULT 0,
+    ends_at               REAL,
+    updated_at            REAL    NOT NULL                   -- the event's time: older events don't overwrite
+);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions (user_id);
+CREATE TABLE IF NOT EXISTS billing_events (
+    id           TEXT PRIMARY KEY,                           -- webhook-id: the same on Polar's retries
+    received_at  REAL NOT NULL
+);
 """
 
 _ready: set[Path] = set()

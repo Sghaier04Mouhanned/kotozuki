@@ -22,7 +22,7 @@ import uuid
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from . import accounts, audio, config, dictionary, errors, kanji, llm, mailer, offsite, speech, tts
+from . import accounts, audio, billing, config, dictionary, errors, kanji, llm, mailer, offsite, speech, tts
 
 router = APIRouter(prefix="/api/health", tags=["health"])
 
@@ -77,6 +77,8 @@ async def _checks() -> dict:
     }
     if config.CLOUD:
         checks["backup"] = {**offsite.health(), "essential": False}
+        checks["payments"] = {"ok": billing.enabled(), "essential": False,
+                              **({} if billing.enabled() else {"error": "POLAR_* not set: Plus can't be bought"})}
         checks["email"] = {"ok": mailer.configured(), "essential": False,
                            **({} if mailer.configured() else {"error": "RESEND_API_KEY not set: sign-in links go to the log"})}
     return checks

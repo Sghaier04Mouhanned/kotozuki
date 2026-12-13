@@ -442,6 +442,11 @@ switches to the new image and goes back to the previous one if it isn't healthy,
 Sign-in emails are sent with Resend when `RESEND_API_KEY` is set; without it, the links are
 written to the server log.
 
+Plus is sold through Polar (`app/billing.py`): the upgrade card opens Polar's checkout, Polar's
+signed webhook turns Plus on and off, and "Manage subscription" opens Polar's portal for
+cancelling, renewing and the card. It stays "coming soon" until the `POLAR_*` settings are in
+`.env` (docs/DEPLOY.md, section 6).
+
 On the website the app logs one JSON line per request (no query strings, so no sign-in tokens)
 and records errors, grouped by cause, in `data/errors.db`: `docker compose exec app python -m
 app.errors` lists them, and `ERROR_ALERT_EMAIL` gets new ones by email. The server's journal and
@@ -469,6 +474,7 @@ app/
   plan_api.py   today's study plan on Home
   backup_api.py daily copies of tutor.db, download and restore
   offsite.py    website: nightly encrypted off-site backups, restore drill
+  billing.py    website: Plus payments with Polar (checkout, webhook, portal)
   story.py      daily stories: prompt, word check against your saved words, question check
   story_api.py  write, read, answer and save words from daily stories
   pitch.py      pitch-accent shadowing: model melody, pitch tracking, alignment, comparison

@@ -45,10 +45,13 @@ your email address, and even that is removed after 7 days, leaving only the numb
 hash is not deleted with your account during those 7 days, deleting your account and signing up
 again the same day doesn't reset your daily allowance.
 
-**Payments.** When Plus is available, payments are handled by Polar (polar.sh), which sells the
-subscription to you as the "merchant of record". Polar collects your card or other payment details
-and your billing address; we never see them. Polar tells us which account has paid and the status
-of the subscription. Polar's own privacy policy applies to what it collects.
+**Payments.** Payments for Plus are handled by Polar (polar.sh), which sells the subscription to
+you as the "merchant of record". Polar collects your card or other payment details and your
+billing address; we never see them. We give Polar your email address and an account number so it
+knows who is subscribing, and Polar tells us the status of the subscription: whether it is active,
+whether you cancelled it, and when it renews or ends. We keep that with your account and delete it
+with your account; Polar keeps its own records of the payments, as the law requires of it.
+Polar's own privacy policy applies to what it collects.
 
 **Server logs.** Like any website, our server records each request (time, page or address
 requested, your IP address and browser type) to keep the service running and safe, for example

@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.17 |
+| **Document version** | 1.18 |
 | **Document date** | 8 December 2026 |
 | **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
@@ -38,6 +38,7 @@
 | 1.15 | 2026-12-12 | Project maintainer | Website backups: `app/offsite.py` and the Compose `backup` service send a consistent, encrypted copy of `accounts.db`, `secret.key` and every learner's database off-site every night with restic 0.19.1 (in the image), delete it after 30 days as the privacy policy says, and run a restore drill weekly; `/api/health` reports the last backup; `docs/RESTORE.md`; Articles 2, 5, 12, 13, 14, 16 and 17 updated. |
 | 1.16 | 2026-12-12 | Project maintainer | Delivery: sign-in emails through Resend (`app/mailer.py`); CD job deploying each green `main` run to the server with automatic rollback (`deploy/deploy.sh`) and a live smoke test (`deploy/smoke.sh`); `deploy/setup-server.sh`; `docs/DEPLOY.md`; hosting (Hetzner, Germany), backup storage (Backblaze, Netherlands) and refund rule in the legal texts; Articles 2, 6, 11, 13, 14 and 15 updated. |
 | 1.17 | 2026-12-12 | Project maintainer | Website logs and error tracking: one JSON line per request without query strings (`app/logs.py`), uvicorn's messages in the same format; errors grouped by cause in `data/errors.db`, kept 30 days, report and optional email alerts (`app/errors.py`); `errors_24h` in `/api/health`; container logs in the system journal, deleted after at most 30 days (`deploy/setup-server.sh`); privacy policy sentence on error reports; Articles 2, 6, 12 and 14 updated. |
+| 1.18 | 2026-12-13 | Project maintainer | Payments: Plus sold through Polar (`app/billing.py`): checkout, signed webhook (Standard Webhooks, both secret formats, deduplicated, out-of-order safe), `subscriptions` and `billing_events` tables, customer portal for cancelling and renewing, subscriptions revoked before an account is deleted; the plan in force is Plus if given or paid for; upgrade card, account page and landing page buy Plus; privacy policy and terms updated; Articles 1, 4, 5, 6, 7, 10, 13 and 16 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -194,7 +195,7 @@ The system is a single Python web application (FastAPI) that serves a static sin
 - **Local edition** (default, **Implemented**): one learner on their own computer. All progress is stored in one SQLite file (`data/tutor.db`). Optional local components (VOICEVOX speech synthesis, Whisper speech recognition, Ollama language models) run on the same machine.
 - **Website edition** (`TUTOR_MODE=cloud`, **Partial**): many learners on one server, each with a private SQLite database selected per request from a session cookie. Request routing, session storage and the lock-down of local-only settings are implemented and tested; the sign-in flow, hosting and payments are **Planned**.
 
-The intended commercial model is freemium: all study features free, Sensei (chat, Talk mode and AI-written stories) as the paid feature. Plans and their daily allowances are implemented since v1.9 (a free daily taste, the full allowance on Plus). Plus costs US$9 a month or US$90 a year (`membership.PRICES`, v1.12), shown on the landing page and the upgrade card; taking payments is **Planned** (roadmap Day 17).
+The intended commercial model is freemium: all study features free, Sensei (chat, Talk mode and AI-written stories) as the paid feature. Plans and their daily allowances are implemented since v1.9 (a free daily taste, the full allowance on Plus). Plus costs US$9 a month or US$90 a year (`membership.PRICES`, v1.12), shown on the landing page and the upgrade card; since v1.18 it is sold through Polar as merchant of record (Article 10.6), switched on by the operator's `POLAR_*` settings.
 
 ### 1.2 Main capabilities
 
@@ -221,7 +222,7 @@ The intended commercial model is freemium: all study features free, Sensei (chat
 | Backups | Daily database copies, download and restore | `app/backup_api.py` | Implemented (local edition) |
 | Off-site backups | Nightly encrypted copies of the website's data, kept 30 days, weekly restore drill | `app/offsite.py`, `docs/RESTORE.md` | Implemented (website, v1.15) |
 | Two editions | Same code as local app or multi-learner website | `app/edition.py`, `app/accounts.py`, `app/db.py` | Partial |
-| Plans and billing | Free and Plus plans with daily AI allowances; payments | `app/membership.py`, `app/usage.py` | Partial (no payments yet) |
+| Plans and billing | Free and Plus plans with daily AI allowances; Plus sold through Polar | `app/membership.py`, `app/usage.py`, `app/billing.py` | Implemented (v1.18; live once the operator sets up Polar) |
 
 ### 1.3 Architectural principles
 
@@ -424,7 +425,7 @@ flowchart LR
 |---|---|---|
 | `/` | `app/main.py::index` → `static/index.html` | Public |
 | `/static/*` | Starlette `StaticFiles` (`app/static/`) | Public |
-| `/api/app`, `/api/health`, `/api/credits`, `/api/welcome`, `/api/legal/privacy`, `/api/legal/terms`, `/api/auth/request`, `/api/auth/verify`, `/api/auth/logout` | `app/edition.py`, `app/health_api.py`, `app/credits_api.py`, `app/welcome_api.py`, `app/legal_api.py`, `app/auth_api.py` | Public (`PUBLIC_API`) |
+| `/api/app`, `/api/health`, `/api/credits`, `/api/welcome`, `/api/legal/privacy`, `/api/legal/terms`, `/api/auth/request`, `/api/auth/verify`, `/api/auth/logout`, `/api/billing/webhook` | `app/edition.py`, `app/health_api.py`, `app/credits_api.py`, `app/welcome_api.py`, `app/legal_api.py`, `app/auth_api.py`, `app/billing.py` | Public (`PUBLIC_API`; the webhook is checked by its signature) |
 | `/api/*` (all other 84 routes) | Routers in `app/*_api.py` | Valid session required (`401` otherwise) |
 | `/docs`, `/redoc`, `/openapi.json` | FastAPI's built-in API documentation | Not served (disabled when `TUTOR_MODE=cloud`, since v1.1) |
 | `/favicon.ico` | `app/main.py::favicon` → `static/logo.svg` | Public |
@@ -444,6 +445,8 @@ Configuration is read from environment variables, loaded from a git-ignored `.en
 | `GEMINI_MODEL` | Forces a Gemini model instead of the automatic choice | No | `gemini-flash-latest` |
 | `GEMINI_HEAR_MODEL` | The model that writes down Talk turns on the website (default Flash-Lite) | No | `gemini-flash-lite-latest` |
 | `RESEND_API_KEY` | Website: sends sign-in emails through Resend; unset, links go to the server log | No | — |
+| `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `POLAR_PRODUCT_MONTH`, `POLAR_PRODUCT_YEAR` | Website: selling Plus through Polar (`app/billing.py`); all four switch it on | No | — |
+| `POLAR_SANDBOX` | Website: `1` uses Polar's sandbox (test cards) | No | — |
 | `ERROR_ALERT_EMAIL` | Website: where new errors are emailed (`app/errors.py`, needs `RESEND_API_KEY`) | No | — |
 | `TUTOR_MAIL_FROM` | Website: the sender of sign-in emails | No | `Kotozuki <signin@` host of `TUTOR_PUBLIC_URL` `>` |
 | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Website: where the nightly backups go and their encryption password (`app/offsite.py`) | No (backups off) | — |
@@ -624,7 +627,7 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 
 **Start-up and the website.** `boot()` asks `GET /api/app` for the edition before the first `route()`. In the local edition nothing else changes (the `signin` view cannot be reached). On the website, while no learner is signed in, `route()` shows the `welcome` landing page (v1.12) for every hash except `#signin` and `#credits`, or the `signin` view once when it has a notice to show (session ended, signed out, account deleted), and hides both navigation bars; the header's account slot shows the signed-in email (initial in a round button, full address in its menu, with **Sign out**). `boot()` also reads the `?signin=` value left by the server or by signing out (`done` shows a "Signed in as …" notice, `expired` and `out` show a message on the sign-in page) and removes it from the address bar. Until `boot()` has routed, `body.booting` keeps the views and navigation invisible (shown anyway after 3 s by a CSS animation), so website visitors never glimpse the local home page.
 
-**The landing page** (`renderWelcome`, website, signed out). A night-sky hero (the home page's painted sky; `paintSky()` paints every `.sky` on the page with its own SVG filter ids) with **Start free** (`#signin`) and **See plans**; six study features with counts from `GET /api/welcome`; Sensei's chat, Talk and stories with the free allowance; the plans with a monthly/yearly switch (Free; Plus with the price, "Plus is coming soon" until payments, roadmap Day 17); four questions; and a closing call to action with a link to the credits. Limits and prices come from `membership.PLANS` and `membership.PRICES`, so the page cannot promise other numbers than the ones enforced.
+**The landing page** (`renderWelcome`, website, signed out). A night-sky hero (the home page's painted sky; `paintSky()` paints every `.sky` on the page with its own SVG filter ids) with **Start free** (`#signin`) and **See plans**; six study features with counts from `GET /api/welcome`; Sensei's chat, Talk and stories with the free allowance; the plans with a monthly/yearly switch (Free; Plus with the price and **Get Plus**, which leads to sign-in, or "Plus is coming soon" while `checkout` is false); four questions; and a closing call to action with a link to the credits. Limits and prices come from `membership.PLANS` and `membership.PRICES`, so the page cannot promise other numbers than the ones enforced.
 
 **Privacy policy and terms of use** (v1.13, `renderLegal`, public). `#privacy` and `#terms` show `app/legal/privacy.md` and `terms.md`, which `legalHtml()` renders (headings, paragraphs, `- ` lists, tables that become one card per row on phones, bold, and `#`/`https:` links; text is escaped first). Details only the operator can give are written `[TO FILL: …]`; they are highlighted and, while any is left, a "Draft" banner says the text is not in force. The footer, the sign-in form ("By continuing, you confirm you're 18 or older and agree to the terms of use and the privacy policy"), the landing page's questions and the Account page link to them. `tests/test_legal.py` checks that the numbers the policy states (sign-in link minutes, session days, usage-record days) match the code.
 
@@ -1195,7 +1198,7 @@ erDiagram
 | `users.id` | INTEGER | PK AUTOINCREMENT | Also names the learner's database file |
 | `users.email` | TEXT | NN UNIQUE COLLATE NOCASE | Identity; case-insensitive |
 | `users.created_at` | REAL | NN | |
-| `users.plan` | TEXT | NN DEFAULT `'free'` | `free` or `plus` (`app/membership.py`); added to older files by `accounts._upgrade` |
+| `users.plan` | TEXT | NN DEFAULT `'free'` | The plan given by the operator, `free` or `plus` (`app/membership.py`); added to older files by `accounts._upgrade`. The plan in force is also Plus while a subscription gives access |
 | `sessions.token_hash` | TEXT | PK | SHA-256 hex of the session token; the token itself is never stored |
 | `sessions.user_id` | INTEGER | NN; FK → `users(id)` ON DELETE CASCADE; index `idx_sessions_user` | |
 | `sessions.created_at` | REAL | NN | |
@@ -1206,6 +1209,12 @@ erDiagram
 | `ai_usage.feature`, `provider`, `model` | TEXT | NN | `chat`, `talk`, `lesson`, `story` or `hear` (a Talk turn written down); provider and model used |
 | `ai_usage.prompt_tokens`, `completion_tokens` | INTEGER | NN | From the provider's usage figures, or estimated (`estimated` = 1) |
 | `ai_usage.ms`, `ok` | INTEGER | NN | Duration; 1 if a reply came back |
+| `subscriptions.id` | TEXT | PK | Polar's subscription id (v1.18, `app/billing.py`) |
+| `subscriptions.user_id` | INTEGER | NN; FK → `users(id)` ON DELETE CASCADE; index `idx_subscriptions_user` | From the event's `customer.external_id` |
+| `subscriptions.status` | TEXT | NN | Polar's status; `active`, `trialing` and `past_due` give Plus |
+| `subscriptions.period`, `current_period_end`, `cancel_at_period_end`, `ends_at` | TEXT, REAL, INTEGER, REAL | | `month` or `year`; when it renews; 1 once cancelled; when it ends |
+| `subscriptions.updated_at` | REAL | NN | The event's time: an older event never overwrites a newer one |
+| `billing_events.id`, `received_at` | TEXT PK, REAL | | `webhook-id` of each event handled, so Polar's retries count once; kept 30 days |
 | `sign_in_links.token_hash` | TEXT | PK | SHA-256 hex of the emailed link's token |
 | `sign_in_links.email` | TEXT | NN COLLATE NOCASE; index (`email`, `created_at`) | Address the link was sent to (lower case) |
 | `sign_in_links.created_at`, `expires_at` | REAL | NN | Valid for 15 minutes (`LINK_MINUTES`); rows deleted a day after expiry |
@@ -1273,7 +1282,7 @@ Validation happens in Pydantic request models and in code (lengths of correction
 | Edition | Rule | Implementation |
 |---|---|---|
 | Local | No authentication; the server listens on `127.0.0.1` only | `run.bat` |
-| Website | Every `/api/*` route needs a valid `kotozuki_session` cookie except `GET /api/app`, `GET /api/health`, `GET /api/credits`, `GET /api/welcome` and the three sign-in routes under `/api/auth` | `edition.LearnerDatabase`, `PUBLIC_API` |
+| Website | Every `/api/*` route needs a valid `kotozuki_session` cookie except `GET /api/app`, `GET /api/health`, `GET /api/credits`, `GET /api/welcome`, the three sign-in routes under `/api/auth` and Polar's signed `POST /api/billing/webhook` | `edition.LearnerDatabase`, `PUBLIC_API` |
 | Website | Routes marked **local-only** return `403 {"detail": "This isn't available on the website."}` | `Depends(edition.local_only)` |
 
 There are no roles: every signed-in learner can call every non-local-only route, and isolation comes from each learner having their own database (Article 7.4).
@@ -1314,10 +1323,13 @@ The following tables list all 95 API routes, grouped by domain. "Website" gives 
 | POST | `/api/auth/request` | `auth_api.request_link` | Email a sign-in link `{email}`; same answer whether or not the address has an account; 404 locally | Public |
 | GET | `/api/auth/verify?token=` | `auth_api.verify` | The emailed link: start a session, set the cookie, `303` to `/?signin=done` (or `/?signin=expired`); 404 locally | Public |
 | POST | `/api/auth/logout` | `auth_api.logout` | End the session and clear the cookie; 404 locally | Public |
-| GET | `/api/account` | `account_api.account` | `{email, created_at, plan, other_sessions, data_size}`; 404 locally | Session |
+| GET | `/api/account` | `account_api.account` | `{email, created_at, plan, given_plan, subscription, other_sessions, data_size}`; `subscription` is `{status, period, access, renews, period_end, ends_at}` or null; 404 locally | Session |
+| POST | `/api/billing/checkout` | `billing.checkout` | `{period: month|year}` → `{url}` of a Polar checkout for this learner; `409` if Plus is already paid for, `503` until Polar is set up or when it can't be reached | Session |
+| POST | `/api/billing/portal` | `billing.portal` | `{url}` of Polar's customer portal; `404` without a subscription | Session |
+| POST | `/api/billing/webhook` | `billing.webhook` | Polar's events: `403` bad signature or timestamp over 5 min off, `400` not an event, `202` not a subscription event, `200` stored (or a duplicate `webhook-id`) | Public (signed) |
 | GET | `/api/account/allowance` | `account_api.allowance` | `{plan, sensei: {used, limit}, story: {used, limit}, tokens: {used, limit}, resets_in, plans}` for the current UTC day; 404 locally | Session |
 | POST | `/api/account/sign-out-others` | `account_api.sign_out_others` | End every session of the learner except this one → `{ended}`; 404 locally | Session |
-| POST | `/api/account/delete` | `account_api.delete_account` | `{email}` must be the learner's own address (case-insensitive) or `400`; deletes the account and its database, clears the cookie; 404 locally | Session |
+| POST | `/api/account/delete` | `account_api.delete_account` | `{email}` must be the learner's own address (case-insensitive) or `400`; revokes live Polar subscriptions first (`503` and nothing deleted if Polar can't), then deletes the account and its database, clears the cookie; 404 locally | Session |
 | GET | `/api/profile` | `profile_api.get_profile` | `{profile: answers\|{}\|null, ask: bool}`: `{}` = skipped, `null` = never asked; `ask` is true on the website until answered or skipped | Session |
 | PUT | `/api/profile` | `profile_api.put_profile` | Save `{name ≤40, level, reasons[], jlpt_goal, interests ≤200}` (all optional; `{}` skips); unknown choices → `422` | Session |
 | GET | `/api/credits` | `credits_api.get_credits` | Credits page data and the VOICEVOX voices in use | Public |
@@ -1858,7 +1870,9 @@ There is no automated evaluation suite for model quality. Quality was assessed m
 
 **Usage records (website, since v1.8).** Every AI call made by `llm.stream_chat` on the website is recorded in `accounts.db` (`ai_usage`, Table 26) with its feature (`chat`, `talk`, `lesson`, `story`), model, duration, success and token counts. The request asks for counts with `stream_options: {"include_usage": true}` (website only; the local edition's requests are unchanged), which Gemini returns in the last chunk; without counts, they are estimated at about three characters a token and flagged. Who made the call is a keyed hash of the normalised address (lower case, no `+tag`, Gmail dots removed), cleared after 7 days.
 
-**Plans and daily allowances (website, since v1.9).** Every learner is on a plan, `users.plan` in `accounts.db` (Table 26): `free` for new accounts, or `plus`. Before an AI route runs, `usage.daily_cap` checks the learner's records for the current UTC day against their plan (Table 43). Successful Sensei replies in `chat`, `talk` and `lesson` count together; a story takes 1 to 3 calls, so a story limit of 1 call is one story a day. Over a limit the route answers `429` with the time until midnight UTC; for free learners the refusal also carries the header `X-Kotozuki-Upgrade: plus`, and the page answers it with an upgrade card instead of an error. The allowance is daily, not a one-time trial, and because the records are keyed by the address and kept when an account is deleted, deleting the account and signing up again the same day neither resets it nor gives a new taste. Until payments exist (roadmap Day 17) the operator sets plans with `python -m app.membership plus|free|show <email>`. `GET /api/account/allowance` also returns `prices` (`membership.PRICES`), which the upgrade card shows; the Polar products must charge the same amounts.
+**Plans and daily allowances (website, since v1.9).** Every learner is on a plan, `users.plan` in `accounts.db` (Table 26): `free` for new accounts, or `plus`. Before an AI route runs, `usage.daily_cap` checks the learner's records for the current UTC day against their plan (Table 43). Successful Sensei replies in `chat`, `talk` and `lesson` count together; a story takes 1 to 3 calls, so a story limit of 1 call is one story a day. Over a limit the route answers `429` with the time until midnight UTC; for free learners the refusal also carries the header `X-Kotozuki-Upgrade: plus`, and the page answers it with an upgrade card instead of an error. The allowance is daily, not a one-time trial, and because the records are keyed by the address and kept when an account is deleted, deleting the account and signing up again the same day neither resets it nor gives a new taste. The operator can give Plus by hand with `python -m app.membership plus|free|show <email>` (`users.plan`); the plan in force (`membership.plan_of`) is Plus when given or while a Polar subscription gives access, and giving or taking back never touches a subscription.
+
+**Payments (website, since v1.18).** Plus is sold by Polar as merchant of record (`app/billing.py`, API version `2026-10`, `Polar-Version` header). The upgrade card's **Monthly** and **Yearly** buttons call `POST /api/billing/checkout`, which creates a Polar checkout for the product in `POLAR_PRODUCT_MONTH` or `POLAR_PRODUCT_YEAR` with the learner's address, `external_customer_id` = their user id (never matched by address) and a `success_url` back to `/?checkout={CHECKOUT_ID}#account`, where the page thanks the learner and asks for the allowance every 2 s for a minute until Plus shows. Polar's webhook (`POST /api/billing/webhook`) is verified as Standard Webhooks: `webhook-id`, `webhook-timestamp` (5 minutes either way) and `webhook-signature` (`v1,` base64 HMAC-SHA256 of `id.timestamp.body`); the key is the base64 part of a `whsec_` secret or, for secrets made before September 2026, the whole string, and both are tried. `subscription.*` events update `subscriptions` (Table 26) unless an event with a later `timestamp` already did; each `webhook-id` is handled once. Cancelling keeps Plus until `current_period_end` (status stays `active` with `cancel_at_period_end`); `subscription.revoked` (status `canceled`) ends it. **Manage subscription** on the account page opens Polar's customer portal (`POST /v1/customer-sessions/` by external id) for cancelling, renewing, the card and receipts. Deleting an account first revokes every live subscription (`DELETE /v1/subscriptions/{id}`; `403` already revoked and `404` count as done), so a deleted account is never charged again. Until all four of `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `POLAR_PRODUCT_MONTH` and `POLAR_PRODUCT_YEAR` are set, `checkout` is false in `/api/welcome` and `/api/account/allowance` and the page says Plus is coming soon; `/api/health` reports `payments`. The flow (checkout, webhook, portal cancel, deletion with revocation) was walked through in a browser against a local stand-in for Polar (`POLAR_API_URL`, tests only). `GET /api/account/allowance` also returns `prices` (`membership.PRICES`), which the upgrade card shows; the Polar products must charge the same amounts.
 
 | Plan | Sensei replies a day | Story calls a day | Tokens a day |
 |---|---|---|---|
@@ -2173,7 +2187,7 @@ None of these caches holds learner data, which matters for the website edition: 
 3. **Windows-specific engine management.** `tts._executable` looks for `run.exe` and `_kill_with_us` uses Windows job objects; other platforms must run VOICEVOX separately and set `VOICEVOX_URL`.
 4. **Mock timer is client-side.** Elapsed time is reported by the browser and not enforced.
 5. **Single-process assumptions.** Cooldowns, rate-limit counts, model choice and the Whisper model live in process memory.
-6. **No payments yet.** Plans and their allowances exist (Article 10.6), but nobody can buy Plus: the operator sets plans by command until the checkout is built (roadmap Day 17). The cost report is a command, not a page.
+6. **Payments not yet tried with Polar itself.** The checkout, webhook and portal follow Polar's documented API (version `2026-10`) and were tested against a stand-in; the first real test is in Polar's sandbox (`POLAR_SANDBOX=1`, `docs/DEPLOY.md`). Refunds are made by the operator in Polar's dashboard. The cost report is a command, not a page.
 7. **Old cache files are never purged;** SQLite files are never compacted.
 8. **`GET /api/plan` writes** the `plan_days` setting when a day is completed (a read endpoint with a side effect).
 9. **Content requires code changes.** Lessons and test items are Python modules; non-developers cannot edit them without a pull request.
@@ -2207,7 +2221,7 @@ The product plan defines the next steps; none of them is implemented at the base
 | Step | Content | Status |
 |---|---|---|
 | 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Partial: sign-in, signed-out experience, landing page and privacy and terms drafts done (operator details to fill in, legal review pending); hosting Planned |
-| 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Partial: metering, limits, plans and the free taste done; payments Planned |
+| 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Implemented (v1.18): metering, limits, plans, the free taste and Polar payments; live once Polar is set up |
 | 4 | Server-rendered SEO pages for kanji, words and grammar; installable PWA; native-speaker content review | Planned |
 | — | Repeatable AI evaluation set (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
 
@@ -2287,7 +2301,7 @@ Environment variables are listed in Table 6. The following constants in code con
 | `first_byte_timeout` | 20 s Gemini, 180 s Ollama, 60 s stories | `llm.py`, `story.py` | Read timeout for model responses |
 | `temperature` | 0.6 | `llm.stream_chat` | Sampling temperature |
 | `SESSION_COOKIE` / `SESSION_DAYS` | `kotozuki_session` / 30 | `accounts.py` | Website session cookie and lifetime |
-| `PUBLIC_API` | `/api/app`, `/api/health`, `/api/credits`, `/api/welcome`, the three `/api/auth/*` routes | `edition.py` | Routes open without a session |
+| `PUBLIC_API` | `/api/app`, `/api/health`, `/api/credits`, `/api/welcome`, the legal pages, the three `/api/auth/*` routes, `/api/billing/webhook` | `edition.py` | Routes open without a session |
 | `PRICES` | Plus US$9 a month, US$90 a year | `membership.py` | Shown on the landing page and the upgrade card |
 | `LINK_MINUTES` / `LINKS_PER_HOUR` | 15 / 5 | `accounts.py` | Sign-in link lifetime and per-address limit |
 | `desired_retention` | 0.9 | `srs.py` | FSRS target recall |
@@ -2339,10 +2353,11 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── welcome_api.py                  landing page data
 │   ├── legal_api.py, legal/            privacy policy and terms (Markdown)
 │   ├── mailer.py                       sign-in emails and error alerts (Resend)
+│   ├── billing.py                      Plus payments with Polar: checkout, webhook, portal
 │   ├── logs.py, errors.py              JSON logs, error tracking (website)
 │   └── static/            index.html, app.js, style.css, logo.svg
 │   ├── health_api.py                   /api/health
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_kana_writing.py (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_kana_writing.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

@@ -836,6 +836,9 @@ kbd {
 .upgrade-list li { margin: .2rem 0; }
 .upgrade-note { margin: .6rem 0 0; font-size: .8rem; }
 .account-section .upgrade-card { margin: 1rem 0 0; }
+.upgrade-buttons { justify-content: flex-start; margin-top: .4rem; }
+.upgrade-error { margin: .5rem 0 0; }
+.upgrade-error:empty { display: none; }
 .account-actions { justify-content: flex-start; margin-top: .9rem; }
 .account-danger h3 { color: var(--bad); }
 .account-confirm { display: flex; flex-direction: column; gap: .4rem; margin-top: .9rem; font-size: .9rem; max-width: 24rem; }

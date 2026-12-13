@@ -156,10 +156,42 @@ Going back by hand to an earlier version: `bash kotozuki/deploy/deploy.sh sha-<7
 (after `docker login ghcr.io` while the repository is private). Images of the last week stay
 on the server.
 
-## 6. Before inviting anyone (You)
+## 6. Selling Plus with Polar (You)
+
+Do it in Polar's **sandbox** first (test cards, no real money), then again for real.
+
+1. At [sandbox.polar.sh](https://sandbox.polar.sh), create an organization. In Products, create two
+   recurring products: **Kotozuki Plus monthly** at $9 a month and **Kotozuki Plus yearly** at $90
+   a year (the prices in `app/membership.py`). Copy each product's ID.
+2. Settings → Developers: create an **organization access token** that can write checkouts,
+   customer sessions and subscriptions.
+3. Settings → Webhooks: add the endpoint `https://kotozuki.com/api/billing/webhook` (exactly this,
+   no trailing slash: Polar doesn't follow redirects), with the subscription events (created,
+   active, updated, canceled, uncanceled, revoked, past due). Copy its secret (`whsec_…`).
+4. In the server's `.env`:
+
+   ```
+   POLAR_ACCESS_TOKEN=polar_oat_...
+   POLAR_WEBHOOK_SECRET=whsec_...
+   POLAR_PRODUCT_MONTH=<monthly product ID>
+   POLAR_PRODUCT_YEAR=<yearly product ID>
+   POLAR_SANDBOX=1
+   ```
+
+   then `bash kotozuki/deploy/deploy.sh` (it restarts the app with the new settings).
+5. Try it with a second address of yours: on the account page choose Monthly, pay with Polar's
+   test card, come back: the page says Plus is on. Then **Manage subscription** → cancel (Plus
+   stays until the end of the month), and finally delete that account: Polar's dashboard shows the
+   subscription revoked.
+6. For real: in [polar.sh](https://polar.sh), set up payouts (check that Polar pays out to
+   Tunisia, or to the account you use), then repeat steps 1 to 4 there and remove `POLAR_SANDBOX`.
+   Refunds (14 days after the first payment, as the terms say) are made in Polar's dashboard.
+
+## 7. Before inviting anyone (You)
 
 - Fill in the remaining `[TO FILL: …]` in `app/legal/privacy.md` and `app/legal/terms.md`:
   your name (or company), postal address, contact email, the date they take effect and the
   court's city. The pages say "Draft" until none is left. Push, and CD publishes them.
 - Turn on billing for the Gemini key, with a budget alert.
 - Do the first monthly restore rehearsal from [RESTORE.md](RESTORE.md).
+- Check `https://kotozuki.com/api/health`: `"payments"` is ok once Polar is set up.

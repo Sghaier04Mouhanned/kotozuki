@@ -35,7 +35,7 @@ stories). Plus gives a much larger daily allowance. Allowances start again every
 UTC. Both plans have fair-use limits, shown on the website, so that one person can't use up what
 everyone shares; we may adjust them, and will tell Plus subscribers before lowering theirs.
 
-When Plus is available:
+About Plus:
 
 - It costs the price shown on the website when you subscribe, monthly or yearly. Polar (polar.sh)
   sells the subscription to you as the "merchant of record": it takes the payment, charges any
@@ -43,11 +43,10 @@ When Plus is available:
 - Your subscription renews automatically at the end of each period until you cancel it. You can
   cancel at any time; you keep Plus until the end of the period you've paid for.
 - Refunds: if you're not happy, write to us within 14 days of your first payment and we'll refund
-  it in full. This doesn't limit any right to a refund that the law
-  where you live gives you.
+  it in full. This doesn't limit any right to a refund that the law where you live gives you.
 - If we change the price, we will tell you at least 30 days before it applies to your
   subscription, so you can cancel first.
-- Deleting your account cancels your subscription.
+- Deleting your account cancels your subscription straight away, so you're never charged again.
 
 ## Sensei is an AI
 

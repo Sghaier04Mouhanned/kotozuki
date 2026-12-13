@@ -10,7 +10,7 @@ from functools import lru_cache
 
 from fastapi import APIRouter
 
-from . import credits, kanji, lessons, listening, membership, reading, talk, words
+from . import billing, credits, kanji, lessons, listening, membership, reading, talk, words
 
 router = APIRouter(prefix="/api/welcome", tags=["welcome"])
 
@@ -26,4 +26,5 @@ def counts() -> dict[str, int]:
 
 @router.get("")
 def welcome():
-    return {"counts": counts(), "plans": membership.PLANS, "prices": membership.PRICES, "source": credits.SOURCE}
+    return {"counts": counts(), "plans": membership.PLANS, "prices": membership.PRICES, "source": credits.SOURCE,
+            "checkout": billing.enabled()}

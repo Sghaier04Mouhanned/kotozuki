@@ -5320,7 +5320,7 @@ document.addEventListener("click", e => {
 async function renderWelcome() {
   paintSky();
   welcomeData ||= await api.get("/api/welcome");
-  const { counts: n, plans, prices, source } = welcomeData;
+  const { counts: n, plans, prices, source, checkout } = welcomeData;
   const price = prices.plus;
   const startFree = (label = "Start free") => el("a", { class: "btn btn-primary", href: "#signin" }, el("span", { class: "arrow" }, label));
   const head = (title, text) => el("div", { class: "welcome-head fade-up" }, el("h2", {}, title), text ? el("p", {}, text) : "");
@@ -5389,8 +5389,11 @@ async function renderWelcome() {
           `Up to ${plans.plus.sensei} Sensei replies a day, across chat, Talk and lesson practice`,
           "Several new stories a day",
           "Cancel whenever you like"]),
-        el("button", { class: "btn btn-primary", type: "button", disabled: true }, "Plus is coming soon"),
-        el("p", { class: "plan-note" }, "Payments open soon. Start free now: your progress stays with you when you upgrade."))),
+        ...(checkout
+          ? [startFree("Get Plus"),
+            el("p", { class: "plan-note" }, "Sign in first, then choose Plus on your account page. Payments by Polar.")]
+          : [el("button", { class: "btn btn-primary", type: "button", disabled: true }, "Plus is coming soon"),
+            el("p", { class: "plan-note" }, "Payments open soon. Start free now: your progress stays with you when you upgrade.")]))),
     el("p", { class: "welcome-small fade-up" }, `Plus has a fair-use limit of ${plans.plus.sensei} replies a day. Prices in US dollars.`));
 
   const faq = (q, ...a) => el("details", { class: "faq" }, el("summary", {}, q), el("p", {}, ...a));
@@ -5698,20 +5701,68 @@ function plusFeatures() {
     el("li", {}, "Everything else stays free: lessons, reviews, kana, kanji, reading, listening and mock tests"));
 }
 
+// Polar's payment page for Plus (app/billing.py); it comes back to /?checkout=...#account.
+async function startCheckout(period, button) {
+  const buttons = [...button.parentElement.querySelectorAll("button")];
+  buttons.forEach(b => { b.disabled = true; });
+  const note = button.closest(".upgrade-card")?.querySelector(".upgrade-error");
+  try {
+    const { url } = await api.post("/api/billing/checkout", { period });
+    location.assign(url);
+  } catch (err) {
+    buttons.forEach(b => { b.disabled = false; });
+    if (note) note.textContent = err.message; else showError(err);
+  }
+}
+
 // Shown when the free plan's daily taste runs out (message from the server), and on the account page.
 function upgradeCard(message) {
   const price = allowance.now?.prices?.plus;
+  const open = Boolean(allowance.now?.checkout && price);
+  const monthsFree = price ? Math.round(12 - price.year / price.month) : 0;
+  const buy = (period, label, primary) => el("button", { class: `btn${primary ? " btn-primary" : ""}`, type: "button",
+    onclick: e => startCheckout(period, e.currentTarget) }, label);
   return el("div", { class: "upgrade-card", role: "status" },
     el("p", { class: "upgrade-badge" }, "Kotozuki Plus"),
     el("h3", {}, "Keep learning with Sensei"),
     message ? el("p", { class: "upgrade-why" }, message) : "",
     price ? el("p", { class: "upgrade-price" }, `${money(price.month, price.currency)} a month, or ${money(price.year, price.currency)} a year`) : "",
     plusFeatures(),
-    el("button", { class: "btn btn-primary", type: "button", disabled: true }, "Plus is coming soon"),
-    el("p", { class: "muted upgrade-note" }, "Payments aren't open yet. Until then, your free replies and story come back every day."));
+    open
+      ? el("div", { class: "btn-row upgrade-buttons" },
+        buy("month", `Monthly, ${money(price.month, price.currency)}`, true),
+        buy("year", `Yearly, ${money(price.year, price.currency)}${monthsFree > 0 ? ` (${monthsFree} months free)` : ""}`, false))
+      : el("button", { class: "btn btn-primary", type: "button", disabled: true }, "Plus is coming soon"),
+    open ? el("p", { class: "feedback bad upgrade-error", role: "alert" }) : "",
+    el("p", { class: "muted upgrade-note" }, open
+      ? "Payment by Polar, which also handles tax and receipts. Cancel whenever you like: Plus stays until the end of the period you paid for."
+      : "Payments aren't open yet. Until then, your free replies and story come back every day."));
 }
 
-function planSection() {
+// The subscription on the account page: when it renews or ends, and Polar's page to manage it.
+function subscriptionFacts(paid, given) {
+  if (!paid && given !== "plus") return "";
+  const day = t => new Date(t * 1000).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  const every = paid?.period === "year" ? "yearly" : "monthly";
+  let text;
+  if (given === "plus" && !paid?.access) text = "You have Plus as a gift from us: nothing to pay.";
+  else if (paid.status === "past_due") text = "Your last payment didn't go through. Polar will try again; you can update your card on the subscription page.";
+  else if (paid.access && paid.renews) text = `Plus, ${every}. It renews on ${day(paid.period_end)}.`;
+  else if (paid.access) text = `Plus until ${day(paid.ends_at || paid.period_end)}. You cancelled it, so it won't renew; you can renew it on the subscription page.`;
+  else text = "Your Plus subscription has ended. You can subscribe again whenever you like.";
+  const manage = el("button", { class: "btn", type: "button" }, "Manage subscription");
+  manage.addEventListener("click", async () => {
+    manage.disabled = true;
+    try { location.assign((await api.post("/api/billing/portal")).url); }
+    catch (err) { manage.disabled = false; showError(err); }
+  });
+  return el("div", {},
+    el("p", {}, text),
+    paid ? el("div", { class: "btn-row account-actions" }, manage) : "",
+    paid ? el("p", { class: "muted" }, "Cancel, renew, change your card or download receipts on Polar's subscription page.") : "");
+}
+
+function planSection(info) {
   const a = allowance.now;
   if (!a) return "";
   const plus = a.plan === "plus";
@@ -5722,6 +5773,7 @@ function planSection() {
       el("dt", {}, "Plan"), el("dd", {}, plus ? "Plus" : "Free"),
       el("dt", {}, "Sensei replies today"), el("dd", {}, used("sensei")),
       el("dt", {}, plus ? "Story calls today" : "Stories today"), el("dd", {}, used("story"))),
+    subscriptionFacts(info?.subscription, info?.given_plan),
     el("p", { class: "muted" }, `Daily allowances start again at midnight UTC, in ${untilReset()}. `,
       "Deleting your account doesn't reset them."),
     plus ? "" : upgradeCard());
@@ -5774,7 +5826,7 @@ async function renderAccountPage() {
     el("dl", { class: "account-facts" },
       el("dt", {}, "Email"), el("dd", {}, info.email),
       el("dt", {}, "Member since"), el("dd", {}, since)),
-    planSection(),
+    planSection(info),
     el("section", { class: "account-section" },
       el("h3", {}, "Your data"),
       el("p", { class: "muted" }, `All your progress, saved words, chats and stories are in one file (${fileSize(info.data_size)}). `,
@@ -5792,13 +5844,28 @@ async function renderAccountPage() {
       el("h3", {}, "Delete my account"),
       el("p", { class: "muted" }, "This deletes your account and all its data for good: progress, reviews, saved words, ",
         "chats and stories. You'll be signed out on every device. It can't be undone, so download your data first if ",
-        "you might want it."),
+        "you might want it.", info.subscription?.access ? " Your Plus subscription ends straight away and isn't charged again." : ""),
       el("label", { class: "account-confirm" }, el("span", {}, "Type ", el("strong", {}, info.email), " to confirm"), confirmInput),
       deleteError,
       el("div", { class: "btn-row account-actions" }, deleteBtn)),
   );
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeAccountMenu(true); });
+
+// After paying: Polar tells the server within seconds (its webhook); until then, keep asking.
+async function waitForPlus() {
+  if (account.plan === "plus") return toast("Thank you! You have Plus.");
+  toast("Thank you! Plus turns on as soon as Polar confirms the payment.");
+  for (let i = 0; i < 30; i++) {
+    await new Promise(done => setTimeout(done, 2000));  // not later(): it must outlast a change of view
+    if ((await refreshAllowance())?.plan === "plus") {
+      toast("Plus is on. Enjoy Sensei!");
+      if (location.hash === "#account") route();
+      return;
+    }
+  }
+  toast("The payment hasn't reached us yet. Plus turns on by itself when it does; if not, write to us.");
+}
 
 /* ================= boot ================= */
 
@@ -5808,9 +5875,12 @@ async function boot() {
     Object.assign(account, { website: info.edition === "website", signedIn: info.signed_in, email: info.email,
       plan: info.plan });
   } catch { /* no answer: carry on as the local app */ }
-  // Set by the sign-in link (?signin=done or expired) and by signing out (?signin=out).
-  const signin = new URLSearchParams(location.search).get("signin");
-  if (signin) history.replaceState(null, "", location.pathname + location.hash);
+  // Set by the sign-in link (?signin=done or expired) and by signing out (?signin=out), and by
+  // Polar's checkout coming back (?checkout=<its id>).
+  const query = new URLSearchParams(location.search);
+  const signin = query.get("signin"), paid = query.get("checkout");
+  if (signin || paid) history.replaceState(null, "", location.pathname + location.hash);
+  if (paid && account.website && account.signedIn) waitForPlus();
   if (account.website) {
     if (signin === "done" && account.signedIn) toast(`Signed in as ${account.email}`);
     if (!account.signedIn && SIGN_IN_NOTICES[signin]) account.notice = signin;
