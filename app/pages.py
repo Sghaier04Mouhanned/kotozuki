@@ -1,5 +1,5 @@
-"""Public pages for every kanji and JLPT word: plain HTML that needs no sign-in and no JavaScript,
-so search engines can read them, each linking into the app to study it.
+"""Public pages for every kanji, JLPT word and grammar lesson: plain HTML that needs no sign-in and
+no JavaScript, so search engines can read them, each linking into the app to study it.
 
     /kanji                  the kanji lists, N5 to N1
     /kanji/n5               one list
@@ -7,8 +7,13 @@ so search engines can read them, each linking into the app to study it.
     /words                  the word lists, N5 to N1
     /words/n5?page=2        one list, WORDS_PER_PAGE words a page
     /words/食べる            one written word (every list entry spelled so: 来る is くる and きたる)
+    /grammar                the lessons' grammar points, N5 to N1
+    /grammar/n5             one level's lessons
+    /grammar/n5-22          one lesson: its points, examples and words
+    /sitemap.xml            every page above, for search engines
+    /robots.txt             what search engines may read, and where the sitemap is
 
-The pages are built from the same data as the app (app/kanji.py, app/words.py) and change only
+The pages are built from the same data as the app (app/kanji.py, app/words.py, app/lessons.py) and change only
 with it, so browsers and Caddy may keep them for an hour. Links into the app ("/#kanji/日") open
 it there for signed-in learners; visitors see the landing page, and the app remembers where they
 were going until they have signed in (app.js). Canonical addresses use TUTOR_PUBLIC_URL.
@@ -23,7 +28,7 @@ from html import escape
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
 from . import furigana, kanji, lessons, words
 from .auth_api import public_url
@@ -56,6 +61,10 @@ def word_href(form: str) -> str:
     return f"/words/{quote(form, safe='')}"
 
 
+def grammar_href(lesson: dict) -> str:
+    return f"/grammar/{lesson['id']}"
+
+
 def app_href(view: str, arg: str = "") -> str:
     return f"/#{view}" + (f"/{quote(arg, safe='')}" if arg else "")
 
@@ -81,6 +90,12 @@ def sentence(jp: str) -> str:
 
 
 _LINKABLE_KANJI = re.compile(r"[一-鿿々]")
+
+
+def source(example: dict) -> str:
+    """Where an example sentence comes from: a lesson links to its public page."""
+    lesson = lessons.get(example["href"].removeprefix("#lessons/")) if example["href"].startswith("#lessons/") else None
+    return f'From <a href="{grammar_href(lesson)}">{e(example["source"])}</a>' if lesson else f'From {e(example["source"])}'
 
 
 def kanji_links(text: str) -> str:
@@ -128,7 +143,7 @@ def page(request: Request, *, title: str, description: str, path: str, body: str
 <body>
 <header class="top">
   <a class="brand" href="/"><img src="/static/logo.svg" alt="" width="26" height="26"><span>Kotozuki <span lang="ja">言月</span></span></a>
-  <nav aria-label="Main"><a href="/kanji">Kanji</a><a href="/words">Words</a><a class="cta-small" href="/">Open the app</a></nav>
+  <nav aria-label="Main"><a href="/kanji">Kanji</a><a href="/words">Words</a><a href="/grammar">Grammar</a><a class="cta-small" href="/">Open the app</a></nav>
 </header>
 <main>
 <nav class="crumbs" aria-label="Breadcrumb">{nav}</nav>
@@ -279,7 +294,7 @@ def kanji_page(name: str, request: Request):
     if k["lesson"]:
         lesson = lessons.get(k["lesson"])
         if lesson:
-            facts.append(("In the lessons", f'<a href="{app_href("lessons", lesson["id"])}">{e(lessons.label(lesson))}: '
+            facts.append(("In the lessons", f'<a href="{grammar_href(lesson)}">{e(lessons.label(lesson))}: '
                                             f'{e(lesson["title"])}</a>'))
     rows = "".join(f"<tr><th scope=\"row\">{label}</th><td>{value}</td></tr>" for label, value in facts)
     forms = _word_forms()
@@ -372,12 +387,13 @@ def word_entry(w: dict, single: bool) -> str:
     if w["note"]:
         facts.append(("Note", e(w["note"])))
     if lesson:
-        facts.append(("In the lessons", f'<a href="{app_href("lessons", lesson["id"])}">{e(lessons.label(lesson))}: '
+        facts.append(("In the lessons", f'<a href="{grammar_href(lesson)}">{e(lessons.label(lesson))}: '
                                         f'{e(lesson["title"])}</a>'))
     rows = "".join(f"<tr><th scope=\"row\">{label}</th><td>{value}</td></tr>" for label, value in facts)
     shown = words.examples(w)
     examples = "".join(f'<li><p class="jp" lang="ja">{sentence(x["jp"])}</p>'
-                       f'{f"<p>{e(x["en"])}</p>" if x["en"] else ""}</li>' for x in shown)
+                       f'{f"<p>{e(x["en"])}</p>" if x["en"] else ""}'
+                       f'<p class="source">{source(x)}</p></li>' for x in shown)
     tiles = kanji_links(w["word"])
     return f"""<section class="entry">
 <div class="hero"><p class="big word" lang="ja">{ruby(_ruby_parts(w["word"], w["reading"]), w["word"])}</p>
@@ -419,3 +435,156 @@ def word_page(name: str, request: Request, page_no: str = Query("1", alias="page
                 path=word_href(name), body=body,
                 crumbs=[(SITE_NAME, "/"), ("Words", "/words"), (first["level"], f"/words/{first['level'].lower()}"),
                         (name, word_href(name))])
+
+
+# --- Grammar (the lessons) ---------------------------------------------------------------------
+
+LEVEL_INTROS = {  # as on the app's lesson list (app.js, renderLessons)
+    "N5": "The basics: polite sentences, particles, verbs, adjectives and counting.",
+    "N4": "Builds on N5: plain forms, experience, ability, plans, obligations and conditions.",
+    "N3": "Everyday intermediate grammar: timing, cause and effect, viewpoints, rules and decisions.",
+    "N2": "Upper-intermediate grammar for news, notices and essays: formal contrasts, reasons, trends and certainty.",
+    "N1": "Advanced, mostly written grammar for speeches, editorials and literature: emphasis, formal purpose, "
+          "strong feeling.",
+}
+
+
+def rich(text: str) -> str:
+    """A lesson point: furigana over its kanji, **bold** and *italic* as in the app (app.js, markdown)."""
+    html = sentence(text)
+    html = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", html)
+    return re.sub(r"(^|[^*])\*([^*\n]+)\*", r"\1<em>\2</em>", html)
+
+
+def plain(text: str) -> str:
+    return text.replace("**", "").replace("*", "")
+
+
+def lessons_of(level: str) -> list[dict]:
+    return [les for les in lessons.LESSONS if lessons.level(les) == level]
+
+
+def lesson_row(les: dict) -> str:
+    return (f'<li><a href="{grammar_href(les)}"><span class="n">{lessons.number(les)}</span>'
+            f'<span class="t"><strong lang="ja">{e(les["jp_title"])}</strong> {e(les["title"])}</span>'
+            f'<span class="g">{e(les["goal"])}</span></a></li>')
+
+
+@router.get("/grammar")
+def grammar_index(request: Request):
+    cards = []
+    for level in LEVELS:
+        items = lessons_of(level)
+        sample = "、".join(les["jp_title"] for les in items[1:5])
+        cards.append(f"""<a class="level-card" href="/grammar/{level.lower()}"><h2>{level} grammar</h2>
+<p class="count">{len(items)} lessons</p><p class="sample" lang="ja">{e(sample)}</p></a>""")
+    body = f"""<h1>JLPT grammar, N5 to N1</h1>
+<p class="lead">{len(lessons.LESSONS)} short lessons, each on one grammar point: what it means, how it is built,
+checked example sentences with readings and English, and the words it uses.</p>
+<div class="levels">{"".join(cards)}</div>
+{study_box("Practise each lesson with Sensei, who gives you one exercise at a time and explains your mistakes. Start free.", "/#lessons", "Study grammar in Kotozuki")}"""
+    return page(request, title="JLPT grammar lessons N5–N1 with examples · Kotozuki",
+                description=f"{len(lessons.LESSONS)} JLPT grammar lessons from N5 to N1: each point explained simply, "
+                            "with example sentences, readings and English translations.",
+                path="/grammar", body=body, crumbs=[(SITE_NAME, "/"), ("Grammar", "/grammar")])
+
+
+def grammar_level(request: Request, level: str):
+    items = lessons_of(level)
+    others = " · ".join(f'<a href="/grammar/{lv.lower()}">{lv}</a>' for lv in LEVELS if lv != level)
+    body = f"""<h1>JLPT {level} grammar</h1>
+<p class="lead">{e(LEVEL_INTROS[level])} {len(items)} lessons, in the order to learn them.</p>
+<ol class="lessons">{"".join(lesson_row(les) for les in items)}</ol>
+<p class="note">Other levels: {others}.</p>
+{study_box(f"Work through the {level} lessons and practise each one with Sensei. Start free.", "/#lessons", "Study them in Kotozuki")}"""
+    points = "、".join(les["jp_title"] for les in items[:6])
+    return page(request, title=f"JLPT {level} grammar list: {len(items)} lessons with examples · Kotozuki",
+                description=f"The JLPT {level} grammar points ({points}…), each explained with example sentences.",
+                path=f"/grammar/{level.lower()}", body=body,
+                crumbs=[(SITE_NAME, "/"), ("Grammar", "/grammar"), (level, f"/grammar/{level.lower()}")])
+
+
+@router.get("/grammar/{name}")
+def grammar_page(name: str, request: Request):
+    level = level_from(name)
+    if level:
+        return grammar_level(request, level)
+    les = lessons.get(name)
+    if les is None:
+        return not_found(request, f"{name} isn't one of the lessons.", "/grammar", "All grammar")
+    level = lessons.level(les)
+    i = lessons.LESSONS.index(les)
+    before = lessons.LESSONS[i - 1] if i > 0 else None
+    after = lessons.LESSONS[i + 1] if i + 1 < len(lessons.LESSONS) else None
+    points = "".join(f"<li>{rich(p)}</li>" for p in les["points"])
+    examples = "".join(f'<li><p class="jp" lang="ja">{sentence(x["jp"])}</p><p>{e(x["en"])}</p>'
+                       f'<p class="source">{e(x["romaji"])}</p></li>' for x in les["examples"])
+    vocab = []
+    for v in les["vocab"]:
+        listed = words.match(v["word"], v["reading"])
+        word = e(v["word"])
+        if listed:
+            word = f'<a href="{word_href(listed["word"])}">{word}</a>'
+        reading = e(v["reading"]) if v["reading"] != v["word"] else ""
+        vocab.append(f'<li><span class="w" lang="ja">{word}</span><span class="r" lang="ja">{reading}</span>'
+                     f'<span class="m">{e(v["meaning"])}</span></li>')
+    body = f"""<article class="entry">
+<p class="tag">JLPT {level} · {e(lessons.label(les))}</p>
+<h1><span lang="ja">{e(les["jp_title"])}</span>: {e(les["title"])}</h1>
+<p class="lead">{e(les["goal"])}</p>
+<h2>Key points</h2>
+<ul class="points">{points}</ul>
+<h2>Examples</h2>
+<ul class="sentences">{examples}</ul>
+{f'<h2>Words in this lesson</h2><ul class="words">{"".join(vocab)}</ul>' if vocab else ''}
+{study_box("Practise this lesson with Sensei: one exercise at a time, with your mistakes explained. Then save its words to your reviews. Start free.", app_href("lessons", les["id"]), "Practise it in Kotozuki")}
+{prev_next((grammar_href(before), e(before["title"])) if before else None,
+           (grammar_href(after), e(after["title"])) if after else None)}
+</article>"""
+    summary = f"{plain(les['goal'])} {plain(les['points'][0])}"
+    return page(request, title=f"{les['jp_title']}: {les['title']} – JLPT {level} grammar · Kotozuki",
+                description=summary if len(summary) <= 160 else summary[:157].rsplit(" ", 1)[0] + "…",
+                path=grammar_href(les), body=body,
+                crumbs=[(SITE_NAME, "/"), ("Grammar", "/grammar"), (level, f"/grammar/{level.lower()}"),
+                        (les["title"], grammar_href(les))])
+
+
+# --- For search engines ------------------------------------------------------------------------
+
+def all_paths() -> list[str]:
+    """Every public page, for the sitemap: the landing page, then grammar, words and kanji."""
+    paths = ["/", "/grammar", *(f"/grammar/{lv.lower()}" for lv in LEVELS),
+             *(grammar_href(les) for les in lessons.LESSONS), "/words"]
+    for level in LEVELS:
+        count = -(-len(words.by_level(level)) // WORDS_PER_PAGE)
+        paths += [f"/words/{level.lower()}"] + [f"/words/{level.lower()}?page={n}" for n in range(2, count + 1)]
+    paths += [word_href(form) for form in _word_forms()]
+    if kanji.available():
+        paths += ["/kanji", *(f"/kanji/{lv.lower()}" for lv in LEVELS)]
+        paths += [kanji_href(k["kanji"]) for group in kanji.GROUPS for k in kanji_in_order(group)]
+    return paths
+
+
+@router.get("/sitemap.xml")
+def sitemap(request: Request):
+    site = public_url(request)
+    urls = "".join(f"<url><loc>{e(site + path)}</loc></url>\n" for path in all_paths())
+    xml = (f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+           f"{urls}</urlset>\n")
+    return Response(xml, media_type="application/xml", headers={"Cache-Control": CACHE})
+
+
+# The app's own data stays out of search results, except what the landing page and the legal
+# pages read to draw themselves (search engines run the page's script too).
+ROBOTS = """User-agent: *
+Disallow: /api/
+Allow: /api/app
+Allow: /api/welcome
+Allow: /api/credits
+Allow: /api/legal/
+"""
+
+
+@router.get("/robots.txt")
+def robots(request: Request):
+    return PlainTextResponse(f"{ROBOTS}\nSitemap: {public_url(request)}/sitemap.xml\n", headers={"Cache-Control": CACHE})

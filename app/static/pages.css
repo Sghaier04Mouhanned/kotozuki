@@ -129,7 +129,20 @@ section.entry + section.entry { border-top: 1px solid var(--border); margin-top:
 .sentences p { margin: 0; }
 .sentences .jp { font-size: 1.15rem; line-height: 2; }
 .sentences .jp + p { color: var(--muted); }
+.sentences .source { color: var(--muted-page); font-size: .85rem; margin-top: 2px; }
 rt { font-size: .55em; color: var(--muted); }
+
+.points { padding-left: 1.2em; max-width: 46em; }
+.points li { margin-bottom: .7em; line-height: 1.9; }
+.points strong { color: var(--accent); font-weight: 600; }
+
+.lessons { list-style: none; padding: 0; margin: 12px 0; border-top: 1px solid var(--border); }
+.lessons li { border-bottom: 1px solid var(--border); }
+.lessons a { display: grid; grid-template-columns: 2.2em 1fr; gap: 2px 12px; padding: 10px 4px; color: var(--text); }
+.lessons a:hover { text-decoration: none; background: var(--surface); }
+.lessons .n { grid-row: span 2; color: var(--muted-page); font-variant-numeric: tabular-nums; text-align: right; }
+.lessons .t strong { font-family: var(--jp); font-weight: 500; color: var(--accent); margin-right: 6px; }
+.lessons .g { color: var(--muted); font-size: .92rem; }
 
 .study {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;

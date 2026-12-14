@@ -8,16 +8,23 @@ makes clickable for dictionary lookups (see the function for the format).
 from __future__ import annotations
 
 import re
-from functools import lru_cache
+import threading
 
 _KANJI = re.compile(r"[㐀-䶿一-鿿豈-﫿々〆ヵヶ]")
 
 
-@lru_cache(maxsize=1)
-def _tagger():
-    from fugashi import Tagger  # imported lazily: loading the dictionary takes a moment
+_local = threading.local()
 
-    return Tagger()
+
+def _tagger():
+    """This thread's analyzer. A MeCab tagger isn't safe to share: requests running at the same
+    time in the server's worker threads got each other's words (wrong furigana, now and then)."""
+    tagger = getattr(_local, "tagger", None)
+    if tagger is None:
+        from fugashi import Tagger  # imported lazily: loading the dictionary takes a moment
+
+        tagger = _local.tagger = Tagger()  # the dictionary files are shared (memory-mapped)
+    return tagger
 
 
 def _to_hiragana(text: str) -> str:

@@ -32,6 +32,9 @@ check "landing page data" test "$(code "$site/api/welcome")" = 200
 check "privacy policy" test "$(code "$site/api/legal/privacy")" = 200
 check "public word pages" test "$(code "$site/words/n5")" = 200
 check "public kanji pages (data/dict on the server)" test "$(code "$site/kanji/n5")" = 200
+check "public grammar pages" test "$(code "$site/grammar/n5-01")" = 200
+check "sitemap lists the site's own address" sh -c "curl -s --max-time 30 '$site/sitemap.xml' | grep -q '<loc>$site/grammar</loc>'"
+check "robots.txt points to the sitemap" sh -c "curl -s --max-time 20 '$site/robots.txt' | grep -qx 'Sitemap: $site/sitemap.xml'"
 check "study data needs signing in" test "$(code "$site/api/plan")" = 401
 check "API docs are hidden" test "$(code "$site/docs")" = 404
 check "cross-site requests are refused" test "$(code -X POST -H 'Origin: https://evil.example' "$site/api/chats")" = 403

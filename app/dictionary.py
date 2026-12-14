@@ -13,9 +13,9 @@ import gzip
 import json
 import sqlite3
 import sys
+import threading
 import time
 import xml.etree.ElementTree as ET
-from functools import lru_cache
 from pathlib import Path
 
 from .config import ROOT
@@ -91,17 +91,25 @@ def build(source: Path = SOURCE, index: Path = INDEX) -> int:
     conn.commit()
     conn.close()
     tmp.replace(index)
-    _connection.cache_clear()
+    global _generation
+    _generation += 1  # every thread reopens the new file
     return count
 
 
-@lru_cache(maxsize=1)
+# One read-only connection per thread: a single shared one fails ("bad parameter or other API
+# misuse") when requests in the server's worker threads use it at the same time.
+_local = threading.local()
+_generation = 0
+
+
 def _connection() -> sqlite3.Connection | None:
     if not INDEX.exists():
         return None
-    conn = sqlite3.connect(f"file:{INDEX}?mode=ro", uri=True, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
+    if getattr(_local, "generation", None) != _generation:
+        conn = sqlite3.connect(f"file:{INDEX}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        _local.conn, _local.generation = conn, _generation
+    return _local.conn
 
 
 def available() -> bool:

@@ -1,12 +1,16 @@
-"""The public kanji and word pages (app/pages.py): readable without signing in or JavaScript, one
-page for every list word and kanji, links into the app, and nothing a visitor types reaches the
-page unescaped. The kanji data isn't in the repository (data/dict), so a few kanji are made up here.
+"""The public kanji, word and grammar pages (app/pages.py): readable without signing in or
+JavaScript, one page for every list word, kanji and lesson, all of them in the sitemap, links into
+the app, and nothing a visitor types reaches the page unescaped. The kanji data isn't in the
+repository (data/dict), so a few kanji are made up here. Also: the analyzer and the dictionary
+give the same answers when many requests use them at once.
 
     python -m unittest
 """
 
 import re
 import unittest
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 from urllib.parse import quote, unquote
 
@@ -16,7 +20,7 @@ _TMP, _paths_on, _paths_off = isolate("pages")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import config, kanji, pages, words  # noqa: E402
+from app import config, dictionary, furigana, kanji, lessons, pages, words  # noqa: E402
 from app.main import app  # noqa: E402
 
 SITE = "https://kotozuki.test"
@@ -72,7 +76,8 @@ class Base(unittest.TestCase):
 
 class Visitors(Base):
     def test_every_page_is_public_and_needs_no_javascript(self):
-        for path in ("/kanji", "/kanji/n5", "/kanji/" + quote("日"), "/words", "/words/n5", "/words/" + quote("食べる")):
+        for path in ("/kanji", "/kanji/n5", "/kanji/" + quote("日"), "/words", "/words/n5", "/words/" + quote("食べる"),
+                     "/grammar", "/grammar/n4", "/grammar/n4-21"):
             r = self.get(path)
             self.assertEqual(r.headers["cache-control"], pages.CACHE)
             scripts = re.findall(r"<script([^>]*)>", r.text)
@@ -89,7 +94,7 @@ class Visitors(Base):
         self.assertIn('"item": "https://kotozuki.com/words"', html)
 
     def test_unknown_pages_say_so_and_stay_out_of_search(self):
-        for path in ("/kanji/zz", "/words/nope", "/words/n1?page=99", "/words/n1?page=x", "/words/n5?page=0"):
+        for path in ("/kanji/zz", "/words/nope", "/words/n1?page=99", "/words/n1?page=x", "/words/n5?page=0", "/grammar/n9-01"):
             r = self.get(path, 404)
             self.assertIn('<meta name="robots" content="noindex">', r.text)
             self.assertNotIn("cache-control", r.headers)
@@ -123,6 +128,7 @@ class Words(Base):
         w = next(w for w in words.all_words() if w["word"] == "食べる")
         self.assertIn(f'href="/#words/{w["id"]}"', html)               # study it in the app
         self.assertIn('rel="next"', html)
+        self.assertIn(f'href="/grammar/{w["lesson"]}"', html)           # the lesson that teaches it
 
     def test_words_written_the_same_way_share_a_page(self):
         html = self.get("/words/" + quote("来る")).text
@@ -161,6 +167,70 @@ class Kanji(Base):
             self.assertIn("installed on this server", self.get("/kanji", 404).text)
             self.get("/kanji/" + quote("日"), 404)
             self.assertNotIn("/kanji/%", self.get("/words/" + quote("食べる")).text)  # no links to missing pages
+
+
+class Grammar(Base):
+    def test_a_lesson(self):
+        les = lessons.get("n4-21")
+        html = self.get("/grammar/n4-21").text
+        self.assertIn(f"<title>{les['jp_title']}: {les['title']} – JLPT N4 grammar · Kotozuki</title>", html)
+        self.assertIn("<strong>", html)                                  # **bold** in the points
+        self.assertNotIn("**", html)
+        self.assertEqual(html.count('<p class="jp" lang="ja">'), len(les["examples"]))
+        self.assertIn(les["examples"][0]["en"].replace("'", "&#x27;"), html)
+        self.assertRegex(html, r'<ul class="words">.*href="/words/')  # its words, linked to their pages
+        self.assertIn('href="/#lessons/n4-21"', html)                   # practise it in the app
+        self.assertIn('href="/grammar/n4-20"', html)
+        self.assertIn('href="/grammar/n4-22"', html)
+
+    def test_every_lesson_is_listed_on_its_level(self):
+        listed = set()
+        for level in lessons.LEVELS:
+            listed |= set(links(self.get(f"/grammar/{level.lower()}").text, "/grammar/n"))
+        self.assertEqual({pages.grammar_href(les) for les in lessons.LESSONS} - listed, set())
+
+
+class SearchEngines(Base):
+    def test_the_sitemap_lists_every_page(self):
+        with mock.patch.dict("os.environ", {"TUTOR_PUBLIC_URL": "https://kotozuki.com"}):
+            r = self.visitor.get("/sitemap.xml")
+        self.assertEqual(r.headers["content-type"], "application/xml")
+        ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+        urls = [u.text for u in ET.fromstring(r.content).findall("s:url/s:loc", ns)]
+        self.assertLess(len(urls), 50_000)                               # one sitemap's limit
+        self.assertEqual(len(urls), len(set(urls)))
+        self.assertTrue(all(u.startswith("https://kotozuki.com/") for u in urls))
+        paths = {u.removeprefix("https://kotozuki.com") for u in urls}
+        expected = ({"/", "/kanji/n5", "/words/n1?page=7", "/grammar/n3"} | {pages.grammar_href(les) for les in lessons.LESSONS}
+                    | {pages.word_href(w["word"]) for w in words.all_words()} | {pages.kanji_href(ch) for ch in KANJI})
+        self.assertEqual(expected - paths, set())
+        for path in ("/", "/words/n1?page=7", "/grammar/n3", pages.kanji_href("政"), pages.word_href("来る")):
+            self.get(path)                                               # each one is a page
+
+    def test_robots(self):
+        r = self.visitor.get("/robots.txt")
+        self.assertTrue(r.headers["content-type"].startswith("text/plain"))
+        lines = r.text.splitlines()
+        self.assertIn("Disallow: /api/", lines)
+        self.assertIn("Allow: /api/welcome", lines)  # the landing page draws itself from it
+        self.assertIn(f"Sitemap: {SITE}/sitemap.xml", r.text)
+
+
+class Concurrency(unittest.TestCase):
+    """The server answers requests in worker threads at the same time (FastAPI's thread pool)."""
+
+    def same_answers(self, fn, items):
+        alone = [repr(fn(x)) for x in items]
+        with ThreadPoolExecutor(16) as pool:
+            together = [repr(r) for r in pool.map(fn, items * 2)]
+        self.assertEqual(together, alone * 2)
+
+    def test_furigana(self):  # a shared analyzer gave wrong readings now and then
+        self.same_answers(furigana.annotate, [x["jp"] for les in lessons.LESSONS for x in les["examples"]])
+
+    @unittest.skipUnless(dictionary.available(), "JMdict isn't installed (data/dict)")
+    def test_dictionary(self):  # a shared connection failed: "bad parameter or other API misuse"
+        self.same_answers(dictionary.lookup, ["食べる", "行く", "生", "来る", "日本", "学校", "は", "見る"] * 50)
 
 
 class LocalEdition(Base):

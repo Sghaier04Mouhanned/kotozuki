@@ -195,3 +195,18 @@ Do it in Polar's **sandbox** first (test cards, no real money), then again for r
 - Turn on billing for the Gemini key, with a budget alert.
 - Do the first monthly restore rehearsal from [RESTORE.md](RESTORE.md).
 - Check `https://kotozuki.com/api/health`: `"payments"` is ok once Polar is set up.
+
+## 8. Search engines (You, once the site is public)
+
+The public kanji, word and grammar pages (`/kanji`, `/words`, `/grammar`) are listed in
+`https://kotozuki.com/sitemap.xml` (about 10,000 pages), and `robots.txt` points to it. Search
+engines find it by themselves in time; telling them makes it days instead of weeks:
+
+1. [Google Search Console](https://search.google.com/search-console): add a **Domain** property
+   for `kotozuki.com`, prove it with the TXT record it gives you (at your domain registrar), then
+   **Sitemaps** → submit `sitemap.xml`.
+2. [Bing Webmaster Tools](https://www.bing.com/webmasters): **Import from Google Search Console**
+   (it also covers DuckDuckGo and Yahoo, which use Bing's index).
+
+Do it when you are ready for visitors (the launch, Day 21). `TUTOR_PUBLIC_URL` must be the real address, since the
+sitemap and every page's canonical address are built from it.
