@@ -43,7 +43,8 @@ class JsonFormatter(logging.Formatter):
                 line[field] = record.__dict__[field]
         if record.exc_info:
             line["exception"] = self.formatException(record.exc_info)
-        return json.dumps(line, ensure_ascii=False)
+        # ASCII only (Japanese is escaped, as JSON allows): no line is lost to a console that can't print Japanese.
+        return json.dumps(line)
 
 
 def setup() -> None:

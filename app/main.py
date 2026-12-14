@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import (account_api, auth_api, backup_api, billing, chat_api, config, credits_api, deck_api, edition, errors, furigana,
                health_api, kana_api, kanji_api, legal_api, lessons_api, listening_api, logs, missed_api, mock_api,
-               pitch_api, plan_api, profile_api, progress_api, quiz_api, reading_api, security, speech_api, story_api,
+               pages, pitch_api, plan_api, profile_api, progress_api, quiz_api, reading_api, security, speech_api, story_api,
                tts, tts_api, welcome_api, words_api)
 from .config import STATIC_DIR
 from .db import init_db
@@ -78,6 +78,7 @@ app.include_router(health_api.router)
 app.include_router(edition.router)
 app.include_router(auth_api.router)
 app.include_router(billing.router)
+app.include_router(pages.router)  # public kanji and word pages: /kanji, /words
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 # Added last, so it runs first: other websites' requests are refused before anything else.
 app.add_middleware(security.RequestGuard)

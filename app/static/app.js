@@ -365,6 +365,8 @@ function route() {
   // something to tell them, e.g. "your session has ended"), the credits, privacy policy and terms.
   const signedOut = account.website && !account.signedIn;
   if (signedOut && !["credits", "signin", "welcome", "privacy", "terms"].includes(name)) {
+    // Remember where a link from a public page (/kanji/日 -> /#kanji/日) was going, for after sign-in.
+    if (views[hashName] && hashName !== "home") prefs.set("after-signin", { hash: location.hash, at: Date.now() });
     name = account.notice ? "signin" : "welcome";
   }
   else if ((name === "signin" || name === "welcome") && !signedOut) name = "home";
@@ -5882,7 +5884,12 @@ async function boot() {
   if (signin || paid) history.replaceState(null, "", location.pathname + location.hash);
   if (paid && account.website && account.signedIn) waitForPlus();
   if (account.website) {
-    if (signin === "done" && account.signedIn) toast(`Signed in as ${account.email}`);
+    if (signin === "done" && account.signedIn) {
+      toast(`Signed in as ${account.email}`);
+      const wanted = prefs.get("after-signin", null);
+      if (wanted && Date.now() - wanted.at < 3600e3 && !location.hash) history.replaceState(null, "", "/" + wanted.hash);
+    }
+    if (account.signedIn) prefs.set("after-signin", null);
     if (!account.signedIn && SIGN_IN_NOTICES[signin]) account.notice = signin;
     $(".hero-text").replaceChildren("Lessons, reviews and a ", el("span", { class: "underline" }, "patient"),
       " sensei, wherever you study.");
