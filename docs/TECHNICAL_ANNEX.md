@@ -8,12 +8,12 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.22 |
+| **Document version** | 1.23 |
 | **Document date** | 15 December 2026 (first issue 4 December 2026) |
-| **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22); first issue written from commit `c87b96b` |
+| **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard format since (v1.23); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
 | **Intended audience** | Software engineers, technical leads, contributors and future maintainers |
-| **Status of the system** | Local edition in daily use; website edition complete for its beta (sign-in, accounts, plans and Polar payments, limits, backups, logs, public study pages, installable app), waiting for the operator's server, domain and accounts to go live (`docs/DEPLOY.md`) |
+| **Status of the system** | Local edition in daily use; website edition complete for its beta (sign-in, accounts, plans and Polar payments, limits, backups, logs, public study pages, installable app), waiting for the operator's server, domain and accounts to go live (`docs/DEPLOY.md`); Sensei's whiteboard under way (board format, checks and route done; the player in the page next) |
 <!-- /cover -->
 
 ## Document control
@@ -43,6 +43,7 @@
 | 1.20 | 2026-12-14 | Project maintainer | Public grammar pages from the lessons (`/grammar`, `/grammar/{level}`, `/grammar/{lesson id}`), linked from word and kanji pages; `/sitemap.xml` (every public page, about 10,200) and `/robots.txt`; the analyzer (one MeCab tagger per thread) and the JMdict connection (one per thread) made safe for concurrent requests, after a full crawl of the sitemap showed failures and a test showed wrong furigana under load; Articles 1, 2, 3, 9, 15 and 16 updated. |
 | 1.21 | 2026-12-15 | Project maintainer | Installable app: web app manifest (`/manifest.webmanifest`: name, colours, icons in 192, 512 and maskable 512, shortcuts to Review, Sensei and Lessons), Apple touch icon, icons drawn from the logo by `docs/tools/make_icons.py`; a service worker (`/sw.js`, website only) that shows a self-contained offline page when a page can't load and touches nothing else; an "Install the app" section on the account page; a 6-digit code in the sign-in email (`POST /api/auth/code`), because an app installed on an iPhone keeps its own cookies and the link opens in Safari; footer links wrap on phones; Articles 1, 2, 3, 5, 6, 7, 11 and 15 updated. |
 | 1.22 | 2026-12-15 | Project maintainer | Final check before launch, against the code: cover and status brought up to date; the website edition is Implemented (Articles 1.1, 1.2), its operator an actor, its proxy implemented (Figure 4); environments (2.7); `GET /api/health` added to the endpoint summary (104 routes, not 95); front-end sizes (3.8); Article 15.1 (repository public from launch, history size); limitations, debt and next steps (Article 17); a **Source code** link in the footer of the app and of every public page, as the AGPL asks of a website (tested); the signed-out top bar keeps **Sign in** on the right at desktop widths (it took the middle column once the menu was hidden); the hero's back cloud layer no longer shows a straight edge where its highest puffs were clipped; `SECURITY.md`, `docs/LAUNCH.md` (launch posts and checklist), `docs/screenshots/`; `tests/test_annex.py` now checks that every route is documented, that every file the annex names exists and that the version is the same everywhere. |
+| 1.23 | 2026-12-15 | Project maintainer | Sensei's whiteboard, first part (Article 4.14): the board format (eight step types), the checks every board passes before it is shown (Japanese kanji only; readings, kanji facts and pitch patterns from the app; circles and arrows on real text; no high and low described in words next to a pitch step; size limits), one round back to the model with the problems found, the prompt and `POST /api/board` (counted as a Sensei reply); JSON mode for boards (`llm.stream_chat(json_only=True)`); a reply that Gemini closes before its end (no finish reason) is now an error, not a saved half-reply, and isn't counted in the day's allowance; `python -m app.board` asks the twenty typical questions; `tests/test_board.py` with the recorded replies in `tests/boards.json`; Articles 1, 3, 4, 6, 10, 13 and 17 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -101,6 +102,7 @@
   - [4.11 Pitch-accent shadowing](#411-pitch-accent-shadowing)
   - [4.12 Validation and business rules](#412-validation-and-business-rules)
   - [4.13 Failure and recovery scenarios](#413-failure-and-recovery-scenarios)
+  - [4.14 Sensei's whiteboard (in progress)](#414-senseis-whiteboard-in-progress)
 - [Article 5 — Complete Data Model and Database Architecture](#article-5--complete-data-model-and-database-architecture)
   - [5.1 Database technology and design principles](#51-database-technology-and-design-principles)
   - [5.2 Entity relationship diagrams](#52-entity-relationship-diagrams)
@@ -220,6 +222,7 @@ The intended commercial model is freemium: all study features free, Sensei (chat
 | Sensei chat | Streaming AI tutor with a hidden mistake log that feeds the reviews | `app/chat_api.py`, `app/tutor.py`, `app/llm.py` | Implemented |
 | Talk mode | Spoken role-play conversations (8 scenarios) with speech recognition and synthesis | `app/talk.py`, `app/chat_api.py`, front end | Implemented |
 | Daily stories | AI-written stories restricted to the learner's known words, verified by the app | `app/story.py`, `app/story_api.py` | Implemented |
+| Sensei's whiteboard | Answers drawn step by step on a board while Sensei speaks: Japanese lines, circles, arrows, tables, kanji strokes, pitch accents, every step checked by the app | `app/board.py`, `app/board_api.py` | Partly implemented (v1.23: format, checks, route; the player in the page and the premium gate are Planned) |
 | Pitch-accent shadowing | Compares the learner's recorded melody with the model voice, mora by mora | `app/pitch.py`, `app/pitch_api.py` | Implemented (needs VOICEVOX) |
 | Speech recognition | Japanese speech-to-text: a local Whisper model (local edition); the browser's own recognition for the 🎤 buttons and Gemini for Talk (website) | `app/speech.py`, `app/speech_api.py`, `app/llm.py` | Implemented |
 | Speech synthesis | Natural Japanese voices from a local VOICEVOX engine, cached on disk; fixed content pre-rendered to MP3 so it plays without the engine | `app/tts.py`, `app/tts_api.py`, `app/audio.py` | Implemented (optional) |
@@ -507,6 +510,7 @@ Two environments: the maintainer's PC, for development and as the local edition'
 | `tutor.py` (161) | — | Sensei's system prompt from progress; mistake-log parsing | `kana`, `lessons` | Stateless |
 | `talk.py` (138) | — | Talk scenarios, spoken prompt, reply parsing | `tutor` | Stateless |
 | `story.py` / `story_api.py` (396 / 181) | — | Daily stories: prompt, word check, rewrites, question verification | `llm`, `words`, `furigana` | Learner DB |
+| `board.py` / `board_api.py` (v1.23) | — | Sensei's whiteboard: board format, checks, prompt, fix-up round, `POST /api/board` | `llm`, `furigana`, `kanji`, `pitch`, `tutor` | Stateless |
 | `furigana.py` (411) | fugashi + UniDic | Word segmentation and kanji readings for every Japanese string | unidic-lite | One tagger per thread (v1.20) |
 | `dictionary.py` (171) | sqlite3 | JMdict index build and lookup | `data/dict/jmdict.db` | One read-only connection per thread (v1.20) |
 | `kanji.py` / `kanji_meanings.py` (231 / 850) | JSON index | KANJIDIC2 + KanjiVG index; learner-first meanings | `data/dict`, `data/kanjivg` | Cached index |
@@ -581,12 +585,13 @@ Each router follows the same pattern: Pydantic request models with explicit limi
 
 ### 3.4 AI layer
 
-The AI layer has three prompt builders and one transport (detailed in Article 10):
+The AI layer has four prompt builders and one transport (detailed in Article 10):
 
 - `app/llm.py`: `Provider` dataclass (`gemini`, `ollama`), `stream_chat()` (SSE parsing, reasoning suppression), `list_models()`, `default_model()`, `server_choice()` and error mapping to `LLMError(message, retryable)`.
 - `app/tutor.py`: `system_prompt(conn)` builds the text-chat persona from the learner's kana and lesson progress; `visible_part()` and `split_corrections()` separate the hidden `<corrections>` JSON from the visible reply.
 - `app/talk.py`: `SCENARIOS` (8 role-play scenes), `system_prompt(conn, scenario)`, `parse()` for the `JA:/EN:/SAY:/TIP:` reply format.
 - `app/story.py`: story prompt, JSON parsing, known-word check (`check_text`), rewrite loop and question verification.
+- `app/board.py`: whiteboard prompt, `check()` of every board step, `resolve()` (furigana, romaji, kanji strokes and facts, pitch patterns), one fix-up round (Article 4.14).
 - `app/chat_api.py::post_message`: orchestrates history, prompt, streaming, fallback model and persistence for both text and Talk chats.
 
 ### 3.5 Language services
@@ -900,6 +905,7 @@ A phrase **matches** if the mean distance from the model is ≤ 1.5 semitones, o
 | A mock test can be submitted once; only answer-key ids are scored | `mock_api.submit` | `409` |
 | Review ratings limited to `again/hard/good/easy` | `deck_api`, `kanji_api` | `400` |
 | Stories need ≥ 25 saved words | `story_api.new_story` | `400` |
+| A whiteboard question has 1–500 characters, not only spaces | `board_api.ask` | `422` / `400` |
 | Text for speech: 1–300 characters | `tts_api.speak` | `400` |
 | Recordings ≤ 10 MB and non-empty | `speech_api`, `pitch_api` | `413` / `400` |
 | Restore files must be healthy SQLite databases from this app | `backup_api._check` | `400` |
@@ -915,6 +921,8 @@ A phrase **matches** if the mean distance from the model is ≤ 1.5 semitones, o
 |---|---|---|
 | Gemini overloaded (429/5xx) before any text | One retry with the fallback model; main model skipped 300 s | Automatic |
 | Model error after text started | SSE `error` event; nothing saved | "Try again" in the page resends with `content: null` |
+| Reply closed by the provider before its end (no finish reason; seen with Gemini, v1.23) | `LLMError` "cut off": an SSE `error` event in chats, nothing saved, not counted as a reply; a whiteboard asks once more, then the fallback model | "Try again" |
+| Whiteboard still wrong after one fix-up round | The steps that fail the checks are left off; with nothing left to draw, `502` in plain words | Ask again |
 | No API key configured | `LLMError` explaining which variable to set | Operator adds the key |
 | VOICEVOX not installed or not running | Pre-rendered fixed content still plays and pitch practice still works (`data/audio/`); other text: `/api/tts` returns `503` and the page uses the browser's voice; without recordings pitch practice shows the engine message | Restart the app or install the engine; `python -m app.audio` |
 | Whisper model missing | `/api/speech/transcribe` returns `503` and starts the download in the background (local edition only) | Retry after the download |
@@ -925,6 +933,26 @@ A phrase **matches** if the mean distance from the model is ≤ 1.5 semitones, o
 | Wrong restore | A copy of the current database is saved first (`tutor-…-before-restore-…db`) | Restore that copy |
 | Database created by an older version | `init_db` adds missing tables and columns on first use | Automatic |
 | Website request without a learner context reaches `connect()` | `NoLearner` raised (500) rather than writing elsewhere | Bug to fix; data stays safe |
+
+### 4.14 Sensei's whiteboard (in progress)
+
+The learner asks a question ("why は and not が here?", "how do I write 曜?") and Sensei answers on a board, step by step, while speaking. The model never draws: it writes a short board in JSON, which the app checks and completes before anything is shown (`app/board.py`). The board format, its checks, the prompt and `POST /api/board` are implemented (v1.23); the player in the page (drawing, stroke animation, voice in time with the steps) and the premium gate with free sample boards are Planned (roadmap Days 23–24).
+
+**Board format.** `{"title": ..., "steps": [...]}` with at most 14 steps, each with an optional `say` (what Sensei says during the step, at most 300 characters). The step types (`board.STEP_TYPES`):
+
+- `write`: a Japanese line `ja` (at most 40 characters, at most 6 lines on a board) with its English `en`; the page gets its furigana and romaji from the app;
+- `note`: a short English note (at most 90 characters), Japanese words allowed;
+- `circle`: part of a line written before (`line`, `part`, optional `nth`, `label`); the app adds its character offsets;
+- `arrow`: from one part of a line to another (`line`, `from`, `to`, `label`);
+- `table` and `row`: an empty table with 2 to 4 headings, then one step per row (at most 8), so it fills in a row at a time; at most 2 tables;
+- `kanji`: one kanji drawn stroke by stroke, at most 3; the app adds its strokes (KanjiVG) and its meanings, readings and level (KANJIDIC2);
+- `pitch`: a word's pitch accent (at most 12 characters, at most 3), drawn from the voice engine's accent phrases as in pitch practice (Article 4.11); without the engine the word shows without its pattern.
+
+**Checks** (`board.check`). Every kanji anywhere on the board must be a Japanese one (in the KANJIDIC2 index or KanjiVG; the Chinese 语 is refused), and words with kanji must be known to the analyzer, which also catches Chinese characters when the dictionaries aren't installed. Readings or romaji the model puts in brackets are removed, and spaces between Japanese words closed. On a board with a pitch step, notes and spoken lines may not describe high and low themselves (the pattern drawn is the engine's). Circles and arrows must point at text really in their line, written before them; rows must have one cell per column of a table written before them; ids are unique; sizes are within the limits above; something must be written (`write`, `note` or `table`). Each problem is described in a sentence for the model.
+
+**Asking** (`board.write`). The prompt (`board.prompt`) carries the same learner lines, progress, level and romaji rules as Sensei's chat (Article 10.3), then the format, limits and rules; the `kanji` step is offered only when the app has the data to draw it. The model answers in JSON mode. A board with problems goes back once with the list; what is still wrong after that is left off (`left_off` in the answer), and a board with nothing left to draw is a `502`. A reply cut off halfway is asked for once more, then from the fallback model. One board counts as one Sensei reply (usage feature `board`); the fix-up round (`board-fix`) counts only in tokens.
+
+**Measured.** `python -m app.board` asks the twenty typical questions (`board.QUESTIONS`). On 15 December 2026 the website's model was overloaded on the free key, so the boards came from Gemini Flash-Lite. Before JSON mode and the cut-off rule, 2 of 20 boards failed because the reply stopped halfway through its JSON. With both, 18 of 20 came through on the first run and the other 2 (a Gemini overload, a reply cut off three times) on asking again; 3 needed the fix-up round, each for a circle on a word that wasn't in its line (あげる circled in 私は友達にあげます), and came out clean; nothing was left off. One board described 雨 as low-high and 飴 as high-low, the wrong way round: the pitch-words rule above came from it, and asked again the model said "listen to the pattern" while the engine drew 雨 high-low and 飴 low-high. The recorded replies are in `tests/boards.json`. The app doesn't check the boards' English explanations or kana-only words: one spoken line suggested a word that doesn't exist (ぎょにゅう for fish), and two から/ので examples were unnatural. Boards are meant to come from the main Flash model, and the native-speaker review and an evaluation set (Article 17.4) are to cover the rest.
 
 ## Article 5 — Complete Data Model and Database Architecture
 
@@ -1334,9 +1362,9 @@ sequenceDiagram
 
 ### 6.3 Endpoint summary
 
-The following tables list all 104 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
+The following tables list all 105 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
 
-*Table 28 — Platform, credits and Sensei (`app/edition.py`, `app/credits_api.py`, `app/chat_api.py`).*
+*Table 28 — Platform, credits and Sensei (`app/edition.py`, `app/credits_api.py`, `app/chat_api.py`, `app/board_api.py`).*
 
 | Method | Path | Handler | Purpose | Website |
 |---|---|---|---|---|
@@ -1369,6 +1397,7 @@ The following tables list all 104 API routes, grouped by domain. "Website" gives
 | DELETE | `/api/chats/{chat_id}` | `delete_chat` | Delete chat and messages | Session |
 | POST | `/api/chats/{chat_id}/messages` | `post_message` | Send a message and stream Sensei's reply (SSE) | Session |
 | POST | `/api/furigana` | `post_furigana` | Segment any text (≤ 5,000 chars) | Session |
+| POST | `/api/board` | `board_api.ask` | `{question}` (1–500 characters) → `{board, model, fixes, left_off}`: a checked whiteboard with readings, kanji strokes and pitch patterns (Article 4.14); a Sensei reply in the day's allowance; `502` when the model fails or nothing can be drawn | Session |
 
 *Table 29 — Dictionary, saved words, mistakes and word lists (`deck_api`, `words_api`).*
 
@@ -1871,6 +1900,8 @@ flowchart TB
 | `hotel` | Hotel check-in | Check in, breakfast and Wi-Fi |
 | `plans` | Weekend plans | Invite a friend, agree time and place |
 
+**Whiteboard (`app/board.py::_PROMPT`, v1.23).** The learner, progress, level and romaji lines of the text chat, then *The board* (the step types with an example of each, and the limits) and *Rules* (standard Japanese only, circles and arrows on real text, a small task in the last step, a single note for questions that aren't about Japanese), and "return only the JSON object". Problems found by the checks go back in a user message listing them (Article 4.14).
+
 **Reminder injection.** `tutor.with_reminder` and `talk.with_reminder` append a short "note from the app" to the copy of the latest user message sent to the model, repeating the output format. The code comment records why: small models follow an instruction far more reliably when it sits next to the latest message. The stored message is unchanged.
 
 **Talk opening.** An empty Talk chat sends `talk.start_messages()` (a user-role note asking Sensei to start). When later turns are sent and the history begins with Sensei's message, the same note is prepended so that roles alternate; without it Gemini restarted the scene.
@@ -1886,15 +1917,16 @@ Short-term memory is the last 20 messages of the chat (`HISTORY_LIMIT`); older m
 - **Corrections must be real.** Only items whose `wrong` phrase appears in the learner's message are saved (`checks.appears_in`), at most 3 per reply, each field truncated to 300 characters. This rule was added after a small local model invented mistakes.
 - **Kana/romaji consistency.** `checks.romaji_mismatches` converts kana pairs in replies to romaji and returns `warnings` displayed with the message when the model's romaji disagrees.
 - **Stories are checked word by word.** At most 5% of words may fall outside the learner's known words plus the chosen new words, with up to 2 rewrite requests; comprehension questions are kept only if a second, independent model pass gives the same answer.
+- **Whiteboards are checked step by step** (Article 4.14): Japanese kanji only, readings and kanji facts from the app, marks on real text, size limits; one fix-up round, then failing steps are left off. `python -m app.board` runs twenty typical questions against the live model.
 - **Model reasoning hidden** (`<think>` blocks and forced-thinking templates).
 
 There is no automated evaluation suite for model quality. Quality was assessed manually with scratch scripts that run scripted conversations through the API (for example a café scenario with deliberate mistakes); building a repeatable evaluation set is **Proposed** (Article 17.4).
 
 ### 10.6 Token and cost management
 
-**Usage records (website, since v1.8).** Every AI call made by `llm.stream_chat` on the website is recorded in `accounts.db` (`ai_usage`, Table 26) with its feature (`chat`, `talk`, `lesson`, `story`), model, duration, success and token counts. The request asks for counts with `stream_options: {"include_usage": true}` (website only; the local edition's requests are unchanged), which Gemini returns in the last chunk; without counts, they are estimated at about three characters a token and flagged. Who made the call is a keyed hash of the normalised address (lower case, no `+tag`, Gmail dots removed), cleared after 7 days.
+**Usage records (website, since v1.8).** Every AI call made by `llm.stream_chat` on the website is recorded in `accounts.db` (`ai_usage`, Table 26) with its feature (`chat`, `talk`, `lesson`, `story`, `board`, `board-fix`), model, duration, success and token counts. The request asks for counts with `stream_options: {"include_usage": true}` (website only; the local edition's requests are unchanged), which Gemini returns in the last chunk; without counts, they are estimated at about three characters a token and flagged. Who made the call is a keyed hash of the normalised address (lower case, no `+tag`, Gmail dots removed), cleared after 7 days.
 
-**Plans and daily allowances (website, since v1.9).** Every learner is on a plan, `users.plan` in `accounts.db` (Table 26): `free` for new accounts, or `plus`. Before an AI route runs, `usage.daily_cap` checks the learner's records for the current UTC day against their plan (Table 43). Successful Sensei replies in `chat`, `talk` and `lesson` count together; a story takes 1 to 3 calls, so a story limit of 1 call is one story a day. Over a limit the route answers `429` with the time until midnight UTC; for free learners the refusal also carries the header `X-Kotozuki-Upgrade: plus`, and the page answers it with an upgrade card instead of an error. The allowance is daily, not a one-time trial, and because the records are keyed by the address and kept when an account is deleted, deleting the account and signing up again the same day neither resets it nor gives a new taste. The operator can give Plus by hand with `python -m app.membership plus|free|show <email>` (`users.plan`); the plan in force (`membership.plan_of`) is Plus when given or while a Polar subscription gives access, and giving or taking back never touches a subscription.
+**Plans and daily allowances (website, since v1.9).** Every learner is on a plan, `users.plan` in `accounts.db` (Table 26): `free` for new accounts, or `plus`. Before an AI route runs, `usage.daily_cap` checks the learner's records for the current UTC day against their plan (Table 43). Successful Sensei replies in `chat`, `talk`, `lesson` and `board` count together (a whiteboard's fix-up round, `board-fix`, counts only in tokens); a story takes 1 to 3 calls, so a story limit of 1 call is one story a day. Over a limit the route answers `429` with the time until midnight UTC; for free learners the refusal also carries the header `X-Kotozuki-Upgrade: plus`, and the page answers it with an upgrade card instead of an error. The allowance is daily, not a one-time trial, and because the records are keyed by the address and kept when an account is deleted, deleting the account and signing up again the same day neither resets it nor gives a new taste. The operator can give Plus by hand with `python -m app.membership plus|free|show <email>` (`users.plan`); the plan in force (`membership.plan_of`) is Plus when given or while a Polar subscription gives access, and giving or taking back never touches a subscription.
 
 **Payments (website, since v1.18).** Plus is sold by Polar as merchant of record (`app/billing.py`, API version `2026-10`, `Polar-Version` header). The upgrade card's **Monthly** and **Yearly** buttons call `POST /api/billing/checkout`, which creates a Polar checkout for the product in `POLAR_PRODUCT_MONTH` or `POLAR_PRODUCT_YEAR` with the learner's address, `external_customer_id` = their user id (never matched by address) and a `success_url` back to `/?checkout={CHECKOUT_ID}#account`, where the page thanks the learner and asks for the allowance every 2 s for a minute until Plus shows. Polar's webhook (`POST /api/billing/webhook`) is verified as Standard Webhooks: `webhook-id`, `webhook-timestamp` (5 minutes either way) and `webhook-signature` (`v1,` base64 HMAC-SHA256 of `id.timestamp.body`); the key is the base64 part of a `whsec_` secret or, for secrets made before September 2026, the whole string, and both are tried. `subscription.*` events update `subscriptions` (Table 26) unless an event with a later `timestamp` already did; each `webhook-id` is handled once. Cancelling keeps Plus until `current_period_end` (status stays `active` with `cancel_at_period_end`); `subscription.revoked` (status `canceled`) ends it. **Manage subscription** on the account page opens Polar's customer portal (`POST /v1/customer-sessions/` by external id) for cancelling, renewing, the card and receipts. Deleting an account first revokes every live subscription (`DELETE /v1/subscriptions/{id}`; `403` already revoked and `404` count as done), so a deleted account is never charged again. Until all four of `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `POLAR_PRODUCT_MONTH` and `POLAR_PRODUCT_YEAR` are set, `checkout` is false in `/api/welcome` and `/api/account/allowance` and the page says Plus is coming soon; `/api/health` reports `payments`. The flow (checkout, webhook, portal cancel, deletion with revocation) was walked through in a browser against a local stand-in for Polar (`POLAR_API_URL`, tests only). `GET /api/account/allowance` also returns `prices` (`membership.PRICES`), which the upgrade card shows; the Polar products must charge the same amounts.
 
@@ -1913,7 +1945,7 @@ Cost is also bounded by the 20-message history window, short-reply instructions,
 
 ### 10.7 Error handling and safeguards
 
-Provider failures surface as `LLMError` with learner-readable messages (Table 39) and become SSE `error` events or `502` responses (stories). An empty reply raises an error instead of saving an empty message. Unparseable story JSON yields `502` with advice to retry or change the model. Unverifiable story questions are dropped silently. Prompt-injection resistance relies on the model following its system prompt; there is no input or output filtering beyond the format parsing above (Article 11.7).
+Provider failures surface as `LLMError` with learner-readable messages (Table 39) and become SSE `error` events or `502` responses (stories). An empty reply raises an error instead of saving an empty message, and so does a reply the provider closes without a finish reason (v1.23: Gemini sometimes ends a stream a few chunks in), which was saved cut off before; such a call isn't counted as a reply. Unparseable story JSON yields `502` with advice to retry or change the model. Unverifiable story questions are dropped silently. Prompt-injection resistance relies on the model following its system prompt; there is no input or output filtering beyond the format parsing above (Article 11.7).
 
 ## Article 11 — Security Architecture
 
@@ -2063,6 +2095,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 | `python -m app.listening [--readings]` | Choice counts per item type, unique choices; prints furigana |
 | `python -m app.mock [--readings]` | Grammar questions valid; builds a test per level; three consecutive tests share no material |
 | `python -m app.words` | Word list integrity; coverage of example sentences |
+| `python -m app.board [--local]` | Asks the live model (the website's, or the local ⚙ choice) the twenty typical whiteboard questions and reports the problems the checks found and what was left off |
 | `python -m app.pitch` | With VOICEVOX running: phrases said by other voices with the right accent match, and with the accent moved are caught |
 | `python -m app.credits` | Regenerates `CREDITS.md` from `app/credits.py` |
 
@@ -2241,14 +2274,14 @@ None of these caches holds learner data, which matters for the website edition: 
 
 ### 17.4 Proposed improvements and future evolution
 
-The product plan defines the next steps. Steps 2 to 4 are implemented, except the hosting itself and the native-speaker review.
+The product plan defines the next steps. Steps 2 to 4 are implemented, except the hosting itself and the native-speaker review; step 5 has begun.
 
 | Step | Content | Status |
 |---|---|---|
 | 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Implemented except Google sign-in (not planned for the beta) and the hosting: the deployment code is ready (v1.16) and waits for the operator's server; the legal texts wait for the operator's details and a lawyer's review |
 | 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Implemented (v1.18): metering, limits, plans, the free taste and Polar payments; live once Polar is set up |
 | 4 | Server-rendered SEO pages for kanji, words and grammar; installable PWA; native-speaker content review | Implemented (v1.19–v1.21), except the native-speaker review (Planned) |
-| 5 | Sensei's whiteboard: answers drawn step by step while Sensei speaks (premium) | Planned (roadmap Days 22–24) |
+| 5 | Sensei's whiteboard: answers drawn step by step while Sensei speaks (premium) | In progress: board format, checks and route implemented (v1.23); the player and the premium gate Planned (roadmap Days 23–24) |
 | — | Repeatable AI evaluation set (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
 
 Architecturally, the per-learner database design is expected to carry the website through its beta on one server. If the service outgrows one machine, the natural evolution is to partition learners across servers by id, move audio generation and speech recognition to separate services or to the client, and keep the accounts store as the only shared database.
@@ -2358,6 +2391,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── tutor.py           Sensei's system prompt; mistake-log parsing
 │   ├── talk.py            Talk scenarios, spoken prompt, reply parsing
 │   ├── story.py, story_api.py          daily stories
+│   ├── board.py, board_api.py          Sensei's whiteboard: format, checks, POST /api/board
 │   ├── kana.py, kana_api.py            kana tables, unlock, reviews
 │   ├── lessons.py, lessons_api.py      150 lessons
 │   ├── deck_api.py                     dictionary lookup, words, mistakes, reviews
@@ -2384,7 +2418,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── pages.py                        public kanji, word and grammar pages, sitemap, robots.txt
 │   ├── health_api.py                   /api/health
 │   └── static/            index.html, app.js, style.css, pages.css, logo.svg, manifest.webmanifest, sw.js, offline.html, icons/
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_pages.py, test_install.py, test_annex.py, test_kana_writing.py; support.py (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_pages.py, test_install.py, test_annex.py, test_board.py, test_kana_writing.py; support.py; boards.json (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example
@@ -2401,7 +2435,7 @@ Environment variables are listed in Table 6. The following constants in code con
 
 **ADR-04 Edition switch through a context variable.** *Decision:* `TUTOR_MODE` selects the edition; an ASGI middleware sets a `ContextVar` with the learner's database for the whole request, and `connect()` reads it; without it, the website edition raises `NoLearner`. *Consequences:* no signature changes across the code; behaviour preserved in thread-pool endpoints and streams (tested); implicit context must be understood by contributors (documented in CONTRIBUTING.md).
 
-**ADR-05 One OpenAI-compatible client for all providers.** *Decision:* a small `httpx` client streams `chat/completions` from Gemini's OpenAI-compatible endpoint and from Ollama. *Context:* the official SDK's streaming hung with Gemini during development. *Consequences:* one code path, provider differences in a dataclass; provider-specific features (structured output, token usage reporting) are not used.
+**ADR-05 One OpenAI-compatible client for all providers.** *Decision:* a small `httpx` client streams `chat/completions` from Gemini's OpenAI-compatible endpoint and from Ollama. *Context:* the official SDK's streaming hung with Gemini during development. *Consequences:* one code path, provider differences in a dataclass; provider-specific features are used only where the endpoint offers them in the OpenAI shape: token usage in the last chunk on the website (v1.8) and JSON mode for whiteboards (v1.23).
 
 **ADR-06 Readings from a morphological analyser.** *Decision:* every reading shown to the learner comes from fugashi/UniDic plus hand-written context rules, never from the language model; content modules carry full kana readings so the analyser's output can be checked. *Consequences:* reliable furigana and romaji; ongoing work to add rules for analyser mistakes (counters, dates, set phrases).
 

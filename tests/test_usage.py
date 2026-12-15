@@ -40,11 +40,16 @@ class FakeGemini:
 
     def __init__(self, with_usage=True):
         self.with_usage = with_usage
+        self.cut = False  # close the stream before the end, as Gemini sometimes does
         self.payloads = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.payloads.append(json.loads(request.content))
         chunks = [{"choices": [{"delta": {"content": "こんにちは。"}}]}]
+        if self.cut:
+            body = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks)
+            return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+        chunks.append({"choices": [{"delta": {"content": "よろしく。"}, "finish_reason": "stop"}]})
         if self.with_usage:
             chunks.append({"choices": [], "usage": {"prompt_tokens": 1200, "completion_tokens": 40}})
         body = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
@@ -100,6 +105,15 @@ class Records(Base):
                           row["estimated"], row["ok"]), ("chat", MODEL, 1200, 40, 0, 1))
         self.assertEqual(row["who"], accounts.usage_key(email))
         self.assertNotIn("@", row["who"])  # never the address itself
+
+    def test_a_reply_cut_off_is_an_error_and_not_counted(self):
+        self.gemini.cut = True
+        client, _ = self.learner()
+        reply = self.ask(client).text
+        self.assertIn("cut off", reply)
+        self.assertNotIn('"type": "done"', reply)  # nothing half-finished is saved as Sensei's answer
+        self.assertTrue(rows())
+        self.assertEqual({r["ok"] for r in rows()}, {0})  # not one of the day's replies
 
     def test_who_is_forgotten_after_a_week(self):
         usage.record("chat", "gemini", MODEL, 10, 10, estimated=False, ms=1, ok=True, who="old", at=time.time() - 8 * 86400)

@@ -68,9 +68,10 @@ PROVIDERS: dict[str, Provider] = {
 class LLMError(Exception):
     """A problem worth showing to the learner in plain words."""
 
-    def __init__(self, message: str, *, retryable: bool = False):
+    def __init__(self, message: str, *, retryable: bool = False, cut_off: bool = False):
         super().__init__(message)
         self.retryable = retryable  # a different model might work right now
+        self.cut_off = cut_off      # the reply stopped halfway; the same model may well finish next time
 
 
 def is_configured(provider: Provider) -> bool:
@@ -132,6 +133,14 @@ def _connection_error(provider: Provider, err: Exception) -> LLMError:
     if provider.id == "ollama":
         return LLMError("Can't reach Ollama. Is it installed and running?")
     return LLMError(f"Can't reach {provider.label}. Check your internet connection.")
+
+
+def _cut_off(provider: Provider) -> LLMError:
+    if config.CLOUD:
+        log.warning("%s closed a reply before its end", provider.label)
+        return LLMError("Sensei's reply was cut off. Try again.", retryable=True, cut_off=True)
+    return LLMError(f"{provider.label} stopped in the middle of the reply (that's on their side). Try again.",
+                    retryable=True, cut_off=True)
 
 
 async def list_models(provider: Provider) -> list[str]:
@@ -224,16 +233,19 @@ def _tune_for_model(model: str, messages: list[dict]) -> list[dict]:
 
 
 async def stream_chat(provider: Provider, model: str, messages: list[dict],
-                      feature: str = "chat") -> AsyncIterator[str]:
+                      feature: str = "chat", json_only: bool = False) -> AsyncIterator[str]:
     """Yield the reply text piece by piece. On the website each call is recorded with its token
-    counts (app/usage.py) under `feature`: chat, talk, lesson or story."""
+    counts (app/usage.py) under `feature`: chat, talk, lesson, story or board. `json_only` asks
+    for a JSON object (Gemini's and Ollama's JSON mode)."""
     messages = _tune_for_model(model, messages)
     payload = {"model": model, "messages": messages, "stream": True, "temperature": 0.6}
+    if json_only:
+        payload["response_format"] = {"type": "json_object"}
     if config.CLOUD:
         payload["stream_options"] = {"include_usage": True}  # token counts in the last chunk
     timeout = httpx.Timeout(connect=10, read=provider.first_byte_timeout, write=10, pool=10)
     thinking_first = await _forces_thinking(provider, model)
-    raw, sent = "", 0
+    raw, sent, finished = "", 0, False
     counts, ok, started = None, False, time.monotonic()
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -253,6 +265,7 @@ async def stream_chat(provider: Provider, model: str, messages: list[dict],
                     if chunk.get("usage"):
                         counts = chunk["usage"]
                     choices = chunk.get("choices") or [{}]
+                    finished = finished or bool(choices[0].get("finish_reason"))
                     delta = choices[0].get("delta") or {}
                     if "reasoning" in delta or "reasoning_content" in delta:
                         # Newer servers send reasoning in its own field, so the
@@ -272,6 +285,10 @@ async def stream_chat(provider: Provider, model: str, messages: list[dict],
                     if len(visible) > sent:
                         yield visible[sent:]
                         sent = len(visible)
+        if raw and not finished:
+            # Gemini sometimes closes the stream a few chunks in without a finish reason (seen
+            # December 2026): the reply is cut off, not finished. Not counted as a reply.
+            raise _cut_off(provider)
         ok = bool(raw)
     except httpx.HTTPError as err:
         raise _connection_error(provider, err) from err

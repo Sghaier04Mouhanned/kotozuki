@@ -505,6 +505,8 @@ app/
   billing.py    website: Plus payments with Polar (checkout, webhook, portal)
   story.py      daily stories: prompt, word check against your saved words, question check
   story_api.py  write, read, answer and save words from daily stories
+  board.py      Sensei's whiteboard: board format, checks, prompt (the player in the page comes next)
+  board_api.py  POST /api/board: a checked board for a question
   pitch.py      pitch-accent shadowing: model melody, pitch tracking, alignment, comparison
   pitch_api.py  word pairs and lesson lines to shadow; checks a recording
   credits.py    who and what the app is built on: the Credits page and CREDITS.md (+ credits_api.py)

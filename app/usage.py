@@ -30,8 +30,9 @@ log = logging.getLogger("kotozuki.usage")
 KEEP_WHO_DAYS = 7
 
 # What each daily allowance counts; the limits per plan are in app/membership.py. Replies count
-# successful AI answers; tokens count every call.
-FEATURES = {"sensei": ("chat", "talk", "lesson"), "story": ("story",)}
+# successful AI answers; tokens count every call. A whiteboard sent back to be fixed ("board-fix")
+# counts only in tokens, so one board is one reply.
+FEATURES = {"sensei": ("chat", "talk", "lesson", "board"), "story": ("story",)}
 
 # Set on a refusal that Plus would have allowed, so the page shows the upgrade card.
 UPGRADE_HEADER = "X-Kotozuki-Upgrade"

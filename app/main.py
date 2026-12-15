@@ -5,10 +5,10 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import (account_api, auth_api, backup_api, billing, chat_api, config, credits_api, deck_api, edition, errors, furigana,
-               health_api, kana_api, kanji_api, legal_api, lessons_api, listening_api, logs, missed_api, mock_api,
-               pages, pitch_api, plan_api, profile_api, progress_api, quiz_api, reading_api, security, speech_api, story_api,
-               tts, tts_api, welcome_api, words_api)
+from . import (account_api, auth_api, backup_api, billing, board_api, chat_api, config, credits_api, deck_api, edition,
+               errors, furigana, health_api, kana_api, kanji_api, legal_api, lessons_api, listening_api, logs, missed_api,
+               mock_api, pages, pitch_api, plan_api, profile_api, progress_api, quiz_api, reading_api, security, speech_api,
+               story_api, tts, tts_api, welcome_api, words_api)
 from .config import STATIC_DIR
 from .db import init_db
 
@@ -53,6 +53,7 @@ async def revalidate_ui_files(request, call_next):
 
 app.include_router(kana_api.router)
 app.include_router(chat_api.router)
+app.include_router(board_api.router)
 app.include_router(deck_api.router)
 app.include_router(lessons_api.router)
 app.include_router(quiz_api.router)
