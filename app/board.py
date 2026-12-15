@@ -11,7 +11,9 @@ and the app checks every step before anything is shown:
 - circles and arrows must point at text that is really in their line, rows must fit their table;
 - next to a pitch step, the model may not describe high and low itself (asked live, it once gave
   雨 and 飴 the wrong way round): the pattern drawn is the engine's;
-- sizes are limited (steps, lines, characters), so a board stays one idea on one screen.
+- sizes are limited (steps, lines, characters), so a board stays one idea on one screen;
+- no leftover JSON or HTML in what is shown or said, and no table left without rows (a small
+  local model did both).
 
 A board with problems goes back to the model once with the list; whatever is still wrong after
 that is left off the board. One board costs one text answer (two when it goes back), counted
@@ -85,6 +87,8 @@ _ROMAJI = re.compile(r"(?<=[^\x00-\x7F])\s*[（(][A-Za-zāīūēōÂâÎîÛûÊ
 _PITCH_WORDS = re.compile(r"\b(high|low|rises?|rising|drops?|dropping|falls?|falling|goes up|goes down)\b", re.I)
 _PITCH_WORDS_PROBLEM = ("describes the pitch in words; leave high and low to the pitch steps, which the app draws "
                         "from its voice engine")
+# Pieces of JSON or HTML left in a text (`"}, <li>{` at the end of a spoken line, from a small local model).
+_DEBRIS = re.compile(r"[{}]|</?[A-Za-z][^<>]*>")  # "->" is a fine arrow
 
 
 class BoardError(Exception):
@@ -123,6 +127,8 @@ def _text(value, limit: int, what: str, *, required: bool = False) -> str:
         raise _Bad(f"{what} is missing")
     if len(text) > limit:
         raise _Bad(f"{what} is {len(text)} characters long; at most {limit}")
+    if _DEBRIS.search(text):
+        raise _Bad(f"{what} has pieces of JSON or HTML in it (braces or tags); write plain text")
     fake = not_japanese(text)
     if fake:
         raise _Bad(f"{what} uses {', '.join(fake)}, which {'is' if len(fake) == 1 else 'are'}n't standard Japanese")
@@ -195,7 +201,13 @@ def check(raw: dict) -> tuple[dict, list[str]]:
             if do not in STEP_TYPES:
                 raise _Bad(f'has an unknown "do": {do!r}; use one of {", ".join(STEP_TYPES)}')
             clean = {"do": do}
-            say = _text(step.get("say"), MAX_SAY, '"say"')
+            try:
+                say = _text(step.get("say"), MAX_SAY, '"say"')
+            except _Bad as bad:
+                if not _DEBRIS.search(str(step.get("say"))):
+                    raise
+                problems.append(f"Step {n} ({do}) {bad}.")
+                say = ""  # the step stays, silent
             if do == "write":
                 count["write"] += 1
                 if count["write"] > MAX_LINES:
@@ -281,6 +293,10 @@ def check(raw: dict) -> tuple[dict, list[str]]:
             out.append(clean)
         except _Bad as bad:
             problems.append(f"Step {n} ({step.get('do') if isinstance(step, dict) else '?'}) {bad}.")
+    for table_id, count_rows in rows.items():
+        if not count_rows:  # an empty table teaches nothing
+            problems.append(f'The table "{table_id}" has no rows: add "row" steps or leave it out.')
+            out = [s for s in out if not (s["do"] == "table" and s["id"] == table_id)]
     board = {"title": title, "steps": out}
     if not drawable(board):
         problems.append("Nothing is written on the board: it needs a write, note or table step.")

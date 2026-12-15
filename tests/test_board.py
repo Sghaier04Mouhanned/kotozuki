@@ -223,9 +223,31 @@ class Pointing(unittest.TestCase):
         table = {"do": "table", "id": "t", "head": ["Dictionary form", "ます form"]}
         good = {"do": "row", "table": "t", "cells": ["食べる", "食べます"]}
         self.assertEqual(problems_of([table, good, good]), [])
-        self.assertEqual(len(problems_of([table, {"do": "row", "table": "t", "cells": ["食べる"]}])), 1)
-        self.assertEqual(len(problems_of([good, table])), 1)
+        self.assertEqual(len(problems_of([table, {"do": "row", "table": "t", "cells": ["食べる"]}, good])), 1)
+        self.assertEqual(len(problems_of([good, table, good])), 1)
         self.assertEqual(len(problems_of([{**table, "head": ["only one"]}])), 2)  # and nothing is drawn
+
+
+class Leftovers(unittest.TestCase):
+    """What a small local model (gemma3:4b) left on a board, asked live on 15 December 2026."""
+
+    def setUp(self):
+        fake_kanji(self)
+
+    def test_json_left_in_a_spoken_line_is_not_said(self):
+        steps = [{**LINE, "say": "It's a common point of confusion!\u201d}, <li>{"}]
+        checked, problems = board.check({"title": "t", "steps": steps})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("JSON or HTML", problems[0])
+        self.assertEqual(checked["steps"][0]["ja"], "私は学生です。")  # the line stays, silent
+        self.assertNotIn("say", checked["steps"][0])
+        self.assertEqual(problems_of([{"do": "note", "text": "<b>は</b> marks the topic"}])[0][:16], "Step 1 (note) \"t")
+
+    def test_a_table_without_rows_is_left_off(self):
+        checked, problems = board.check({"title": "t", "steps": [
+            LINE, {"do": "table", "id": "t", "head": ["Dictionary form", "ます form"]}]})
+        self.assertEqual([s["do"] for s in checked["steps"]], ["write"])
+        self.assertEqual(problems, ['The table "t" has no rows: add "row" steps or leave it out.'])
 
 
 class Sizes(unittest.TestCase):
@@ -245,8 +267,9 @@ class Sizes(unittest.TestCase):
                                           {"do": "kanji", "char": "火"}, {"do": "kanji", "char": "水"}])), 1)
         self.assertEqual(len(problems_of([note] + [{"do": "pitch", "ja": "雨"}] * (board.MAX_PITCH + 1))), 1)
         self.assertEqual(len(problems_of([note, {"do": "pitch", "ja": "ame"}])), 1)
-        table = {"do": "table", "head": ["A", "B"]}
-        self.assertEqual(len(problems_of([table, table, table])), 1)  # ids are made up; three tables is one too many
+        tables = [step for t in "abc" for step in ({"do": "table", "id": t, "head": ["A", "B"]},
+                                                   {"do": "row", "table": t, "cells": ["a", "b"]})]
+        self.assertEqual(len(problems_of(tables[:5])), 1)  # three tables is one too many
         rows = [{"do": "table", "id": "t", "head": ["A", "B"]}] + [{"do": "row", "table": "t", "cells": ["a", "b"]}] * 9
         self.assertEqual(len(problems_of(rows)), 1)
 
