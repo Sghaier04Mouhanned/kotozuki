@@ -23,7 +23,7 @@ _TMP, setUpModule, tearDownModule = isolate("board")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import accounts, board, config, kanji, limits, llm, usage  # noqa: E402
+from app import accounts, board, config, furigana, kanji, limits, llm, story, usage  # noqa: E402
 from app.main import app  # noqa: E402
 
 RECORDED = json.loads((Path(__file__).with_name("boards.json")).read_text(encoding="utf-8"))
@@ -156,6 +156,13 @@ class Readings(unittest.TestCase):
         step = asyncio.run(board.resolve(board.check({"title": "t", "steps": [LINE]})[0]))["steps"][0]
         self.assertEqual(step["romaji"], "watashi wa gakusei desu.")
         self.assertIn({"t": "学生", "r": "がくせい"}, step["segments"][2]["parts"])
+
+    def test_a_small_tsu_ending_a_word_doubles_the_next_sound(self):
+        # The analyzer splits 行った as 行っ + た: romaji is "itta", not "ita" (the board showed it).
+        for ja, romaji in (("日本に行った。", "nihon ni itta."), ("待ってください", "matte kudasai"),
+                           ("買ったことがある", "katta koto ga aru"), ("ちょっと", "chotto")):
+            with self.subTest(ja):
+                self.assertEqual(story.romaji(furigana.annotate(ja)), romaji)
 
     def test_next_to_a_pitch_step_the_model_doesnt_describe_the_pattern(self):
         steps = [{"do": "write", "id": "a", "ja": "雨", "say": "雨 starts low and goes high."},  # it doesn't

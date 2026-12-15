@@ -8,12 +8,12 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.23 |
+| **Document version** | 1.24 |
 | **Document date** | 15 December 2026 (first issue 4 December 2026) |
-| **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard format since (v1.23); first issue written from commit `c87b96b` |
+| **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard format (v1.23) and its player in the page (v1.24) since; first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
 | **Intended audience** | Software engineers, technical leads, contributors and future maintainers |
-| **Status of the system** | Local edition in daily use; website edition complete for its beta (sign-in, accounts, plans and Polar payments, limits, backups, logs, public study pages, installable app), waiting for the operator's server, domain and accounts to go live (`docs/DEPLOY.md`); Sensei's whiteboard under way (board format, checks and route done; the player in the page next) |
+| **Status of the system** | Local edition in daily use; website edition complete for its beta (sign-in, accounts, plans and Polar payments, limits, backups, logs, public study pages, installable app), waiting for the operator's server, domain and accounts to go live (`docs/DEPLOY.md`); Sensei's whiteboard under way (board format, checks, route and the player in the page done; the premium gate and free sample boards next) |
 <!-- /cover -->
 
 ## Document control
@@ -44,6 +44,7 @@
 | 1.21 | 2026-12-15 | Project maintainer | Installable app: web app manifest (`/manifest.webmanifest`: name, colours, icons in 192, 512 and maskable 512, shortcuts to Review, Sensei and Lessons), Apple touch icon, icons drawn from the logo by `docs/tools/make_icons.py`; a service worker (`/sw.js`, website only) that shows a self-contained offline page when a page can't load and touches nothing else; an "Install the app" section on the account page; a 6-digit code in the sign-in email (`POST /api/auth/code`), because an app installed on an iPhone keeps its own cookies and the link opens in Safari; footer links wrap on phones; Articles 1, 2, 3, 5, 6, 7, 11 and 15 updated. |
 | 1.22 | 2026-12-15 | Project maintainer | Final check before launch, against the code: cover and status brought up to date; the website edition is Implemented (Articles 1.1, 1.2), its operator an actor, its proxy implemented (Figure 4); environments (2.7); `GET /api/health` added to the endpoint summary (104 routes, not 95); front-end sizes (3.8); Article 15.1 (repository public from launch, history size); limitations, debt and next steps (Article 17); a **Source code** link in the footer of the app and of every public page, as the AGPL asks of a website (tested); the signed-out top bar keeps **Sign in** on the right at desktop widths (it took the middle column once the menu was hidden); the hero's back cloud layer no longer shows a straight edge where its highest puffs were clipped; `SECURITY.md`, `docs/LAUNCH.md` (launch posts and checklist), `docs/screenshots/`; `tests/test_annex.py` now checks that every route is documented, that every file the annex names exists and that the version is the same everywhere. |
 | 1.23 | 2026-12-15 | Project maintainer | Sensei's whiteboard, first part (Article 4.14): the board format (eight step types), the checks every board passes before it is shown (Japanese kanji only; readings, kanji facts and pitch patterns from the app; circles and arrows on real text; no high and low described in words next to a pitch step; size limits), one round back to the model with the problems found, the prompt and `POST /api/board` (counted as a Sensei reply); JSON mode for boards (`llm.stream_chat(json_only=True)`); a reply that Gemini closes before its end (no finish reason) is now an error, not a saved half-reply, and isn't counted in the day's allowance; `python -m app.board` asks the twenty typical questions; `tests/test_board.py` with the recorded replies in `tests/boards.json`; Articles 1, 3, 4, 6, 10, 13 and 17 updated. |
+| 1.24 | 2026-12-15 | Project maintainer | Sensei's whiteboard, second part (Article 4.14): the player in the page (`#board`, ✎ Board in Sensei's header): each step drawn in turn (a line written on from left to right with furigana and romaji from the app, circles and arrows drawn as a pen would over the characters they point at, notes, tables filled a row at a time, kanji stroke by stroke from KanjiVG, pitch lines from the voice engine) while Sensei says its line, Japanese in VOICEVOX's voice and English in the browser's; play, pause, previous and next step, a dot per step, keyboard keys, furigana, romaji and voice switches; lines fit one row on phones; romaji fixed where the analyzer splits a word at a small っ (行っ + た was "ita", now "itta"; also in stories, Talk and lessons' practice); `tests/test_page.py` (the page's views, the script parses, the voice split between English and Japanese); Table 48 now lists every test file; Articles 1, 3, 4, 10, 13 and 17 updated. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -222,7 +223,7 @@ The intended commercial model is freemium: all study features free, Sensei (chat
 | Sensei chat | Streaming AI tutor with a hidden mistake log that feeds the reviews | `app/chat_api.py`, `app/tutor.py`, `app/llm.py` | Implemented |
 | Talk mode | Spoken role-play conversations (8 scenarios) with speech recognition and synthesis | `app/talk.py`, `app/chat_api.py`, front end | Implemented |
 | Daily stories | AI-written stories restricted to the learner's known words, verified by the app | `app/story.py`, `app/story_api.py` | Implemented |
-| Sensei's whiteboard | Answers drawn step by step on a board while Sensei speaks: Japanese lines, circles, arrows, tables, kanji strokes, pitch accents, every step checked by the app | `app/board.py`, `app/board_api.py` | Partly implemented (v1.23: format, checks, route; the player in the page and the premium gate are Planned) |
+| Sensei's whiteboard | Answers drawn step by step on a board while Sensei speaks: Japanese lines, circles, arrows, tables, kanji strokes, pitch accents, every step checked by the app | `app/board.py`, `app/board_api.py` | Partly implemented (v1.23: format, checks, route; v1.24: the player in the page; the premium gate and sample boards are Planned) |
 | Pitch-accent shadowing | Compares the learner's recorded melody with the model voice, mora by mora | `app/pitch.py`, `app/pitch_api.py` | Implemented (needs VOICEVOX) |
 | Speech recognition | Japanese speech-to-text: a local Whisper model (local edition); the browser's own recognition for the 🎤 buttons and Gemini for Talk (website) | `app/speech.py`, `app/speech_api.py`, `app/llm.py` | Implemented |
 | Speech synthesis | Natural Japanese voices from a local VOICEVOX engine, cached on disk; fixed content pre-rendered to MP3 so it plays without the engine | `app/tts.py`, `app/tts_api.py`, `app/audio.py` | Implemented (optional) |
@@ -632,9 +633,9 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 
 | File | Lines | Role |
 |---|---|---|
-| `app/static/index.html` | 369 | Shell: top bar (with the website's account slot), 21 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
-| `app/static/app.js` | 5,969 | All behaviour: 162 top-level functions in 32 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
-| `app/static/style.css` | 1,256 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
+| `app/static/index.html` | 375 | Shell: top bar (with the website's account slot), 25 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
+| `app/static/app.js` | 6,536 | All behaviour: 181 top-level functions in 33 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
+| `app/static/style.css` | 1,333 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 | `app/static/manifest.webmanifest` | 27 | Installing as an app (v1.21): name, colours, icons, shortcuts |
 | `app/static/sw.js` | 37 | Service worker (v1.21): the offline page for page loads that fail; nothing else |
@@ -642,7 +643,7 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 | `app/static/icons/` | — | `icon-192.png`, `icon-512.png`, `maskable-512.png`, `apple-touch-icon.png` (180), from `docs/tools/make_icons.py` |
 | `app/static/pages.css` | 171 | The public kanji, word and grammar pages (v1.19): the same colour tokens, no web fonts |
 
-**Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (21 views: home, tutor, talk, learn, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits, signin, account, about; `account` exists on the website only). On the website, `renderTutor` and `renderTalk` first send a learner who hasn't answered the questionnaire to `#about/tutor` or `#about/talk` (`askAboutYouFirst`); the 👤 button in Sensei's header opens `#about` in both editions. The top bar keeps its links in one row from 1,081 px and uses two rows below (since v1.6; before, the links on the right could spill into the menu at medium widths). Errors in a view are caught by `showError`.
+**Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (25 views: home, tutor, talk, board, learn, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits, welcome, privacy, terms, signin, account, about; `account` exists on the website only). On the website, `renderTutor` and `renderTalk` first send a learner who hasn't answered the questionnaire to `#about/tutor` or `#about/talk` (`askAboutYouFirst`); the 👤 button in Sensei's header opens `#about` in both editions. The top bar keeps its links in one row from 1,081 px and uses two rows below (since v1.6; before, the links on the right could spill into the menu at medium widths). Errors in a view are caught by `showError`.
 
 **Start-up and the website.** `boot()` asks `GET /api/app` for the edition before the first `route()`. In the local edition nothing else changes (the `signin` view cannot be reached). On the website, while no learner is signed in, `route()` shows the `welcome` landing page (v1.12) for every hash except `#signin` and `#credits`, or the `signin` view once when it has a notice to show (session ended, signed out, account deleted), and hides both navigation bars; the header's account slot shows the signed-in email (initial in a round button, full address in its menu, with **Sign out**). `boot()` also reads the `?signin=` value left by the server or by signing out (`done` shows a "Signed in as …" notice, `expired` and `out` show a message on the sign-in page) and removes it from the address bar. Until `boot()` has routed, `body.booting` keeps the views and navigation invisible (shown anyway after 3 s by a CSS animation), so website visitors never glimpse the local home page.
 
@@ -936,7 +937,7 @@ A phrase **matches** if the mean distance from the model is ≤ 1.5 semitones, o
 
 ### 4.14 Sensei's whiteboard (in progress)
 
-The learner asks a question ("why は and not が here?", "how do I write 曜?") and Sensei answers on a board, step by step, while speaking. The model never draws: it writes a short board in JSON, which the app checks and completes before anything is shown (`app/board.py`). The board format, its checks, the prompt and `POST /api/board` are implemented (v1.23); the player in the page (drawing, stroke animation, voice in time with the steps) and the premium gate with free sample boards are Planned (roadmap Days 23–24).
+The learner asks a question ("why は and not が here?", "how do I write 曜?") and Sensei answers on a board, step by step, while speaking. The model never draws: it writes a short board in JSON, which the app checks and completes before anything is shown (`app/board.py`). The board format, its checks, the prompt and `POST /api/board` are implemented (v1.23), and so is the player in the page (v1.24); the premium gate with free sample boards is Planned (roadmap Day 24).
 
 **Board format.** `{"title": ..., "steps": [...]}` with at most 14 steps, each with an optional `say` (what Sensei says during the step, at most 300 characters). The step types (`board.STEP_TYPES`):
 
@@ -951,6 +952,18 @@ The learner asks a question ("why は and not が here?", "how do I write 曜?")
 **Checks** (`board.check`). Every kanji anywhere on the board must be a Japanese one (in the KANJIDIC2 index or KanjiVG; the Chinese 语 is refused), and words with kanji must be known to the analyzer, which also catches Chinese characters when the dictionaries aren't installed. Readings or romaji the model puts in brackets are removed, and spaces between Japanese words closed. On a board with a pitch step, notes and spoken lines may not describe high and low themselves (the pattern drawn is the engine's). Circles and arrows must point at text really in their line, written before them; rows must have one cell per column of a table written before them; ids are unique; sizes are within the limits above; something must be written (`write`, `note` or `table`). Each problem is described in a sentence for the model.
 
 **Asking** (`board.write`). The prompt (`board.prompt`) carries the same learner lines, progress, level and romaji rules as Sensei's chat (Article 10.3), then the format, limits and rules; the `kanji` step is offered only when the app has the data to draw it. The model answers in JSON mode. A board with problems goes back once with the list; what is still wrong after that is left off (`left_off` in the answer), and a board with nothing left to draw is a `502`. A reply cut off halfway is asked for once more, then from the fallback model. One board counts as one Sensei reply (usage feature `board`); the fix-up round (`board-fix`) counts only in tokens.
+
+**The player** (`renderBoard`, `boardPlayer` in `app/static/app.js`, v1.24). Sensei's header has a ✎ Board button that opens `#board`: a question box, six example questions and the free plan's allowance line (a board is one of the day's Sensei replies; a used-up free allowance shows the upgrade card). The answer starts playing as soon as it arrives. Each step is drawn while Sensei says its `say` line, and the next starts half a second after both have finished:
+
+- `write`: the line is written on from left to right (a clip-path animation), with the app's furigana, then its romaji and English; each character is its own `<span data-c>`, so circles and arrows find it by the offsets the server computed, and words open the dictionary popup as in the chat; 🔊 reads the line;
+- `circle` and `arrow`: SVG over the line, drawn with a stroke-dash animation around or between the characters (furigana included), with their label under the circle or over the arrow; a label that would touch another moves a row down; both are placed again when the board's width changes or furigana is switched;
+- `note`: written on like a line; `table` appears empty and each `row` is written into it;
+- `kanji`: the stroke-order diagram of the kanji pages (`strokeDiagram`), animated stroke by stroke with numbers, beside its meanings, on and kun readings, stroke count and level; ↻ draws it again;
+- `pitch`: pitch practice's chart (`pitchChart`): the engine's melody, then the dictionary's high/low line, drawn in; after Sensei's line the word itself is said, to hear the pattern drawn; without the engine, a sentence says so and 🔊 still plays the word.
+
+**Sensei's voice.** A `say` line is cut into runs of English and Japanese (`speechRuns`): Japanese goes to VOICEVOX through `/api/tts` (the browser's Japanese voice without it), English to the browser's English voice; romaji in brackets right after Japanese is not said again; marks such as ～ and 「」 are not said; a lone は or へ is said as the particle (わ, え). A `write` step without a `say` reads its line. The Japanese of the next two steps is prepared while a step plays (`prefetchSpeech`, within the voice rate limit, Table 45). With the voice switched off, a step lasts about as long as reading its line takes.
+
+**Controls.** Play and pause (pause finishes the step being drawn at once and stops the voice; Continue goes on from the next step), previous and next step (which draw that step again with its voice), a dot per step to jump to it, Space and the arrow keys, and switches for furigana, romaji and the voice (kept per browser). The caption under the board shows the current step's line. Steps left off by the checks are counted under the board, with a reminder that the explanations are Sensei's and can be wrong. The last board stays while the learner looks at other pages; a request still running when they come back is shown when it arrives. On a narrow screen a line's characters get smaller (down to 15 px) so that it stays on one row for its circles; with reduced motion, steps appear without animation.
 
 **Measured.** `python -m app.board` asks the twenty typical questions (`board.QUESTIONS`). On 15 December 2026 the website's model was overloaded on the free key, so the boards came from Gemini Flash-Lite. Before JSON mode and the cut-off rule, 2 of 20 boards failed because the reply stopped halfway through its JSON. With both, 18 of 20 came through on the first run and the other 2 (a Gemini overload, a reply cut off three times) on asking again; 3 needed the fix-up round, each for a circle on a word that wasn't in its line (あげる circled in 私は友達にあげます), and came out clean; nothing was left off. One board described 雨 as low-high and 飴 as high-low, the wrong way round: the pitch-words rule above came from it, and asked again the model said "listen to the pattern" while the engine drew 雨 high-low and 飴 low-high. The recorded replies are in `tests/boards.json`. The app doesn't check the boards' English explanations or kana-only words: one spoken line suggested a word that doesn't exist (ぎょにゅう for fish), and two から/ので examples were unnatural. Boards are meant to come from the main Flash model, and the native-speaker review and an evaluation set (Article 17.4) are to cover the rest.
 
@@ -1912,7 +1925,7 @@ Short-term memory is the last 20 messages of the chat (`HISTORY_LIMIT`); older m
 
 ### 10.5 Guardrails and quality control
 
-- **Readings are never taken from the model.** All furigana and romaji in the page come from `furigana.annotate` and `story.romaji`; the persona forbids writing readings in brackets, and `talk.spoken` strips romaji in brackets from text sent to the voice.
+- **Readings are never taken from the model.** All furigana and romaji in the page come from `furigana.annotate` and `story.romaji` (which, since v1.24, doubles the next sound when the analyzer ends a word on a small っ: 行っ + た is "itta"); the persona forbids writing readings in brackets, and `talk.spoken` strips romaji in brackets from text sent to the voice.
 - **Hidden channel never shown.** `tutor.visible_part` holds back any text from `<corrections` onwards (and a half-written tag) while streaming, so the log never reaches the browser even mid-stream.
 - **Corrections must be real.** Only items whose `wrong` phrase appears in the learner's message are saved (`checks.appears_in`), at most 3 per reply, each field truncated to 300 characters. This rule was added after a small local model invented mistakes.
 - **Kana/romaji consistency.** `checks.romaji_mismatches` converts kana pairs in replies to romaji and returns `warnings` displayed with the message when the model's romaji disagrees.
@@ -2069,20 +2082,35 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** `tests/test_editions.py` uses only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing. Run with `python -m unittest`. The module points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before importing the app, never touches `data/`, and does not run the lifespan (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`.
+**Automated tests.** 23 test files under `tests/` (224 tests, all passing at v1.24), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (8, all passing at the baseline commit).*
+*Table 48 — Automated tests (224 in 23 files, all passing at v1.24).*
 
-| Test | Verifies |
-|---|---|
-| `LocalEdition.test_works_without_signing_in` | Local requests need no session; data lands in the local database; `/api/app` reports `local` |
-| `LocalEdition.test_local_settings_still_work` | Model settings, story writer and backup list remain available locally |
-| `WebsiteEdition.test_api_needs_signing_in` | API routes return `401` without a session; `/`, `/static`, `/api/credits` and `/api/app` stay public |
-| `WebsiteEdition.test_bad_sessions_are_refused` | Empty, unknown, signed-out and expired sessions are refused |
-| `WebsiteEdition.test_learners_only_see_their_own_data` | Two learners never see each other's chats, kana (thread-pool endpoint) or settings (async endpoint); separate files; local database untouched |
-| `WebsiteEdition.test_streamed_reply_is_saved_for_its_learner` | With a stub model, an SSE reply is saved to the right learner only |
-| `WebsiteEdition.test_download_is_your_own_data` | Each learner's database download contains only their data |
-| `WebsiteEdition.test_local_only_settings_are_refused` | Local-only routes return `403`; no server paths leak in the backup response |
+| File | Tests | Verifies |
+|---|---|---|
+| `tests/test_editions.py` | 8 | The two editions: local requests need no session; website routes need one; learners never see each other's data or files; streamed replies and downloads stay with their learner; local-only routes refused |
+| `tests/test_security.py` | 6 | Other websites can't make the app change anything (Origin, Sec-Fetch-Site, host names); the website keeps its API docs and the speech-model download to itself |
+| `tests/test_auth.py` | 11 | Sign-in by emailed link or 6-digit code: single use, expiry, stored hashed, guessing limited per network, no sign-in in the local app |
+| `tests/test_account.py` | 6 | The account page: signing out other devices, deleting the account (address typed first), expired sessions tidied up |
+| `tests/test_profile.py` | 7 | The "About you" answers and Sensei's instructions built from them; free text can't break out of them |
+| `tests/test_limits.py` | 8 | Rate limits per learner and per address; blocked requests not counted; only new voice audio counts |
+| `tests/test_usage.py` | 13 | AI usage records, daily caps, replies cut off by the provider, the cost report |
+| `tests/test_membership.py` | 10 | Free and Plus plans, allowances, the upgrade header |
+| `tests/test_billing.py` | 17 | Polar checkout, signed webhooks, subscriptions, the customer portal, revocation on deletion |
+| `tests/test_audio.py` | 8 | Pre-recorded audio: fixed content plays without the voice engine, voices per role, MP3s intact |
+| `tests/test_speech.py` | 9 | Speech recognition per edition: the browser and Gemini on the website, Whisper locally; silence and long recordings |
+| `tests/test_welcome.py` | 4 | Landing page data: public, with the plans and prices the app enforces |
+| `tests/test_legal.py` | 8 | Privacy policy and terms: public, and the facts they state match the code (retention, adults only, where voices and messages go) |
+| `tests/test_health.py` | 6 | `/api/health`: database, disk, voice engine, answers cached |
+| `tests/test_offsite.py` | 17 | Off-site backups: what is sent and its checks, nightly timing and retries, the weekly restore drill |
+| `tests/test_mailer.py` | 7 | Sign-in email through Resend: retries and refusals |
+| `tests/test_logs.py` | 10 | JSON logs and error tracking: grouping, daily alerts, 30-day retention |
+| `tests/test_pages.py` | 19 | Public kanji, word and grammar pages, sitemap and robots.txt |
+| `tests/test_install.py` | 5 | Manifest, icons, service worker, offline page |
+| `tests/test_kana_writing.py` | 4 | Kana stroke order from KanjiVG |
+| `tests/test_board.py` | 31 | Whiteboards: the twenty recorded boards pass untouched, the checks, readings from the app (romaji at a small っ), the fix-up round, the route |
+| `tests/test_page.py` | 6 | The page: every view has its section, `app.js` parses, the whiteboard's voice split between English and Japanese (Node.js; skipped without it) |
+| `tests/test_annex.py` | 4 | This annex against the code: every API route, page route and file it names, one version |
 
 **Content self-checks.** Each content module has a `__main__` block that validates the hand-written data.
 
@@ -2281,7 +2309,7 @@ The product plan defines the next steps. Steps 2 to 4 are implemented, except th
 | 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Implemented except Google sign-in (not planned for the beta) and the hosting: the deployment code is ready (v1.16) and waits for the operator's server; the legal texts wait for the operator's details and a lawyer's review |
 | 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Implemented (v1.18): metering, limits, plans, the free taste and Polar payments; live once Polar is set up |
 | 4 | Server-rendered SEO pages for kanji, words and grammar; installable PWA; native-speaker content review | Implemented (v1.19–v1.21), except the native-speaker review (Planned) |
-| 5 | Sensei's whiteboard: answers drawn step by step while Sensei speaks (premium) | In progress: board format, checks and route implemented (v1.23); the player and the premium gate Planned (roadmap Days 23–24) |
+| 5 | Sensei's whiteboard: answers drawn step by step while Sensei speaks (premium) | In progress: board format, checks and route (v1.23) and the player in the page (v1.24) implemented; the premium gate and sample boards Planned (roadmap Day 24) |
 | — | Repeatable AI evaluation set (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
 
 Architecturally, the per-learner database design is expected to carry the website through its beta on one server. If the service outgrows one machine, the natural evolution is to partition learners across servers by id, move audio generation and speech recognition to separate services or to the client, and keep the accounts store as the only shared database.
@@ -2418,7 +2446,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── pages.py                        public kanji, word and grammar pages, sitemap, robots.txt
 │   ├── health_api.py                   /api/health
 │   └── static/            index.html, app.js, style.css, pages.css, logo.svg, manifest.webmanifest, sw.js, offline.html, icons/
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_pages.py, test_install.py, test_annex.py, test_board.py, test_kana_writing.py; support.py; boards.json (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_pages.py, test_install.py, test_annex.py, test_board.py, test_page.py, test_kana_writing.py; support.py; boards.json (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

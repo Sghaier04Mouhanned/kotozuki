@@ -243,6 +243,14 @@ There are two ways to use it:
 - Replies take as long as the model: a few seconds with Gemini when it isn't overloaded, longer with
   a small local model
 
+**Sensei's whiteboard (Sensei → ✎ Board)**
+- Ask a question and Sensei answers on a board, step by step, talking you through it: the Japanese
+  written out with furigana and romaji, the important parts circled or joined by arrows, tables filled
+  a row at a time, kanji drawn stroke by stroke, pitch accents drawn from the voice engine
+- Japanese in VOICEVOX's voice, English in your browser's; play, pause, go back a step or jump to one
+- Every step is checked first: real Japanese kanji only, and readings, kanji facts and pitch come from
+  the app, never from the AI. One board counts as one Sensei reply
+
 **Kana trainer**
 - Learn hiragana and katakana set by set: study each character with audio, then pass a quick check
 - Spaced-repetition reviews (FSRS) so each kana comes back right before you'd forget it
@@ -505,7 +513,7 @@ app/
   billing.py    website: Plus payments with Polar (checkout, webhook, portal)
   story.py      daily stories: prompt, word check against your saved words, question check
   story_api.py  write, read, answer and save words from daily stories
-  board.py      Sensei's whiteboard: board format, checks, prompt (the player in the page comes next)
+  board.py      Sensei's whiteboard: board format, checks, prompt (played in the page by app.js)
   board_api.py  POST /api/board: a checked board for a question
   pitch.py      pitch-accent shadowing: model melody, pitch tracking, alignment, comparison
   pitch_api.py  word pairs and lesson lines to shadow; checks a recording

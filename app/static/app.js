@@ -344,6 +344,7 @@ const views = {
   story: renderStory,
   pitch: renderPitch,
   talk: renderTalk,
+  board: renderBoard,
   credits: renderCredits,
   welcome: renderWelcome,
   privacy: () => renderLegal("privacy"),
@@ -381,7 +382,7 @@ function route() {
     section.hidden = section.id !== `view-${name}`;
   }
   // Practice lives under Kana, Listening, Stories and Mistakes under Reading, mock tests under Quiz.
-  const navName = { practice: "learn", listening: "reading", missed: "reading", story: "reading", pitch: "reading", talk: "tutor", about: "tutor", mock: "quiz" }[name] || name;
+  const navName = { practice: "learn", listening: "reading", missed: "reading", story: "reading", pitch: "reading", talk: "tutor", board: "tutor", about: "tutor", mock: "quiz" }[name] || name;
   for (const link of document.querySelectorAll(".nav a, .topbar-end a")) {
     link.classList.toggle("active", link.dataset.view === navName);
   }
@@ -5209,6 +5210,572 @@ function voiceSettingsRow() {
       credit);
   })();
   return row;
+}
+
+/* ================= Sensei's whiteboard (app/board.py) ================= */
+
+// A board is a list of checked steps (write a line, circle part of it, an arrow, a note, a table
+// filled a row at a time, a kanji drawn stroke by stroke, a pitch accent). The player draws one
+// step at a time while Sensei says its "say" line: Japanese in VOICEVOX's voice (the browser's
+// Japanese voice without it), English in the browser's English voice. A step ends when both its
+// drawing and its words have finished.
+
+const BOARD_EXAMPLES = [
+  "Why is it は and not が in 私は学生です?",
+  "How do I make the て-form of 行く?",
+  "How do I write 曜?",
+  "Is 雨 (rain) said differently from 飴 (candy)?",
+  "How do I conjugate 食べる into the polite forms?",
+  "What's the difference between あげる, くれる and もらう?",
+];
+
+// The last board asked for in this visit, kept while the learner looks elsewhere.
+const whiteboard = { question: "", result: null, error: null, pending: null, player: null };
+
+/* ---------- Sensei's voice, a run of English or Japanese at a time ---------- */
+
+const JA_RUN = /[぀-ヿ㐀-鿿々ー〜～、。！？「」・]+/g;
+const HAS_JA = /[぀-ヿ㐀-鿿々]/;
+// 私は (watashi wa): the Japanese is said already, so the romaji in brackets isn't said again.
+const SAID_ROMAJI = /([぀-ヿ㐀-鿿々ー])\s*[（(][A-Za-zāīūēōâîûêô' .,\-]+[)）]/g;
+
+function speechRuns(text) {
+  const runs = [];
+  const english = t => { if (/[A-Za-z0-9]/.test(t)) runs.push({ lang: "en", text: t.trim() }); };
+  text = text.replace(SAID_ROMAJI, "$1");
+  let last = 0;
+  for (const m of text.matchAll(JA_RUN)) {
+    if (!HAS_JA.test(m[0])) continue;  // punctuation only
+    english(text.slice(last, m.index));
+    let ja = m[0].replace(/[〜～・]/g, "");
+    // On a board, a lone は or へ is the particle: said わ and え, not as the kana's own sound.
+    ja = { "は": "わ", "へ": "え" }[ja] || ja;
+    runs.push({ lang: "ja", text: ja });
+    last = m.index + m[0].length;
+  }
+  english(text.slice(last));
+  return runs;
+}
+
+let enVoice = null;
+
+function pickEnglishVoice() {
+  const voices = speechSynthesis.getVoices().filter(v => v.lang.replace("_", "-").startsWith("en"));
+  enVoice = voices.find(v => /natural|online|google/i.test(v.name) && /en-(US|GB)/.test(v.lang.replace("_", "-")))
+    || voices.find(v => v.default) || voices[0] || null;
+}
+
+if ("speechSynthesis" in window) {
+  pickEnglishVoice();
+  speechSynthesis.addEventListener("voiceschanged", pickEnglishVoice);
+}
+
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// About how long reading `text` takes, for when there is no voice to wait for.
+const readingTime = text => Math.max(1600, (text || "").length * 55);
+
+// Resolves when the browser has said `text` (or gave up: some browsers never fire "end").
+function utter(text, voice, lang, rate) {
+  return new Promise(resolve => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.voice = voice;
+    u.lang = lang;
+    u.rate = rate;
+    const safety = setTimeout(resolve, readingTime(text) * 2 + 2000);
+    u.onend = u.onerror = () => { clearTimeout(safety); resolve(); };
+    speechSynthesis.speak(u);
+  });
+}
+
+function sayJapanese(text) {
+  const browser = () => jaVoice ? utter(text, jaVoice, "ja-JP", 0.8) : pause(readingTime(text));
+  if (!serverVoice() || text.length > 300) return browser();
+  return new Promise(resolve => {
+    const audio = new Audio(`/api/tts?text=${encodeURIComponent(text)}`);
+    currentAudio = audio;
+    let done = false;
+    const finish = fallBack => {
+      if (done) return;
+      done = true;
+      if (fallBack && currentAudio === audio) browser().then(resolve); else resolve();
+    };
+    audio.addEventListener("ended", () => finish(false));
+    audio.addEventListener("pause", () => finish(false));  // stopped by the player
+    audio.addEventListener("error", () => finish(true));
+    audio.play().catch(() => finish(true));
+  });
+}
+
+function sayEnglish(text) {
+  return enVoice ? utter(text, enVoice, enVoice.lang, 1) : pause(readingTime(text));
+}
+
+function stopVoice() {
+  currentAudio?.pause();
+  currentAudio = null;
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+}
+
+/* ---------- drawing ---------- */
+
+// A Japanese line whose characters can be found again (circles and arrows point at them by
+// offset) and whose words open the dictionary like the chat's.
+function boardLineHtml(segments) {
+  let c = 0;
+  const chars = t => [...t].map(ch => `<span class="c" data-c="${c++}">${escapeHtml(ch)}</span>`).join("");
+  return segments.map((s, i) => {
+    const inner = s.parts
+      ? s.parts.map(p => p.r ? `<ruby>${chars(p.t)}<rt>${escapeHtml(p.r)}</rt></ruby>` : chars(p.t)).join("")
+      : chars(s.t);
+    return s.b ? `<span class="w" data-i="${i}">${inner}</span>` : inner;
+  }).join("");
+}
+
+// The box around characters [start, end) of a line, in the coordinates of `box`; furigana included.
+// A part split over two rows on a narrow screen is marked on its first row.
+function charsBox(box, jp, start, end) {
+  const origin = box.getBoundingClientRect();
+  const rects = [...jp.querySelectorAll(".c")]
+    .filter(s => Number(s.dataset.c) >= start && Number(s.dataset.c) < end)
+    .map(s => {
+      const r = s.getBoundingClientRect();
+      const rt = s.parentElement.tagName === "RUBY" ? s.parentElement.querySelector("rt")?.getBoundingClientRect() : null;
+      return { left: r.left, right: r.right, top: rt && rt.height ? Math.min(r.top, rt.top) : r.top, bottom: r.bottom };
+    });
+  if (!rects.length) return null;
+  const row = rects.filter(r => Math.abs(r.bottom - rects[0].bottom) < 4);
+  const left = Math.min(...row.map(r => r.left)) - origin.left, right = Math.max(...row.map(r => r.right)) - origin.left;
+  const top = Math.min(...row.map(r => r.top)) - origin.top, bottom = Math.max(...row.map(r => r.bottom)) - origin.top;
+  return { left, right, top, bottom, cx: (left + right) / 2, cy: (top + bottom) / 2 };
+}
+
+// A line stays on one row where it can (circles and their labels need it): on a narrow screen its
+// characters get smaller, down to 15px, and only a line still too long wraps.
+function fitLine(jp) {
+  jp.style.fontSize = "";
+  jp.style.whiteSpace = "nowrap";
+  const room = jp.parentElement.clientWidth - 48;  // the 🔊 beside it
+  if (room <= 0 || jp.scrollWidth <= room) return;
+  jp.style.fontSize = `${Math.max(15, parseFloat(getComputedStyle(jp).fontSize) * room / jp.scrollWidth)}px`;
+  if (jp.scrollWidth > room) jp.style.whiteSpace = "";
+}
+
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// Draws an SVG path as a pen would: from its start to its end.
+function inkIn(path, ms) {
+  const len = path.getTotalLength();
+  if (reducedMotion() || !ms) return Promise.resolve();
+  path.style.strokeDasharray = `${len}`;
+  return path.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: ms, easing: "ease-in-out" })
+    .finished.catch(() => {}).then(() => { path.style.strokeDasharray = ""; });
+}
+
+// Writes an element on from left to right.
+function writeOn(node, ms) {
+  if (reducedMotion() || !ms) return Promise.resolve();
+  return node.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }],
+    { duration: ms, easing: "linear" }).finished.catch(() => {});
+}
+
+function fadeIn(node, ms = 350) {
+  if (reducedMotion()) return Promise.resolve();
+  return node.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }],
+    { duration: ms, easing: "ease-out" }).finished.catch(() => {});
+}
+
+function boardLabel(overlay, text, x, y, cls) {
+  const label = svg("text", { class: `board-label ${cls}`, x, y, "text-anchor": "middle" }, text);
+  overlay.append(label);
+  // keep it inside the board
+  let box;
+  try { box = label.getBBox(); } catch { return label; }  // not on the page yet
+  const width = overlay.getBoundingClientRect().width;
+  if (box.x < 2) label.setAttribute("x", x + 2 - box.x);
+  else if (box.x + box.width > width - 2) label.setAttribute("x", x - (box.x + box.width - width + 2));
+  // two labels side by side: the later one goes a row lower
+  const others = [...overlay.querySelectorAll(`.${cls}`)].filter(o => o !== label).map(o => o.getBBox());
+  const overlaps = () => { const b = label.getBBox(); return others.some(o =>
+    b.x < o.x + o.width + 6 && o.x < b.x + b.width + 6 && b.y < o.y + o.height && o.y < b.y + b.height); };
+  for (let i = 0; i < 3 && overlaps(); i++) label.setAttribute("y", Number(label.getAttribute("y")) + 17);
+  return label;
+}
+
+// Circles and arrows live in an SVG laid over their line, drawn again when the board's width changes.
+function drawMark(line, step, animate) {
+  const { box, jp, overlay } = line;
+  if (step.do === "circle") {
+    const b = charsBox(box, jp, step.start, step.end);
+    if (!b) return Promise.resolve();
+    const rx = (b.right - b.left) / 2 + 9, ry = (b.bottom - b.top) / 2 + 6;
+    // a hand-drawn loop: starts top left and overshoots a little where it closes
+    const d = `M ${b.cx - rx * 0.7} ${b.cy - ry * 0.75} A ${rx} ${ry} 0 1 1 ${b.cx - rx * 0.92} ${b.cy + ry * 0.4}`
+      + ` A ${rx} ${ry} 0 0 1 ${b.cx - rx * 0.5} ${b.cy - ry * 0.88}`;
+    const path = svg("path", { class: "board-circle", d });
+    overlay.append(path);
+    const label = step.label ? boardLabel(overlay, step.label, b.cx, b.cy + ry + 16, "circle-label") : null;
+    if (label) {  // room under the line for the lowest label
+      const row = jp.parentElement, need = Number(label.getAttribute("y")) + 6 - (row.offsetTop + row.offsetHeight);
+      if (need > 0) row.style.paddingBottom = `${parseFloat(getComputedStyle(row).paddingBottom) + need}px`;
+    }
+    if (!animate) return Promise.resolve();
+    if (label) label.style.opacity = 0;
+    return inkIn(path, 650).then(() => { if (label) { label.style.opacity = ""; return fadeIn(label, 250); } });
+  }
+  const a = charsBox(box, jp, ...step.from_span), z = charsBox(box, jp, ...step.to_span);
+  if (!a || !z) return Promise.resolve();
+  const y0 = Math.min(a.top, z.top) - 4, lift = Math.min(30, 12 + Math.abs(z.cx - a.cx) / 6);
+  const mx = (a.cx + z.cx) / 2, my = y0 - lift;
+  const path = svg("path", { class: "board-arrow", d: `M ${a.cx} ${a.top - 3} Q ${mx} ${my} ${z.cx} ${z.top - 3}` });
+  // the head, along the curve's last direction
+  const angle = Math.atan2(z.top - 3 - my, z.cx - mx);
+  const head = [-0.45, 0.45].map(t => `${z.cx - 9 * Math.cos(angle + t)},${z.top - 3 - 9 * Math.sin(angle + t)}`);
+  const tip = svg("path", { class: "board-arrow", d: `M ${head[0]} L ${z.cx} ${z.top - 3} L ${head[1]}` });
+  overlay.append(path, tip);
+  const label = step.label ? boardLabel(overlay, step.label, mx, (y0 + my) / 2 - 6, "arrow-label") : null;
+  if (!animate) return Promise.resolve();
+  tip.style.opacity = 0;
+  if (label) label.style.opacity = 0;
+  return inkIn(path, 600).then(() => {
+    tip.style.opacity = "";
+    if (label) label.style.opacity = "";
+    return Promise.all([fadeIn(tip, 150), label && fadeIn(label, 250)]);
+  });
+}
+
+// Animates a pitch chart (app.js pitchChart): the melody line and its dots from left to right, then
+// the dictionary's high/low line.
+async function drawPitchIn(chart) {
+  if (reducedMotion()) return;
+  const parts = [...chart.querySelectorAll(".pitch-model-line, .pitch-model-dot, .pitch-rule")];
+  parts.forEach(p => { p.style.opacity = 0; });
+  for (const p of parts) {
+    p.style.opacity = "";
+    if (p.tagName === "circle") await fadeIn(p, 120);
+    else await inkIn(p, p.classList.contains("pitch-rule") ? 260 : 500);
+  }
+}
+
+// What one step adds to the board. Returns a promise that resolves when its drawing has finished.
+function drawStep(surface, state, step, animate) {
+  if (step.do === "write") {
+    const jp = el("div", { class: "board-jp rich", lang: "ja" });
+    jp.segments = step.segments;
+    jp.innerHTML = boardLineHtml(step.segments);
+    const overlay = svg("svg", { class: "board-overlay", "aria-hidden": "true" });
+    const marks = state.steps.filter(s => s.line === step.id);
+    const box = el("div", { class: `board-line${marks.some(s => s.do === "arrow") ? " has-arrows" : ""}` +
+      `${marks.some(s => s.do === "circle" && s.label) ? " has-labels" : ""}` },
+      el("div", { class: "board-jp-row" }, jp, speakButton(step.ja)),
+      step.romaji ? el("div", { class: "board-romaji" }, step.romaji) : "",
+      step.en ? el("div", { class: "board-en" }, step.en) : "",
+      overlay);
+    state.lines.set(step.id, { box, jp, overlay, marks: [] });
+    surface.append(box);
+    fitLine(jp);
+    if (!animate) return Promise.resolve();
+    const rest = [...box.children].filter(n => n.classList.contains("board-romaji") || n.classList.contains("board-en"));
+    rest.forEach(n => { n.style.opacity = 0; });
+    return writeOn(jp, Math.min(2400, 280 + [...step.ja].length * 110)).then(() => {
+      rest.forEach(n => { n.style.opacity = ""; });
+      return Promise.all(rest.map(n => fadeIn(n)));
+    });
+  }
+  if (step.do === "circle" || step.do === "arrow") {
+    const line = state.lines.get(step.line);
+    if (!line) return Promise.resolve();
+    line.marks.push(step);
+    return drawMark(line, step, animate);
+  }
+  if (step.do === "note") {
+    const note = richEl("div", { class: "board-note" }, step.segments || [{ t: step.text }]);
+    surface.append(note);
+    return animate ? writeOn(note, Math.min(2200, 300 + step.text.length * 28)) : Promise.resolve();
+  }
+  if (step.do === "table") {
+    const body = el("tbody");
+    const table = el("table", { class: "board-table" },
+      el("thead", {}, el("tr", {}, step.head.map(h => el("th", {}, h)))), body);
+    state.tables.set(step.id, body);
+    surface.append(el("div", { class: "board-table-wrap" }, table));
+    return animate ? fadeIn(table) : Promise.resolve();
+  }
+  if (step.do === "row") {
+    const body = state.tables.get(step.table);
+    if (!body) return Promise.resolve();
+    const row = el("tr", {}, step.cells.map((c, i) => HAS_JA.test(c)
+      ? richEl("td", { lang: "ja" }, step.segments?.[i] || [{ t: c }])
+      : el("td", {}, c)));
+    body.append(row);
+    return animate ? writeOn(row, 700) : Promise.resolve();
+  }
+  if (step.do === "kanji") {
+    const diagram = strokeDiagram(step.strokes, { size: 132 });
+    const readings = [["On", step.on], ["Kun", step.kun]].filter(([, r]) => r?.length);
+    const box = el("div", { class: "board-kanji" },
+      el("div", { class: "board-kanji-draw" }, diagram.node,
+        el("button", { class: "btn btn-ghost", type: "button", title: "Draw it again", onclick: () => diagram.play() }, "↻")),
+      el("div", { class: "board-kanji-facts" },
+        el("div", { class: "board-kanji-char", lang: "ja" }, step.char),
+        step.meanings?.length ? el("div", {}, step.meanings.join(", ")) : "",
+        readings.map(([what, r]) => el("div", { class: "muted" }, `${what}: `, el("span", { lang: "ja" }, r.slice(0, 4).join("、")))),
+        el("div", { class: "muted" }, `${step.strokes.length} strokes${step.level ? ` · ${step.level}` : ""}`)));
+    surface.append(box);
+    return animate ? diagram.play() : Promise.resolve();
+  }
+  if (step.do === "pitch") {
+    const chart = step.phrases ? el("div", { class: "pitch-chart" }, pitchChart(step.phrases)) : null;
+    const box = el("div", { class: "board-pitch" },
+      el("div", { class: "board-pitch-word" }, richEl("div", { lang: "ja" }, step.segments || [{ t: step.ja }]), speakButton(step.ja)),
+      chart || el("p", { class: "muted" }, "The pitch drawing needs the voice engine, which isn't running. Listen with 🔊."));
+    surface.append(box);
+    return animate && chart ? drawPitchIn(chart) : Promise.resolve();
+  }
+  return Promise.resolve();
+}
+
+// What Sensei says during a step, as runs of English and Japanese. A line without a "say" is read
+// out; after a pitch step's words, the word itself is said, to hear the pattern drawn.
+function stepSpeech(step) {
+  const runs = step.say ? speechRuns(step.say) : [];
+  if (step.do === "write" && !runs.length) runs.push({ lang: "ja", text: step.ja });
+  if (step.do === "pitch") runs.push({ lang: "ja", text: step.ja });
+  return runs;
+}
+
+/* ---------- the player ---------- */
+
+function boardPlayer(board) {
+  const steps = board.steps;
+  const surface = el("div", { class: "board-surface" });
+  const caption = el("p", { class: "board-caption", "aria-live": "polite" });
+  const count = el("span", { class: "board-count muted" });
+  const playBtn = el("button", { class: "btn btn-primary board-play", type: "button" });
+  const backBtn = el("button", { class: "btn", type: "button", title: "Previous step (←)", "aria-label": "Previous step" }, "⏮");
+  const nextBtn = el("button", { class: "btn", type: "button", title: "Next step (→)", "aria-label": "Next step" }, "⏭");
+  const dots = el("div", { class: "board-dots" }, steps.map((s, i) =>
+    el("button", { type: "button", class: "board-dot", title: `Step ${i + 1}: ${s.do}`, "aria-label": `Go to step ${i + 1}`,
+      onclick: () => go(i, p.playing) })));
+  const toggle = (key, label, fallback, onChange) => {
+    const box = el("input", { type: "checkbox", checked: prefs.get(key, fallback) });
+    box.addEventListener("change", () => { prefs.set(key, box.checked); onChange?.(box.checked); });
+    return el("label", { class: "toggle" }, box, label);
+  };
+  const root = el("div", { class: "board" },
+    el("h3", { class: "board-title" }, board.title),
+    surface,
+    caption,
+    el("div", { class: "board-controls" }, backBtn, playBtn, nextBtn, count, dots),
+    el("div", { class: "board-options" },
+      toggle("furigana", "Furigana", true, on => { surface.classList.toggle("no-furigana", !on); redraw(); }),
+      toggle("board.romaji", "Romaji", true, on => { surface.classList.toggle("no-romaji", !on); redraw(); }),
+      toggle("board.voice", "Sensei's voice", true, on => { if (!on) stopVoice(); })));
+  surface.classList.toggle("no-furigana", !prefs.get("furigana", true));
+  surface.classList.toggle("no-romaji", !prefs.get("board.romaji", true));
+
+  // shown: steps fully on the board; busy: the step being drawn and said, or null
+  const p = { shown: 0, busy: null, playing: false, run: 0 };
+  let state = null;
+
+  function render(upTo) {
+    state = { steps, lines: new Map(), tables: new Map() };
+    surface.replaceChildren();
+    for (const step of steps.slice(0, upTo)) drawStep(surface, state, step, false);
+  }
+
+  // Circles and arrows are placed from the characters' positions: again whenever those move.
+  function redraw() {
+    if (!state) return;
+    for (const line of state.lines.values()) {
+      fitLine(line.jp);
+      line.jp.parentElement.style.paddingBottom = "";
+      line.overlay.replaceChildren();
+      for (const step of line.marks) drawMark(line, step, false);
+    }
+  }
+  let frame = 0, width = 0;
+  const resize = new ResizeObserver(([entry]) => {
+    if (Math.abs(entry.contentRect.width - width) < 1) return;  // taller with each step: nothing moves
+    width = entry.contentRect.width;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(redraw);
+  });
+  resize.observe(surface);
+
+  function update() {
+    const current = p.busy ?? p.shown - 1;
+    playBtn.textContent = p.playing ? "⏸ Pause" : p.shown >= steps.length ? "↺ Play again" : p.shown ? "▶ Continue" : "▶ Play";
+    backBtn.disabled = current <= 0;
+    nextBtn.disabled = current >= steps.length - 1;
+    count.textContent = `${Math.max(1, current + 1)} / ${steps.length}`;
+    [...dots.children].forEach((d, i) => {
+      d.classList.toggle("done", i < p.shown);
+      d.classList.toggle("now", i === current);
+    });
+    caption.textContent = current >= 0 ? steps[current].say || "" : "";
+    caption.hidden = !caption.textContent;
+  }
+
+  // Draws and says step i; resolves false if something else (pause, another step) took over.
+  async function perform(i, run) {
+    p.busy = i;
+    update();
+    const step = steps[i];
+    const runs = stepSpeech(step);
+    // the next steps' Japanese, made ready while this one plays
+    prefetchSpeech(steps.slice(i + 1, i + 3).flatMap(stepSpeech).filter(r => r.lang === "ja").map(r => r.text));
+    const speech = (async () => {
+      if (!prefs.get("board.voice", true)) return pause(readingTime(step.say));
+      for (const r of runs) {
+        if (run !== p.run) return;
+        await (r.lang === "ja" ? sayJapanese(r.text) : sayEnglish(r.text));
+      }
+    })();
+    await Promise.all([drawStep(surface, state, step, true), speech]);
+    if (run !== p.run) return false;
+    p.busy = null;
+    p.shown = i + 1;
+    update();
+    return true;
+  }
+
+  function stop() {
+    p.run++;
+    stopVoice();
+    if (p.busy !== null) {  // whatever was being drawn is finished at once
+      p.shown = p.busy + 1;
+      p.busy = null;
+      render(p.shown);
+    }
+  }
+
+  // Starts at step i (the board as it was just before it): one step, or on to the end when playing.
+  async function go(i, playing) {
+    stop();
+    p.shown = Math.max(0, Math.min(i, steps.length));
+    p.playing = playing;
+    render(p.shown);
+    const run = p.run;
+    update();
+    while (p.shown < steps.length) {
+      if (!await perform(p.shown, run)) return;
+      if (!p.playing) break;
+      await pause(500);
+      if (run !== p.run) return;
+    }
+    p.playing = false;
+    update();
+  }
+
+  function pauseBoard() {
+    stop();
+    p.playing = false;
+    update();
+  }
+
+  const current = () => p.busy ?? p.shown - 1;
+  playBtn.addEventListener("click", () => {
+    if (p.playing) pauseBoard();
+    else go(p.shown >= steps.length ? 0 : p.shown, true);
+  });
+  backBtn.addEventListener("click", () => go(Math.max(0, current() - 1), p.playing));
+  nextBtn.addEventListener("click", () => go(current() + 1, p.playing));
+  addKeyHandler(e => {
+    if (!root.isConnected || e.target.closest("input, textarea, select, button")) return;
+    if (e.key === " ") { e.preventDefault(); playBtn.click(); }
+    else if (e.key === "ArrowLeft" && !backBtn.disabled) backBtn.click();
+    else if (e.key === "ArrowRight" && !nextBtn.disabled) nextBtn.click();
+  });
+  const dispose = () => { p.run++; stopVoice(); resize.disconnect(); };
+  onCleanup(dispose);
+
+  render(0);
+  update();
+  return {
+    node: root,
+    dispose,
+    play: () => go(0, true),
+    showAll: () => { stop(); p.playing = false; p.shown = steps.length; render(p.shown); update(); },
+  };
+}
+
+/* ---------- the page ---------- */
+
+async function renderBoard() {
+  if (await askAboutYouFirst("board")) return;
+  const body = $("#board-body");
+  const input = el("textarea", { rows: 2, maxlength: 500, placeholder: "Ask about a word, a kanji, a grammar point…" });
+  input.value = whiteboard.question;
+  const send = el("button", { class: "btn btn-primary", type: "submit" }, "Draw it");
+  const allowanceLine = el("p", { class: "allowance", hidden: true });
+  const result = el("div", { class: "board-result" });
+  const form = el("form", { class: "board-ask" }, input, send);
+
+  const waiting = text => result.replaceChildren(el("div", { class: "board-waiting" },
+    el("span", { class: "spinner", "aria-hidden": "true" }), text));
+
+  // The request outlives the page: a learner who looks elsewhere meanwhile finds the board on return.
+  async function shown(text) {
+    waiting(text);
+    send.disabled = true;
+    await whiteboard.pending;
+    if (!result.isConnected) return;
+    send.disabled = false;
+    showAllowance(allowanceLine, "sensei");
+    const err = whiteboard.error;
+    if (!err) return showResult(true);
+    if (err.signedOut) return result.replaceChildren();
+    result.replaceChildren(err.upgrade ? upgradeCard(err.message)
+      : el("div", { class: "feedback bad" }, err.message, " ", el("a", { href: "#tutor" }, "Ask in the chat instead")));
+  }
+
+  const ask = question => {
+    if (whiteboard.pending || !question.trim()) return;
+    whiteboard.player?.dispose();
+    whiteboard.question = question;
+    input.value = question;
+    whiteboard.pending = api.post("/api/board", { question })
+      .then(r => { whiteboard.result = r; whiteboard.error = null; }, err => { whiteboard.result = null; whiteboard.error = err; })
+      .then(refreshAllowance)
+      .finally(() => { whiteboard.pending = null; });
+    shown("Sensei is preparing the board…");
+  };
+
+  // play: straight away after asking; a board seen before comes back finished, to play again.
+  function showResult(play) {
+    const { board, left_off: leftOff } = whiteboard.result;
+    whiteboard.player?.dispose();
+    const player = whiteboard.player = boardPlayer(board);
+    result.replaceChildren(
+      el("p", { class: "board-question muted" }, "You asked: ", el("span", { class: "board-question-text" }, whiteboard.question)),
+      player.node,
+      leftOff?.length ? el("p", { class: "muted board-left-off" },
+        `Sensei left ${leftOff.length === 1 ? "one step" : `${leftOff.length} steps`} off this board: the app couldn't check ${leftOff.length === 1 ? "it" : "them"}.`) : "",
+      el("p", { class: "muted board-note-ai" },
+        "Readings, kanji and pitch are the app's own; the explanations are Sensei's (an AI) and can be wrong."));
+    if (play) player.play(); else player.showAll();
+  }
+
+  form.addEventListener("submit", e => { e.preventDefault(); ask(input.value); });
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+  });
+
+  body.replaceChildren(
+    el("div", { class: "panel-head" },
+      el("div", {}, el("a", { class: "back", href: "#tutor" }, "← Sensei"), el("h2", {}, "Sensei's whiteboard")),
+      el("span", { class: "muted" }, "Sensei answers by drawing, step by step, and talks you through it")),
+    form,
+    el("div", { class: "board-examples" }, BOARD_EXAMPLES.map(q =>
+      el("button", { class: "chip", type: "button", lang: "en", onclick: () => ask(q) }, q))),
+    allowanceLine,
+    result);
+
+  await Promise.all([refreshAllowance(), ttsChecked]);
+  showAllowance(allowanceLine, "sensei");
+  if (whiteboard.pending) shown("Sensei is still preparing your board…");
+  else if (whiteboard.result) showResult(false);
+  else input.focus();
 }
 
 /* ================= about you (what Sensei knows) ================= */

@@ -351,6 +351,7 @@ def romaji(segments: list[dict]) -> str:
     prev = prev_t = None          # part of speech and text of the previous word (None after punctuation)
     clause_start = True           # でも at the start of a clause is "demo", not で + も
     quote = ""
+    held = ""                     # a っ ending the word before (行っ + た): it doubles this word's consonant
     for seg in segments:
         if not seg.get("b"):
             for ch in seg["t"]:
@@ -364,9 +365,12 @@ def romaji(segments: list[dict]) -> str:
                     quote = ""
             prev = prev_t = None
             clause_start = True
+            held = ""
             continue
-        kana = "".join(p.get("r") or p["t"] for p in seg["parts"]) if seg.get("parts") else seg["t"]
-        r = _PARTICLE_ROMAJI.get(seg["t"]) if seg["p"] == "particle" else None
+        kana = held + ("".join(p.get("r") or p["t"] for p in seg["parts"]) if seg.get("parts") else seg["t"])
+        held = kana[-1] if len(kana) > 1 and kana[-1] in "っッ" else ""
+        kana = kana[:-1] if held else kana
+        r = _PARTICLE_ROMAJI.get(seg["t"]) if seg["p"] == "particle" and not kana.startswith(("っ", "ッ")) else None
         r = r or checks.kana_to_romaji(kana) or seg["t"]
         if seg["t"] in ("こんにちは", "こんばんは"):
             r = r[:-2] + "wa"

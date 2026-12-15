@@ -1,0 +1,70 @@
+"""The page (app/static): every view has its place, the script parses, and the whiteboard's voice
+splits what Sensei says between the English and the Japanese voices.
+
+The script tests need Node.js (GitHub's runners have it) and are skipped without it.
+
+    python -m unittest
+"""
+
+import json
+import re
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+STATIC = Path(__file__).resolve().parent.parent / "app" / "static"
+SCRIPT = (STATIC / "app.js").read_text(encoding="utf-8")
+PAGE = (STATIC / "index.html").read_text(encoding="utf-8")
+NODE = shutil.which("node")
+
+
+def node(code: str) -> str:
+    done = subprocess.run([NODE, "-e", code], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    if done.returncode:
+        raise AssertionError(done.stderr)
+    return done.stdout
+
+
+class Page(unittest.TestCase):
+    def test_every_view_has_its_section(self):
+        start = SCRIPT.index("const views = {")
+        names = re.findall(r"^\s+(\w+):", SCRIPT[start:SCRIPT.index("};", start)], re.M)
+        self.assertIn("board", names)
+        for name in names:
+            self.assertIn(f'id="view-{name}"', PAGE, name)
+
+    def test_sensei_can_be_asked_for_a_board_from_the_chat(self):
+        self.assertIn('href="#board"', PAGE)
+
+
+@unittest.skipUnless(NODE, "Node.js isn't installed")
+class Script(unittest.TestCase):
+    def test_the_script_parses(self):
+        done = subprocess.run([NODE, "--check", str(STATIC / "app.js")], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def runs(self, say: str) -> list[list[str]]:
+        start, end = SCRIPT.index("const JA_RUN"), SCRIPT.index("let enVoice")
+        code = SCRIPT[start:end] + f"console.log(JSON.stringify(speechRuns({json.dumps(say)})));"
+        return [[r["lang"], r["text"]] for r in json.loads(node(code))]
+
+    def test_english_and_japanese_go_to_their_own_voices(self):
+        self.assertEqual(self.runs("Let's look at your sentence: 私は学生です (watashi wa gakusei desu)."),
+                         [["en", "Let's look at your sentence:"], ["ja", "私は学生です"]])
+        self.assertEqual(self.runs("食べます is polite; 食べる is plain."),
+                         [["ja", "食べます"], ["en", "is polite;"], ["ja", "食べる"], ["en", "is plain."]])
+
+    def test_a_lone_wa_or_e_is_said_as_the_particle(self):
+        self.assertEqual(self.runs("は (wa) marks the topic, へ the direction."),
+                         [["ja", "わ"], ["en", "marks the topic,"], ["ja", "え"], ["en", "the direction."]])
+        self.assertEqual(self.runs("はな is a flower."), [["ja", "はな"], ["en", "is a flower."]])
+
+    def test_marks_without_words_are_not_said(self):
+        self.assertEqual(self.runs("～たことがある means 'have done'."),
+                         [["ja", "たことがある"], ["en", "means 'have done'."]])
+        self.assertEqual(self.runs("「」 …"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
