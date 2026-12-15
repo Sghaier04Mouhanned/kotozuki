@@ -193,6 +193,16 @@ CREATE TABLE IF NOT EXISTS pitch_attempts (
     created_at  REAL    NOT NULL
 );
 
+-- Whiteboards the learner saved to their notebook (app/board_api.py); board is the checked board as
+-- JSON (furigana, strokes and pitch are added again when it's opened).
+CREATE TABLE IF NOT EXISTS boards (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    question    TEXT    NOT NULL,
+    title       TEXT    NOT NULL,
+    board       TEXT    NOT NULL,
+    created_at  REAL    NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS deck_reviews (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     card_id     INTEGER NOT NULL REFERENCES deck_cards (id) ON DELETE CASCADE,

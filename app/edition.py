@@ -19,6 +19,7 @@ router = APIRouter(prefix="/api/app", tags=["app"])
 
 # API paths anyone may use on the website without signing in.
 PUBLIC_API = {"/api/app", "/api/health", "/api/credits", "/api/welcome", "/api/legal/privacy", "/api/legal/terms",
+              "/api/board/samples",
               "/api/auth/request", "/api/auth/verify", "/api/auth/code", "/api/auth/logout",
               "/api/billing/webhook"}  # Polar's events: signed, not signed in
 

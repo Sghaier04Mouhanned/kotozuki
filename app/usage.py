@@ -32,7 +32,7 @@ KEEP_WHO_DAYS = 7
 # What each daily allowance counts; the limits per plan are in app/membership.py. Replies count
 # successful AI answers; tokens count every call. A whiteboard sent back to be fixed ("board-fix")
 # counts only in tokens, so one board is one reply.
-FEATURES = {"sensei": ("chat", "talk", "lesson", "board"), "story": ("story",)}
+FEATURES = {"sensei": ("chat", "talk", "lesson", "board"), "story": ("story",), "board": ("board",)}
 
 # Set on a refusal that Plus would have allowed, so the page shows the upgrade card.
 UPGRADE_HEADER = "X-Kotozuki-Upgrade"
@@ -42,13 +42,19 @@ REFUSALS = {
     ("plus", "sensei"): ("You've reached today's fair-use limit for Sensei ({limit} replies).", "It starts again"),
     ("plus", "story"): ("You've reached today's limit for new stories.", "It starts again"),
     ("plus", "tokens"): ("You've reached today's fair-use limit for Sensei.", "It starts again"),
+    ("plus", "board"): ("You've reached today's limit of {limit} whiteboards.", "It starts again"),
     ("free", "sensei"): ("You've used today's {limit} free Sensei replies. Plus gives you up to {plus} a day.",
                          "Your free replies come back"),
     ("free", "story"): ("You've had today's free story. With Plus, Sensei can write more each day.",
                         "Your next free story comes"),
     ("free", "tokens"): ("You've used today's free time with Sensei. Plus gives you much more.",
                          "It comes back"),
+    ("free", "board"): ("You've used today's {limit} free whiteboards. Plus gives you up to {plus} a day.",
+                        "Your free boards come back"),
 }
+# A cap whose limit is 0 on the learner's plan: not in that plan at all (403, nothing comes back).
+NOT_IN_PLAN = {"board": "Sensei's whiteboard is part of Plus: up to {plus} boards a day. Until then, play the "
+                        "sample boards."}
 
 # US dollars per million tokens (input, output), matched by substring, first match wins. These
 # are estimates: Google's prices change (Flash's introductory price ends on 1 January 2027, and
@@ -164,6 +170,8 @@ def enforce(cap: str, now: float | None = None) -> None:
     headers = {"Retry-After": str(wait)}
     if plan != "plus":
         headers[UPGRADE_HEADER] = "plus"
+    if ran_out in NOT_IN_PLAN and not left[ran_out]["limit"]:
+        raise HTTPException(403, NOT_IN_PLAN[ran_out].format(plus=membership.PLANS["plus"][ran_out]), headers=headers)
     raise HTTPException(429, f"{message} {_resets(wait, comes_back)}", headers=headers)
 
 

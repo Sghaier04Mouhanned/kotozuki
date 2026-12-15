@@ -1,0 +1,89 @@
+{
+  "_about": "Sample whiteboards anyone can play without asking Sensei (app/board_api.py: the landing page, and the board page for free learners). Written by Gemini for tests/boards.json, then read and lightly edited by hand. They pass board.check with no problems (tests/test_board.py).",
+  "samples": [
+    {
+      "id": "wa-ga",
+      "question": "Why is it は and not が in 私は学生です?",
+      "board": {
+        "title": "Topic marker は vs subject marker が",
+        "steps": [
+          {"do": "write", "id": "a", "ja": "私は学生です。", "en": "I am a student.",
+           "say": "Let's look at your sentence: 私は学生です (watashi wa gakusei desu)."},
+          {"do": "circle", "line": "a", "part": "は", "label": "topic marker",
+           "say": "Here, は is written with the kana ha, but as a particle it is always said 'wa'."},
+          {"do": "note", "text": "は (wa) marks the topic of the sentence: 'As for me...'",
+           "say": "Think of は (wa) as a headline: it means 'as for...' or 'speaking of...'."},
+          {"do": "write", "id": "b", "ja": "私が学生です。", "en": "I (and no one else) am the student.",
+           "say": "With が (ga) instead, 私が学生です (watashi ga gakusei desu), the feeling changes."},
+          {"do": "circle", "line": "b", "part": "が", "label": "subject",
+           "say": "が (ga) points straight at the subject, as the new information: I am the one who is the student."},
+          {"do": "note", "text": "は = the topic you talk about. が = exactly who or what.",
+           "say": "So は (wa) sets what you are talking about, and が (ga) picks out exactly who. Can you make a sentence with は (wa)?"}
+        ]
+      }
+    },
+    {
+      "id": "kore-sore-are",
+      "question": "What's the difference between これ, それ and あれ?",
+      "board": {
+        "title": "これ, それ and あれ",
+        "steps": [
+          {"do": "write", "id": "a", "ja": "これは本です。", "en": "This is a book.",
+           "say": "Let's learn how to point at things. これ means 'this', near you: これは本です。"},
+          {"do": "circle", "line": "a", "part": "これ", "label": "near the speaker",
+           "say": "Use これ (kore) for something near the person speaking."},
+          {"do": "write", "id": "b", "ja": "それは本です。", "en": "That is a book.",
+           "say": "それ means 'that', near the person you are talking to: それは本です。"},
+          {"do": "circle", "line": "b", "part": "それ", "label": "near the listener",
+           "say": "Use それ (sore) when the thing is near your listener."},
+          {"do": "write", "id": "c", "ja": "あれは本です。", "en": "That over there is a book.",
+           "say": "And あれ means 'that over there', far from both of you: あれは本です。"},
+          {"do": "circle", "line": "c", "part": "あれ", "label": "far from both",
+           "say": "Use あれ (are) for something far from you and your listener."},
+          {"do": "table", "id": "t", "head": ["Word", "Meaning", "Where"],
+           "say": "Let's put them in a table."},
+          {"do": "row", "table": "t", "cells": ["これ", "this", "near me"], "say": "これ is near me."},
+          {"do": "row", "table": "t", "cells": ["それ", "that", "near you"], "say": "それ is near you."},
+          {"do": "row", "table": "t", "cells": ["あれ", "that over there", "far from us"],
+           "say": "And あれ is far from both of us. If a pen is in your listener's hand, which one do you use?"}
+        ]
+      }
+    },
+    {
+      "id": "kanji-you",
+      "question": "How do I write 曜?",
+      "board": {
+        "title": "How to write the kanji 曜",
+        "steps": [
+          {"do": "kanji", "char": "曜",
+           "say": "Let's write the kanji 曜 (you). You see it in every day of the week."},
+          {"do": "note", "text": "曜 means 'day of the week'. It has 18 strokes: 日 on the left, then the right side.",
+           "say": "It has 18 strokes, so take it step by step: 日 on the left first, then the right side, top to bottom."},
+          {"do": "write", "id": "ex", "ja": "月曜日", "en": "Monday",
+           "say": "Here it is in 月曜日 (getsuyoubi), Monday."},
+          {"do": "circle", "line": "ex", "part": "曜", "label": "曜",
+           "say": "Every day of the week has 曜 in the middle, like 月曜日 and 日曜日."},
+          {"do": "note", "text": "Try writing 曜 three times in your notebook.",
+           "say": "Now try writing 曜 three times in your notebook, following the stroke order. You've got this!"}
+        ]
+      }
+    },
+    {
+      "id": "hashi-hashi",
+      "question": "Is 箸 (chopsticks) said differently from 橋 (bridge)?",
+      "board": {
+        "title": "The pitch accent of 箸 and 橋",
+        "steps": [
+          {"do": "write", "id": "a", "ja": "箸で食べる。", "en": "I eat with chopsticks.",
+           "say": "Yes, they sound different! First, 箸 (hashi), chopsticks."},
+          {"do": "pitch", "ja": "箸", "say": "Listen to the melody of 箸."},
+          {"do": "write", "id": "b", "ja": "橋を渡る。", "en": "I cross the bridge.",
+           "say": "Now 橋 (hashi), a bridge."},
+          {"do": "pitch", "ja": "橋", "say": "Hear how its melody is different from chopsticks."},
+          {"do": "note", "text": "Same sounds, ha-shi, but a different melody, and a different word.",
+           "say": "Both are written hashi in romaji, but the melody tells them apart."}
+        ]
+      }
+    }
+  ]
+}

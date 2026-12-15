@@ -1054,6 +1054,15 @@ kbd {
 .board-dot.now { background: var(--accent); border-color: var(--accent); }
 .board-options { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: .6rem; }
 .board-left-off, .board-note-ai { margin: .6rem 0 0; font-size: .82rem; }
+.board-samples { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0 0 .75rem; }
+.board-samples > .muted { font-size: .85rem; margin-right: .2rem; }
+.board-samples .chip { font-family: var(--ui), var(--jp); text-align: left; }
+.board-question-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; margin: 1rem 0 .5rem; }
+.board-question-row .board-question { margin: 0; }
+.board-saved { font-size: .85rem; }
+.welcome-board { max-width: 52rem; margin: 0 auto; }
+.welcome-board .board-samples { justify-content: center; margin-bottom: 1rem; }
+.welcome-board .welcome-small { margin-top: .8rem; }
 @media (max-width: 640px) {
   .board-surface { padding: 1rem; }
   .board-ask { flex-direction: column; }
@@ -1104,6 +1113,9 @@ kbd {
 .list-title { font-family: var(--jp); font-size: 1.15rem; }
 .list-title small { color: var(--muted); font-size: .85rem; margin-left: .4rem; }
 .list-sub { color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }
+.board-list .list-main { flex: 1; }
+.board-list .list-title { display: block; font-family: var(--ui), var(--jp); font-size: 1rem; color: var(--text); text-decoration: none; }
+.board-list .list-title:hover { color: var(--accent); }
 .list-row .icon-btn { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 1.1rem; padding: .2rem .4rem; }
 .list-row .icon-btn:hover { color: var(--bad); }
 .fix { font-family: var(--jp); }

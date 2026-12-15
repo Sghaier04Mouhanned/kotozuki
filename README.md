@@ -250,6 +250,9 @@ There are two ways to use it:
 - Japanese in VOICEVOX's voice, English in your browser's; play, pause, go back a step or jump to one
 - Every step is checked first: real Japanese kanji only, and readings, kanji facts and pitch come from
   the app, never from the AI. One board counts as one Sensei reply
+- ☆ Save keeps a board in your notebook (Notebook → Boards) to play again
+- Four sample boards play straight away, without asking Sensei; on the website they are also on the
+  landing page, and asking Sensei for boards is part of Plus (up to 20 a day)
 
 **Kana trainer**
 - Learn hiragana and katakana set by set: study each character with audio, then pass a quick check
@@ -514,7 +517,8 @@ app/
   story.py      daily stories: prompt, word check against your saved words, question check
   story_api.py  write, read, answer and save words from daily stories
   board.py      Sensei's whiteboard: board format, checks, prompt (played in the page by app.js)
-  board_api.py  POST /api/board: a checked board for a question
+  board_api.py  POST /api/board: a checked board for a question; the sample boards; saved boards
+  board_samples.json  the sample boards anyone can play
   pitch.py      pitch-accent shadowing: model melody, pitch tracking, alignment, comparison
   pitch_api.py  word pairs and lesson lines to shadow; checks a recording
   credits.py    who and what the app is built on: the Credits page and CREDITS.md (+ credits_api.py)

@@ -17,7 +17,9 @@ and the app checks every step before anything is shown:
 
 A board with problems goes back to the model once with the list; whatever is still wrong after
 that is left off the board. One board costs one text answer (two when it goes back), counted
-as one Sensei reply.
+as one Sensei reply; on the website, asking for boards is part of Plus (the "board" allowance in
+app/membership.py). Anyone can play the sample boards in app/board_samples.json, and learners
+can save boards to their notebook (app/board_api.py).
 
     python -m app.board            asks the website's model (Gemini) the twenty typical questions and
                                    reports what the checks found
@@ -29,6 +31,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from pathlib import Path
 
 import httpx
 
@@ -231,7 +234,10 @@ def check(raw: dict) -> tuple[dict, list[str]]:
                 if do == "circle":
                     part = _ja(step.get("part"), MAX_LINE, '"part"')
                     clean |= {"part": part}
-                    clean["start"], clean["end"] = _find(line, part, _nth(step.get("nth")), '"part"')
+                    nth = _nth(step.get("nth"))
+                    clean["start"], clean["end"] = _find(line, part, nth, '"part"')
+                    if nth > 1:  # kept, so a saved board checks the same again
+                        clean["nth"] = nth
                 else:
                     ends = {}
                     for end in ("from", "to"):
@@ -320,12 +326,13 @@ def parse(text: str) -> dict:
 
 # ---------- what the page needs ----------
 
-async def _pitch(ja: str) -> list[dict] | None:
-    """The word's accent phrases from the voice engine, or None when it isn't running."""
+async def _pitch(ja: str, own_voice: bool = True) -> list[dict] | None:
+    """The word's accent phrases from the voice engine, or None when it isn't running; in the
+    learner's chosen voice, or the default one (`own_voice=False`: nobody may be signed in)."""
     from .pitch_api import _drawable, _speaker
-    from . import pitch
+    from . import pitch, tts
     try:
-        speaker, _speed = await _speaker()
+        speaker = (await _speaker())[0] if own_voice else await tts.default_speaker()
         if speaker is None:
             return None
         return _drawable((await pitch.target(ja, speaker))["phrases"])
@@ -333,9 +340,10 @@ async def _pitch(ja: str) -> list[dict] | None:
         return None
 
 
-async def resolve(board: dict) -> dict:
+async def resolve(board: dict, own_voice: bool = True) -> dict:
     """A checked board with everything the page draws: furigana and romaji from the analyzer,
-    kanji strokes and facts from KanjiVG and KANJIDIC2, pitch patterns from the voice engine."""
+    kanji strokes and facts from KanjiVG and KANJIDIC2, pitch patterns from the voice engine
+    (in the learner's voice, or the default one with `own_voice=False`)."""
     steps = []
     for step in board["steps"]:
         step = dict(step)
@@ -354,9 +362,33 @@ async def resolve(board: dict) -> dict:
                          "level": facts["group"] if facts["group"] != "lessons" else None}
         elif step["do"] == "pitch":
             step["segments"] = furigana.annotate(step["ja"])
-            step["phrases"] = await _pitch(step["ja"])
+            step["phrases"] = await _pitch(step["ja"], own_voice)
         steps.append(step)
     return {**board, "steps": steps}
+
+
+# ---------- sample boards ----------
+
+SAMPLES_FILE = Path(__file__).with_name("board_samples.json")
+_samples: list[dict] | None = None
+
+
+def sample_boards() -> list[dict]:
+    """The hand-read sample boards: [{"id", "question", "board"}], checked, not yet resolved."""
+    data = json.loads(SAMPLES_FILE.read_text(encoding="utf-8"))
+    return [{**s, "board": check(s["board"])[0]} for s in data["samples"]]
+
+
+async def samples() -> list[dict]:
+    """The sample boards ready to play, kept once every pitch line came from the engine. They
+    are the same for everyone, signed in or not, so their pitch lines are in the default voice."""
+    global _samples
+    if _samples is not None:
+        return _samples
+    ready = [{**s, "board": await resolve(s["board"], own_voice=False)} for s in sample_boards()]
+    if all(step.get("phrases") is not None for s in ready for step in s["board"]["steps"] if step["do"] == "pitch"):
+        _samples = ready
+    return ready
 
 
 # ---------- asking Sensei ----------

@@ -23,7 +23,7 @@ _TMP, setUpModule, tearDownModule = isolate("board")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import accounts, board, config, furigana, kanji, limits, llm, story, usage  # noqa: E402
+from app import accounts, board, config, furigana, kanji, limits, llm, membership, story, usage  # noqa: E402
 from app.main import app  # noqa: E402
 
 RECORDED = json.loads((Path(__file__).with_name("boards.json")).read_text(encoding="utf-8"))
@@ -401,7 +401,143 @@ class Route(unittest.TestCase):
                 stream, _ = replies(GOOD)
                 with mock.patch.object(llm, "stream_chat", stream), mock.patch.object(llm, "server_choice", _model):
                     self.assertEqual(client.post("/api/board", json={"question": "Why は?"}).status_code, 200)
-            enforce.assert_called_once_with("sensei")
+            self.assertEqual([c.args for c in enforce.call_args_list], [("board",), ("sensei",)])
+
+    def test_on_the_website_boards_are_part_of_plus(self):
+        site = "https://kotozuki.test"
+        email = f"learner-{time.time_ns()}@example.com"
+        with mock.patch.object(config, "CLOUD", True):
+            client = TestClient(app, base_url=site)
+            client.cookies.set(accounts.SESSION_COOKIE, accounts.start_session(accounts.find_or_create_user(email)))
+            stream, calls = replies(GOOD, GOOD)
+            with mock.patch.object(llm, "stream_chat", stream), mock.patch.object(llm, "server_choice", _model):
+                r = client.post("/api/board", json={"question": "Why は?"})
+                self.assertEqual((r.status_code, r.headers.get(usage.UPGRADE_HEADER)), (403, "plus"))
+                self.assertIn("part of Plus", r.json()["detail"])
+                self.assertEqual(calls, [])  # refused before asking the model
+                self.assertEqual(client.get("/api/account/allowance").json()["board"],
+                                 {"used": 0, "limit": membership.PLANS["free"]["board"]})
+
+                membership.set_plan(email, "plus")
+                self.assertEqual(client.post("/api/board", json={"question": "Why は?"}).status_code, 200)
+                for _ in range(membership.PLANS["plus"]["board"]):  # (the model's stand-in records nothing)
+                    usage.record("board", "gemini", "test-model", 100, 10, estimated=False, ms=1, ok=True,
+                                 who=accounts.usage_key(email))
+                left = client.get("/api/account/allowance").json()
+                self.assertEqual(left["sensei"]["used"], left["board"]["used"])  # a board is a Sensei reply too
+                r = client.post("/api/board", json={"question": "Why は?"})
+                self.assertEqual(r.status_code, 429)
+                self.assertIn(f"limit of {membership.PLANS['plus']['board']} whiteboards", r.json()["detail"])
+                self.assertIsNone(r.headers.get(usage.UPGRADE_HEADER))
+
+
+class Samples(unittest.TestCase):
+    """The sample boards anyone can play (app/board_samples.json)."""
+
+    def setUp(self):
+        fake_kanji(self)
+        board._samples = None
+        self.addCleanup(setattr, board, "_samples", None)
+
+    def test_the_samples_pass_the_checks_untouched(self):
+        raw = json.loads(board.SAMPLES_FILE.read_text(encoding="utf-8"))["samples"]
+        self.assertGreaterEqual(len(raw), 3)
+        self.assertEqual(len({s["id"] for s in raw}), len(raw))
+        for s in raw:
+            checked, problems = board.check(s["board"])
+            self.assertEqual(problems, [], s["id"])
+            self.assertEqual(len(checked["steps"]), len(s["board"]["steps"]), s["id"])
+            self.assertTrue(s["question"].strip())
+        shown = {step["do"] for s in raw for step in s["board"]["steps"]}
+        self.assertLessEqual({"write", "circle", "note", "table", "row", "kanji", "pitch"}, shown)  # what a board can do
+
+    def test_a_checked_board_checks_the_same_again(self):
+        # what saving relies on: the page sends back the board it was given (resolved), and the
+        # server checks it again before keeping it
+        async def no_engine():
+            raise httpx.ConnectError("no engine")
+
+        boards = [board.check(board.parse(raw))[0] for raw in RECORDED.values()]
+        boards.append(board.check({"title": "t", "steps": [
+            {"do": "write", "id": "a", "ja": "私は日本の大学の学生です。"},
+            {"do": "circle", "line": "a", "part": "の", "nth": 2}]})[0])
+        with mock.patch("app.pitch_api._speaker", no_engine):
+            for checked in boards:
+                self.assertEqual(board.check(checked), (checked, []))
+                self.assertEqual(board.check(asyncio.run(board.resolve(checked))), (checked, []))
+
+    def test_samples_are_public_on_the_website(self):
+        async def no_engine():
+            raise httpx.ConnectError("no engine")
+
+        # nobody is signed in, so the pitch lines can't be in a learner's chosen voice
+        with mock.patch.object(config, "CLOUD", True), mock.patch("app.tts.default_speaker", no_engine):
+            r = TestClient(app, base_url="https://kotozuki.test").get("/api/board/samples")
+        self.assertEqual(r.status_code, 200, r.text)
+        samples = r.json()["samples"]
+        self.assertEqual(samples[0]["question"], "Why is it は and not が in 私は学生です?")
+        self.assertEqual(samples[0]["board"]["steps"][0]["romaji"], "watashi wa gakusei desu.")
+        self.assertIsNone(board._samples)  # without the engine's pitch lines they are made again next time
+
+        async def default_voice():
+            return 2
+
+        async def target(text, speaker):
+            self.assertEqual(speaker, 2)
+            return {"phrases": [{"accent": 1, "flat": False, "moras": [
+                {"kana": "は", "high": True, "st": 1.0}, {"kana": "し", "high": False, "st": -1.0}]}]}
+
+        with mock.patch.object(config, "CLOUD", True), mock.patch("app.tts.default_speaker", default_voice), \
+                mock.patch("app.pitch.target", target):
+            first = TestClient(app, base_url="https://kotozuki.test").get("/api/board/samples").json()
+        self.assertIsNotNone(board._samples)  # kept from now on
+        pitch = [s for sample in first["samples"] for s in sample["board"]["steps"] if s["do"] == "pitch"]
+        self.assertTrue(pitch and all(s["phrases"] for s in pitch))
+
+
+class Saved(unittest.TestCase):
+    """Boards kept in the learner's notebook."""
+
+    def setUp(self):
+        fake_kanji(self)
+
+    def resolved(self):
+        return asyncio.run(board.resolve(board.check(json.loads(GOOD))[0]))
+
+    def test_save_open_and_delete(self):
+        local = TestClient(app, base_url="http://127.0.0.1:8000")
+        saved = local.post("/api/boards", json={"question": "Why は?", "board": self.resolved()})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        board_id = saved.json()["id"]
+        listed = local.get("/api/boards").json()["boards"]
+        self.assertEqual([(b["id"], b["title"], b["question"]) for b in listed][0], (board_id, "は", "Why は?"))
+        opened = local.get(f"/api/boards/{board_id}").json()
+        self.assertEqual(opened["board"]["steps"][0]["romaji"], "watashi wa gakusei desu.")  # made again on opening
+        self.assertEqual(local.delete(f"/api/boards/{board_id}").json(), {"ok": True})
+        self.assertEqual(local.get(f"/api/boards/{board_id}").status_code, 404)
+        self.assertEqual(local.delete(f"/api/boards/{board_id}").status_code, 404)
+
+    def test_only_a_real_board_is_kept(self):
+        local = TestClient(app, base_url="http://127.0.0.1:8000")
+        changed = self.resolved()
+        changed["steps"][1]["part"] = "が"  # not in its line
+        self.assertEqual(local.post("/api/boards", json={"question": "?", "board": changed}).status_code, 400)
+        chinese = {"title": "t", "steps": [{"do": "write", "id": "a", "ja": "学习"}]}
+        self.assertEqual(local.post("/api/boards", json={"question": "?", "board": chinese}).status_code, 400)
+        self.assertEqual(local.post("/api/boards", json={"question": "?", "board": {"title": "t"}}).status_code, 400)
+
+    def test_on_the_website_each_learner_has_their_own(self):
+        site = "https://kotozuki.test"
+        with mock.patch.object(config, "CLOUD", True):
+            self.assertEqual(TestClient(app, base_url=site).get("/api/boards").status_code, 401)
+            a, b = TestClient(app, base_url=site), TestClient(app, base_url=site)
+            for client in (a, b):
+                client.cookies.set(accounts.SESSION_COOKIE, accounts.start_session(
+                    accounts.find_or_create_user(f"learner-{time.time_ns()}@example.com")))
+            board_id = a.post("/api/boards", json={"question": "Why は?", "board": self.resolved()}).json()["id"]
+            self.assertEqual(len(a.get("/api/boards").json()["boards"]), 1)
+            self.assertEqual(b.get("/api/boards").json()["boards"], [])
+            self.assertEqual(b.get(f"/api/boards/{board_id}").status_code, 404)
 
 
 if __name__ == "__main__":

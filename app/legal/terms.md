@@ -32,7 +32,8 @@ that breaks these terms, after telling you why when we can.
 ## Free and Plus
 
 The free plan includes every study feature and a small daily allowance of Sensei (replies and
-stories). Plus gives a much larger daily allowance. Allowances start again every day at midnight
+stories). Plus gives a much larger daily allowance, and Sensei's whiteboard (answers drawn step
+by step; anyone can play the sample boards). Allowances start again every day at midnight
 UTC. Both plans have fair-use limits, shown on the website, so that one person can't use up what
 everyone shares; we may adjust them, and will tell Plus subscribers before lowering theirs.
 

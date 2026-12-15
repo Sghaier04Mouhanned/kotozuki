@@ -2,7 +2,7 @@
 
 Everything in Kotozuki is free except the AI: Sensei (chat, Talk and lesson practice) and the
 daily stories. Free learners get a small taste of it every day; Plus learners get the full
-fair-use allowance. Allowances are daily rather than a one-time trial, and they are counted
+fair-use allowance, and Sensei's whiteboard (free learners can play the sample boards). Allowances are daily rather than a one-time trial, and they are counted
 from the usage records (app/usage.py), keyed by a hash of the address and kept when an account
 is deleted, so signing up again gains nothing.
 
@@ -23,10 +23,12 @@ from . import accounts
 
 # Daily allowances per plan (UTC days). `sensei` counts successful replies in chat, Talk and
 # lesson practice together; `story` counts story calls (a story takes 1 to 3, so a limit of 1
-# means one story a day); `tokens` counts every call.
+# means one story a day); `board` counts whiteboards, which are Sensei replies too (0: Plus
+# only; a board with its fix-up round costs about as many tokens as five chat replies);
+# `tokens` counts every call.
 PLANS = {
-    "free": {"label": "Free", "sensei": 10, "story": 1, "tokens": 50_000},
-    "plus": {"label": "Plus", "sensei": 100, "story": 15, "tokens": 200_000},
+    "free": {"label": "Free", "sensei": 10, "story": 1, "board": 0, "tokens": 50_000},
+    "plus": {"label": "Plus", "sensei": 100, "story": 15, "board": 20, "tokens": 200_000},
 }
 DEFAULT = "free"
 

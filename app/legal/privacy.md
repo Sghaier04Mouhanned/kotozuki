@@ -33,7 +33,7 @@ browser gets a session cookie that keeps you signed in for 30 days. We store onl
 form (a hash) of links, codes and cookies, never the things themselves.
 
 **Your study data.** Your progress in lessons, kana, words and kanji, your review schedule,
-saved words and notes, reading, listening and mock test results, your conversations with Sensei,
+saved words and notes, saved whiteboards, reading, listening and mock test results, your conversations with Sensei,
 your stories, your settings, and the answers you give in "About you" (your name or nickname,
 level, reasons for learning, goal and interests). They are kept in a database file of your own,
 so we can show you your progress and so Sensei can teach at your level. We keep them until you

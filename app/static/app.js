@@ -4197,6 +4197,28 @@ async function renderNotebook() {
               await api.delete(`/api/vocab/${w.id}`);
               renderNotebook();
             } }, "🗑"))))));
+  } else if (tab === "boards") {
+    const { boards } = await api.get("/api/boards");
+    $("#notebook-hint").textContent = `${boards.length} saved · ☆ Save a board on Sensei's whiteboard to keep it here`;
+    if (!boards.length) {
+      body.replaceChildren(el("div", { class: "empty" },
+        el("div", { class: "big" }, "🖍"),
+        el("p", {}, "No saved boards yet. When Sensei draws an answer on the whiteboard, ☆ Save keeps it here to play again."),
+        el("div", { class: "btn-row" }, el("a", { class: "btn btn-primary", href: "#board" }, "Open the whiteboard"))));
+      return;
+    }
+    body.replaceChildren(el("div", { class: "list board-list" }, boards.map(b =>
+      el("div", { class: "list-row" },
+        el("div", { class: "list-main" },
+          el("a", { class: "list-title", href: `#board/${b.id}` }, b.title),
+          el("div", { class: "list-sub" }, b.question, " · ", storyDate(b.created_at))),
+        el("button", { class: "icon-btn", type: "button", title: "Delete board", "aria-label": "Delete board",
+          onclick: async () => {
+            if (!confirm(`Delete the board "${b.title}" from your notebook?`)) return;
+            await api.delete(`/api/boards/${b.id}`);
+            if (whiteboard.result?.savedId === b.id) delete whiteboard.result.savedId;
+            renderNotebook();
+          } }, "🗑")))));
   } else {
     const { mistakes } = await api.get("/api/mistakes");
     $("#notebook-hint").textContent = `${mistakes.length} logged · Sensei saves them when correcting you`;
@@ -4327,6 +4349,7 @@ function closeWordPopup() {
 
 document.addEventListener("click", e => {
   const span = e.target.closest(".rich .w");
+  if (span && account.website && !account.signedIn) return;  // the landing page's sample boards
   if (span) {
     const bubble = span.closest(".rich");
     const i = Number(span.dataset.i);
@@ -5221,16 +5244,35 @@ function voiceSettingsRow() {
 // drawing and its words have finished.
 
 const BOARD_EXAMPLES = [
-  "Why is it は and not が in 私は学生です?",
+  "What's the difference between に and で for places?",
   "How do I make the て-form of 行く?",
-  "How do I write 曜?",
-  "Is 雨 (rain) said differently from 飴 (candy)?",
+  "How do I read 生 in 先生, 生きる and 生まれる?",
+  "When do I use ている?",
   "How do I conjugate 食べる into the polite forms?",
   "What's the difference between あげる, くれる and もらう?",
 ];
 
-// The last board asked for in this visit, kept while the learner looks elsewhere.
+// The last board shown in this visit (asked for, a sample or a saved one), kept while the learner
+// looks elsewhere. result: {board, left_off, savedId?}.
 const whiteboard = { question: "", result: null, error: null, pending: null, player: null };
+
+// The sample boards (app/board_samples.json): played without asking Sensei; public on the website.
+let boardSamples = null;
+function loadBoardSamples() {
+  boardSamples ||= api.get("/api/board/samples").then(r => r.samples, err => { boardSamples = null; throw err; });
+  return boardSamples;
+}
+
+// A row of chips, one per sample board; onPick(sample) plays it.
+function boardSampleChips(onPick, label = "Watch a sample board:") {
+  const row = el("div", { class: "board-samples" }, el("span", { class: "muted" }, label));
+  loadBoardSamples().then(samples => row.append(...samples.map(s =>
+    el("button", { class: "chip", type: "button", lang: "en", "data-sample": s.id, onclick: () => {
+      row.querySelectorAll(".chip").forEach(c => c.classList.toggle("active", c.dataset.sample === s.id));
+      onPick(s);
+    } }, el("span", { "aria-hidden": "true" }, "▶"), s.question))), () => row.remove());
+  return row;
+}
 
 /* ---------- Sensei's voice, a run of English or Japanese at a time ---------- */
 
@@ -5545,7 +5587,8 @@ function stepSpeech(step) {
 
 /* ---------- the player ---------- */
 
-function boardPlayer(board) {
+// keys: Space and the arrow keys drive it (not on the landing page, where they scroll).
+function boardPlayer(board, { keys = true } = {}) {
   const steps = board.steps;
   const surface = el("div", { class: "board-surface" });
   const caption = el("p", { class: "board-caption", "aria-live": "polite" });
@@ -5680,7 +5723,7 @@ function boardPlayer(board) {
   });
   backBtn.addEventListener("click", () => go(Math.max(0, current() - 1), p.playing));
   nextBtn.addEventListener("click", () => go(current() + 1, p.playing));
-  addKeyHandler(e => {
+  if (keys) addKeyHandler(e => {
     if (!root.isConnected || e.target.closest("input, textarea, select, button")) return;
     if (e.key === " ") { e.preventDefault(); playBtn.click(); }
     else if (e.key === "ArrowLeft" && !backBtn.disabled) backBtn.click();
@@ -5704,8 +5747,12 @@ function boardPlayer(board) {
 async function renderBoard() {
   if (await askAboutYouFirst("board")) return;
   const body = $("#board-body");
+  const savedId = Number(routeArg) || null;  // #board/12: a board saved in the notebook
+  // On the website, asking for boards is part of Plus; free learners can play the sample boards.
+  await refreshAllowance();
+  const locked = Boolean(allowance.now && !allowance.now.board?.limit);
   const input = el("textarea", { rows: 2, maxlength: 500, placeholder: "Ask about a word, a kanji, a grammar point…" });
-  input.value = whiteboard.question;
+  input.value = whiteboard.result && !whiteboard.result.asked ? "" : whiteboard.question;
   const send = el("button", { class: "btn btn-primary", type: "submit" }, "Draw it");
   const allowanceLine = el("p", { class: "allowance", hidden: true });
   const result = el("div", { class: "board-result" });
@@ -5735,19 +5782,49 @@ async function renderBoard() {
     whiteboard.question = question;
     input.value = question;
     whiteboard.pending = api.post("/api/board", { question })
-      .then(r => { whiteboard.result = r; whiteboard.error = null; }, err => { whiteboard.result = null; whiteboard.error = err; })
+      .then(r => { whiteboard.result = { ...r, asked: true }; whiteboard.error = null; },
+        err => { whiteboard.result = null; whiteboard.error = err; })
       .then(refreshAllowance)
       .finally(() => { whiteboard.pending = null; });
     shown("Sensei is preparing the board…");
   };
 
+  // A board that isn't asked for now: a sample, or one from the notebook.
+  const showBoard = (question, res, play) => {
+    Object.assign(whiteboard, { question, result: res, error: null });
+    showResult(play);
+  };
+
+  // ☆ Save keeps the board in the notebook (Notebook → Boards), to play again later.
+  function saveControl() {
+    const r = whiteboard.result;
+    const saved = () => el("span", { class: "board-saved muted" }, "★ In your ",
+      el("a", { href: "#notebook", onclick: () => prefs.set("notebook.tab", "boards") }, "notebook"));
+    if (r.savedId) return saved();
+    const button = el("button", { class: "btn btn-ghost board-save", type: "button", title: "Keep this board in your notebook" }, "☆ Save");
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        r.savedId = (await api.post("/api/boards", { question: whiteboard.question, board: r.board })).id;
+        if (button.isConnected) button.replaceWith(saved());
+      } catch (err) {
+        button.disabled = false;
+        if (!err.signedOut) toast(err.message);
+      }
+    });
+    return button;
+  }
+
   // play: straight away after asking; a board seen before comes back finished, to play again.
   function showResult(play) {
-    const { board, left_off: leftOff } = whiteboard.result;
+    const { board, left_off: leftOff, sample } = whiteboard.result;
     whiteboard.player?.dispose();
     const player = whiteboard.player = boardPlayer(board);
     result.replaceChildren(
-      el("p", { class: "board-question muted" }, "You asked: ", el("span", { class: "board-question-text" }, whiteboard.question)),
+      el("div", { class: "board-question-row" },
+        el("p", { class: "board-question muted" }, sample ? "Sample board: " : "You asked: ",
+          el("span", { class: "board-question-text" }, whiteboard.question)),
+        saveControl()),
       player.node,
       leftOff?.length ? el("p", { class: "muted board-left-off" },
         `Sensei left ${leftOff.length === 1 ? "one step" : `${leftOff.length} steps`} off this board: the app couldn't check ${leftOff.length === 1 ? "it" : "them"}.`) : "",
@@ -5761,21 +5838,35 @@ async function renderBoard() {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
   });
 
+  const samples = boardSampleChips(s => {
+    if (whiteboard.pending) return;  // the board being asked for comes first
+    showBoard(s.question, { board: s.board, left_off: [], sample: true }, true);
+  });
   body.replaceChildren(
     el("div", { class: "panel-head" },
       el("div", {}, el("a", { class: "back", href: "#tutor" }, "← Sensei"), el("h2", {}, "Sensei's whiteboard")),
       el("span", { class: "muted" }, "Sensei answers by drawing, step by step, and talks you through it")),
-    form,
-    el("div", { class: "board-examples" }, BOARD_EXAMPLES.map(q =>
-      el("button", { class: "chip", type: "button", lang: "en", onclick: () => ask(q) }, q))),
-    allowanceLine,
+    ...(locked
+      ? [upgradeCard("Sensei's whiteboard is part of Plus: ask anything, and Sensei answers on the board, step by step, out loud. Until then, play the sample boards.")]
+      : [form,
+        el("div", { class: "board-examples" }, BOARD_EXAMPLES.map(q =>
+          el("button", { class: "chip", type: "button", lang: "en", onclick: () => ask(q) }, q))),
+        allowanceLine]),
+    samples,
     result);
 
-  await Promise.all([refreshAllowance(), ttsChecked]);
-  showAllowance(allowanceLine, "sensei");
-  if (whiteboard.pending) shown("Sensei is still preparing your board…");
+  if (!locked) showAllowance(allowanceLine, "sensei");
+  if (savedId) {  // opened from the notebook (a board still being asked for waits on #board)
+    waiting("Opening the board…");
+    try {
+      const saved = await api.get(`/api/boards/${savedId}`);
+      if (result.isConnected) showBoard(saved.question, { board: saved.board, left_off: [], savedId: saved.id }, false);
+    } catch (err) {
+      if (!err.signedOut) result.replaceChildren(el("p", { class: "feedback bad" }, err.message));
+    }
+  } else if (whiteboard.pending) shown("Sensei is still preparing your board…");
   else if (whiteboard.result) showResult(false);
-  else input.focus();
+  else if (!locked) input.focus();
 }
 
 /* ================= about you (what Sensei knows) ================= */
@@ -5806,7 +5897,7 @@ async function renderAbout() {
   const data = await api.get("/api/profile");
   const p = data.profile || {};
   const firstTime = data.ask;
-  const next = ["tutor", "talk"].includes(routeArg) ? routeArg : "tutor";
+  const next = ["tutor", "talk", "board"].includes(routeArg) ? routeArg : "tutor";
 
   const choice = (type, group, value, label, checked) =>
     el("label", { class: "chip" }, el("input", { type, name: group, value, checked }), label);
@@ -5915,6 +6006,28 @@ async function renderWelcome() {
       card("🎙", "Talk", `Speak Japanese out loud in ${n.scenes} everyday scenes, from ordering at a café to checking in at a hotel, and hear Sensei answer.`, false),
       card("📖", "Stories", "A new short story each day, written with the words you already know, and questions to check you understood.", false)));
 
+  // Sensei's whiteboard (Plus): the sample boards play right here, without signing in.
+  const stage = el("div", { class: "welcome-board-stage" });
+  const playSample = (s, play) => {
+    whiteboard.player?.dispose();
+    const player = whiteboard.player = boardPlayer(s.board, { keys: false });
+    stage.replaceChildren(player.node);
+    if (play) player.play(); else player.showAll();
+  };
+  const chips = boardSampleChips(s => playSample(s, true), "Play a sample:");
+  loadBoardSamples().then(samples => {
+    if (!stage.childElementCount && samples.length) {
+      chips.querySelector(".chip")?.classList.add("active");
+      playSample(samples[0], false);
+    }
+  }, () => board.remove());
+  const board = el("section", { class: "welcome-section" },
+    head("Sensei's whiteboard", "With Plus, ask a question and Sensei answers on a whiteboard, out loud: "
+      + "the sentence written out, particles circled, kanji drawn stroke by stroke, pitch drawn and said."),
+    el("div", { class: "welcome-board fade-up" }, chips, stage,
+      el("p", { class: "welcome-small" }, "Readings, kanji and pitch come from the app's dictionaries and voice engine; "
+        + "the explanations are Sensei's.")));
+
   // Pricing: the free plan, and Plus by the month or the year.
   let yearly = false;
   const monthsFree = Math.round(12 - price.year / price.month);
@@ -5956,6 +6069,7 @@ async function renderWelcome() {
         amount, per,
         list(["Everything in Free",
           `Up to ${plans.plus.sensei} Sensei replies a day, across chat, Talk and lesson practice`,
+          `Sensei's whiteboard: up to ${plans.plus.board} answers drawn and spoken a day`,
           "Several new stories a day",
           "Cancel whenever you like"]),
         ...(checkout
@@ -5982,7 +6096,7 @@ async function renderWelcome() {
       "Yes. Kotozuki is open source (AGPL-3.0). The local edition runs on your own computer, with your own AI key. ",
       el("a", { href: source, target: "_blank", rel: "noopener" }, "See the source code"), "."));
 
-  $("#welcome-body").replaceChildren(study, sensei, pricing, questions,
+  $("#welcome-body").replaceChildren(study, sensei, board, pricing, questions,
     el("section", { class: "welcome-end fade-up" },
       el("h2", {}, "Ready when you are"),
       el("p", {}, "Sign in with your email and start with today's first lesson."),
@@ -6285,9 +6399,10 @@ function showAllowance(slot, cap) {
 }
 
 function plusFeatures() {
-  const plus = allowance.now?.plans?.plus || { sensei: 100 };
+  const plus = allowance.now?.plans?.plus || { sensei: 100, board: 20 };
   return el("ul", { class: "upgrade-list" },
     el("li", {}, `Up to ${plus.sensei} Sensei replies a day, across chat, Talk and lesson practice`),
+    el("li", {}, `Sensei's whiteboard: up to ${plus.board} answers drawn and spoken a day`),
     el("li", {}, "More stories: Sensei can write several a day"),
     el("li", {}, "Everything else stays free: lessons, reviews, kana, kanji, reading, listening and mock tests"));
 }
