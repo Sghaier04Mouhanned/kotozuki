@@ -26,6 +26,7 @@ RULES: dict[str, tuple[tuple[str, int, int], ...]] = {
     # Asking for sign-in links (each address also gets at most 5 links an hour, app/accounts.py).
     "signin": (("ip", 10, 600), ("ip", 50, 86400)),
     "signin-link": (("ip", 30, 600),),
+    "signin-code": (("ip", 10, 600), ("ip", 50, 86400)),
     # One Sensei reply each (chat, Talk, a lesson's practice chat).
     "sensei": (("learner", 8, 60), ("learner", 120, 3600), ("ip", 20, 60), ("ip", 400, 3600)),
     # A daily story: several AI calls each.
@@ -38,6 +39,7 @@ RULES: dict[str, tuple[tuple[str, int, int], ...]] = {
 MESSAGES = {
     "signin": "Too many sign-in requests from your network. Try again in {wait}.",
     "signin-link": "Too many sign-in attempts from your network. Try again in {wait}.",
+    "signin-code": "Too many sign-in attempts from your network. Try again in {wait}.",
 }
 DEFAULT_MESSAGE = "You're going a little fast. Try again in {wait}."
 

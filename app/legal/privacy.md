@@ -26,10 +26,11 @@ Kotozuki is run by [TO FILL: your full name, or the company's name and registrat
 **Your email address.** It is your account: we send sign-in links to it, and it is how we know
 it's you. We keep it until you delete your account.
 
-**Sign-in links and sessions.** A sign-in link works once, for 15 minutes; the record of a link
+**Sign-in links and sessions.** A sign-in link works once, for 15 minutes; the email also has a
+6-digit code you can type instead, which stops working after 5 wrong tries. The record of a link
 (your address and when it was sent) is deleted a day after it expires. When you sign in, your
 browser gets a session cookie that keeps you signed in for 30 days. We store only a scrambled
-form (a hash) of both, never the links or cookies themselves.
+form (a hash) of links, codes and cookies, never the things themselves.
 
 **Your study data.** Your progress in lessons, kana, words and kanji, your review schedule,
 saved words and notes, reading, listening and mock test results, your conversations with Sensei,
@@ -66,7 +67,8 @@ lose your progress. They are encrypted before they leave the server. Backups are
 30 days.
 
 **On your device.** Your browser keeps your page settings (for example whether romaji is shown)
-in its own storage. They never leave your device.
+in its own storage, and a copy of our "you're offline" page to show when your device has no
+connection. They never leave your device.
 
 ## Your voice
 
@@ -133,9 +135,9 @@ belongs to someone younger, we delete it.
 
 ## Security
 
-The website is only served over HTTPS. Sign-in uses one-time links instead of passwords, so there
-is no password to steal. Each learner's data is kept in a separate database file, and only a hash
-of each sign-in link and session is stored. No system is perfectly secure, but if something ever
+The website is only served over HTTPS. Sign-in uses one-time links and codes instead of passwords,
+so there is no password to steal. Each learner's data is kept in a separate database file, and only
+a hash of each sign-in link, code and session is stored. No system is perfectly secure, but if something ever
 goes wrong with your data, we will tell you.
 
 ## Changes

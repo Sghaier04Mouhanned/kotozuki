@@ -5524,7 +5524,7 @@ async function renderSignIn(email = "") {
     try {
       const address = input.value.trim();
       const sent = await api.post("/api/auth/request", { email: address });
-      showLinkSent(address, sent.link);
+      showLinkSent(address, sent.link, sent.code);
     } catch (err) {
       error.textContent = err.message;
       submit.disabled = false;
@@ -5543,7 +5543,7 @@ async function renderSignIn(email = "") {
   input.focus();
 }
 
-function showLinkSent(email, testLink) {
+function showLinkSent(email, testLink, testCode) {
   const body = $("#signin-body");
   const status = el("p", { class: "muted signin-status", role: "status" });
   const again = el("button", { class: "btn", type: "button" });
@@ -5568,20 +5568,42 @@ function showLinkSent(email, testLink) {
     showWait();
     try {
       const sent = await api.post("/api/auth/request", { email });
-      status.textContent = "Another link is on its way. Use the newest one.";
-      if (sent.link) { testBox.hidden = false; testBox.replaceChildren(testLinkButton(sent.link)); }
+      status.textContent = "Another link is on its way. Use the newest one (its code too).";
+      if (sent.link) { testBox.hidden = false; testBox.replaceChildren(testLinkButton(sent.link), testCodeNote(sent.code)); }
     } catch (err) { status.textContent = err.message; }
   });
   // run-website.bat only: no email is sent on this computer, so the link is right here.
   const testLinkButton = link => el("a", { class: "btn btn-primary", href: link }, el("span", { class: "arrow" }, "Open the sign-in link"));
+  // The email's code: an installed app on an iPhone keeps its own cookies, so the link (which
+  // opens in Safari) signs Safari in, not the app.
+  const codeInput = el("input", { class: "signin-input signin-code", type: "text", inputmode: "numeric",
+    autocomplete: "one-time-code", maxlength: 7, placeholder: "123 456", "aria-label": "The 6-digit code from the email" });
+  const codeButton = el("button", { class: "btn", type: "submit" }, "Sign in with the code");
+  const codeError = el("p", { class: "feedback bad signin-error", role: "alert" });
+  const codeForm = el("form", { class: "signin-code-form", onsubmit: async e => {
+    e.preventDefault();
+    codeButton.disabled = true;
+    codeError.textContent = "";
+    try {
+      await api.post("/api/auth/code", { email, code: codeInput.value });
+      stop();
+      location.replace("/?signin=done");  // as after the link: the notice, and where they were going
+    } catch (err) {
+      codeError.textContent = err.message;
+      codeButton.disabled = false;
+      codeInput.focus();
+    }
+  } }, el("label", { class: "signin-code-label" }, "Or type the 6-digit code from the email", codeInput), codeButton);
+  const testCodeNote = code => el("p", { class: "muted" }, "Its code: ", el("strong", {}, code));
   const testBox = el("div", { class: "signin-test", hidden: !testLink },
     el("p", {}, el("strong", {}, "Testing on this computer: "), "no email is sent, so here is the link."),
-    testLink ? testLinkButton(testLink) : "");
+    testLink ? testLinkButton(testLink) : "", testLink ? testCodeNote(testCode) : "");
   body.replaceChildren(
     signInHead("Check your email"),
     testBox,
     el("p", {}, "We sent a sign-in link to ", el("strong", {}, email), ". It works once, for the next 15 minutes."),
     el("p", { class: "muted" }, "Open it on this device or another one. If you open it in this browser, this page carries on by itself."),
+    codeForm, codeError,
     el("div", { class: "btn-row" }, again,
       el("button", { class: "btn btn-ghost", type: "button", onclick: () => { stop(); renderSignIn(email); } }, "Use a different email")),
     status,
@@ -5782,6 +5804,44 @@ function planSection(info) {
 }
 
 // The account page (website only): download the data, other devices, delete the account.
+// Installing Kotozuki as an app (manifest.webmanifest). Chrome, Edge and Android offer it with
+// beforeinstallprompt, kept here for the account page's button; iPhones and iPads only through
+// Safari's Share menu.
+let installPrompt = null;
+addEventListener("beforeinstallprompt", e => { installPrompt = e; });
+addEventListener("appinstalled", () => {
+  installPrompt = null;
+  toast("Kotozuki is installed: open it from your home screen or your apps.");
+  if (location.hash === "#account") route();
+});
+
+const runningInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const appleMobile = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+function installSection() {
+  let text, action = "";
+  if (runningInstalled()) {
+    text = "You're using the Kotozuki app. It's the same account and progress as on the website.";
+  } else if (installPrompt) {
+    text = "Add Kotozuki to your home screen or your computer's apps. It opens in its own window, like any app.";
+    action = el("button", { class: "btn btn-primary", type: "button", onclick: async e => {
+      e.currentTarget.disabled = true;
+      const prompt = installPrompt;
+      installPrompt = null;  // a prompt can be shown once
+      await prompt.prompt();
+      if ((await prompt.userChoice).outcome !== "accepted") route();
+    } }, el("span", { class: "arrow" }, "Install the app"));
+  } else if (appleMobile()) {
+    text = "On iPhone or iPad: open Kotozuki in Safari, tap Share, then Add to Home Screen. In the app, sign in with the 6-digit code from the email.";
+  } else {
+    text = "Browsers that can install websites as apps (Chrome, Edge, Safari on Mac, and most phone browsers) have it in their menu: Install, or Add to Home Screen.";
+  }
+  return el("section", { class: "account-section" },
+    el("h3", {}, "The app"),
+    el("p", { class: "muted" }, text),
+    action ? el("div", { class: "btn-row account-actions" }, action) : "");
+}
+
 async function renderAccountPage() {
   const body = $("#account-body");
   const [info] = await Promise.all([api.get("/api/account"), refreshAllowance()]);
@@ -5842,6 +5902,7 @@ async function renderAccountPage() {
       el("h3", {}, "Devices"),
       devicesNote,
       el("div", { class: "btn-row account-actions" }, othersBtn)),
+    installSection(),
     el("section", { class: "account-section account-danger" },
       el("h3", {}, "Delete my account"),
       el("p", { class: "muted" }, "This deletes your account and all its data for good: progress, reviews, saved words, ",
@@ -5899,6 +5960,10 @@ async function boot() {
   syncToggles();
   route();
   document.body.classList.remove("booting");
+  // The website's offline page (sw.js). The local app runs on this computer: nothing to cover.
+  if (account.website && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(err => console.warn("No offline page:", err));
+  }
 }
 
 boot();

@@ -21,8 +21,9 @@ something may break or be unavailable for a while. We do our best to keep your p
 
 - You must be **18 or older** to make an account.
 - One account is for one person. Don't share it.
-- You sign in with links sent to your email address, so keep your email account secure. Anyone who
-  can open your email can sign in to your Kotozuki account.
+- You sign in with links and codes sent to your email address, so keep your email account secure.
+  Anyone who can open your email can sign in to your Kotozuki account. Never give the code to
+  anyone: we will never ask you for it.
 - Tell us at [TO FILL: contact email] if you think someone else has used your account.
 
 You can delete your account at any time from the Account page. We may suspend or delete an account

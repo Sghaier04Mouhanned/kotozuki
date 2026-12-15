@@ -34,6 +34,8 @@ check "public word pages" test "$(code "$site/words/n5")" = 200
 check "public kanji pages (data/dict on the server)" test "$(code "$site/kanji/n5")" = 200
 check "public grammar pages" test "$(code "$site/grammar/n5-01")" = 200
 check "sitemap lists the site's own address" sh -c "curl -s --max-time 30 '$site/sitemap.xml' | grep -q '<loc>$site/grammar</loc>'"
+check "installable: the manifest" sh -c "curl -s --max-time 20 '$site/manifest.webmanifest' | grep -q '\"start_url\": \"/\"'"
+check "installable: the offline page's service worker, this version" sh -c "curl -s --max-time 20 '$site/sw.js' | grep -q 'const VERSION = \"${commit:-}'"
 check "robots.txt points to the sitemap" sh -c "curl -s --max-time 20 '$site/robots.txt' | grep -qx 'Sitemap: $site/sitemap.xml'"
 check "study data needs signing in" test "$(code "$site/api/plan")" = 401
 check "API docs are hidden" test "$(code "$site/docs")" = 404

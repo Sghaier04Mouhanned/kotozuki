@@ -2,7 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import (account_api, auth_api, backup_api, billing, chat_api, config, credits_api, deck_api, edition, errors, furigana,
@@ -46,7 +46,7 @@ app.add_middleware(edition.LearnerDatabase)
 async def revalidate_ui_files(request, call_next):
     # Without this, browsers keep running an old app.js after an update.
     response = await call_next(request)
-    if request.url.path == "/" or request.url.path.startswith("/static/"):
+    if request.url.path in ("/", "/sw.js", "/manifest.webmanifest") or request.url.path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
@@ -89,6 +89,19 @@ if config.CLOUD:
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def manifest():
+    # What installing Kotozuki as an app uses: name, icons, colours, shortcuts.
+    return FileResponse(STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    # Served from the root so it covers the whole site; a new version (image) refreshes its cache.
+    script = (STATIC_DIR / "sw.js").read_text(encoding="utf-8").replace("__VERSION__", health_api.VERSION)
+    return Response(script, media_type="text/javascript")
 
 
 @app.get("/favicon.ico", include_in_schema=False)

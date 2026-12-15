@@ -81,6 +81,8 @@ jobs:
           curl -fs http://127.0.0.1:8000/words/n5 | grep -q '<link rel="canonical"'  # public word pages
           curl -fs http://127.0.0.1:8000/grammar/n5-01 | grep -q '<link rel="canonical"'
           curl -fs http://127.0.0.1:8000/sitemap.xml | grep -q '<loc>http://127.0.0.1:8000/grammar/n5-01</loc>'
+          curl -fs http://127.0.0.1:8000/manifest.webmanifest | grep -q '"short_name": "Kotozuki"'  # installable
+          curl -fs http://127.0.0.1:8000/sw.js | grep -q 'const VERSION = "${{ github.sha }}"'
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' http://127.0.0.1:8000/api/chats)" = 403
           curl -fs http://127.0.0.1:8000/api/health | grep -q '"version":"${{ github.sha }}"'
           # A visitor can't dodge the per-address limits by sending X-Forwarded-For: only the

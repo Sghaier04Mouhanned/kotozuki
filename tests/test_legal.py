@@ -80,6 +80,7 @@ class WhatTheyPromise(unittest.TestCase):
     def test_sign_in_and_usage_numbers(self):
         privacy = flat("privacy")
         self.assertIn(f"works once, for {accounts.LINK_MINUTES} minutes", privacy)
+        self.assertIn(f"stops working after {accounts.CODE_ATTEMPTS} wrong tries", privacy)
         self.assertIn(f"signed in for {accounts.SESSION_DAYS} days", privacy)
         self.assertIn(f"removed after {usage.KEEP_WHO_DAYS} days", privacy)
         self.assertIn(f"Backups are deleted after {offsite.KEEP_DAYS} days", privacy)

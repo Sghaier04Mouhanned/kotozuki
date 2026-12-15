@@ -44,7 +44,7 @@ class SignIn(unittest.TestCase):
         limits.LIMITER.reset()  # these tests ask for more links than one address may
         self.email = f"learner-{time.time_ns()}@example.com"
         self.sent = []
-        patcher = mock.patch.object(mailer, "send_sign_in_link", lambda email, link: self.sent.append((email, link)))
+        patcher = mock.patch.object(mailer, "send_sign_in_link", lambda email, link, code=None: self.sent.append((email, link, code)))
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -127,11 +127,56 @@ class SignIn(unittest.TestCase):
                 with mock.patch.dict(os.environ, {"TUTOR_PUBLIC_URL": "http://127.0.0.1:8002"}):
                     self.assertTrue(ask()["link"].startswith("http://127.0.0.1:8002/api/auth/verify?token="))
 
+    def code(self) -> str:
+        return self.sent[-1][2]
+
+    def type_code(self, client: TestClient, code: str, email: str | None = None):
+        return client.post("/api/auth/code", json={"email": email or self.email, "code": code})
+
+    def test_the_code_signs_in_instead_of_the_link(self):
+        asked, app_on_a_phone = browser(), browser()  # the installed app keeps its own cookies
+        link = self.request_link(asked)
+        self.assertRegex(self.code(), r"^\d{6}$")
+        r = self.type_code(app_on_a_phone, f"{self.code()[:3]} {self.code()[3:]}", self.email.upper())  # as written
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("httponly", r.headers["set-cookie"].lower())
+        self.assertEqual(app_on_a_phone.get("/api/app").json()["email"], self.email)
+        self.assertEqual(self.type_code(browser(), self.code()).status_code, 400)  # once only
+        r = browser().get(urlsplit(link).path + "?" + urlsplit(link).query)
+        self.assertEqual(r.headers["location"], "/?signin=expired")  # and the link went with it
+
+    def test_only_the_newest_code_and_a_few_tries(self):
+        client = browser()
+        self.request_link(client)
+        first = self.code()
+        self.request_link(client)
+        if first != self.code():
+            self.assertEqual(self.type_code(client, first).status_code, 400)  # an older email's code
+        wrong = f"{(int(self.code()) + 1) % 10**6:06d}"
+        for _ in range(accounts.CODE_ATTEMPTS - (first != self.code())):
+            self.assertEqual(self.type_code(client, wrong).status_code, 400)
+        self.assertEqual(self.type_code(client, self.code()).status_code, 400)  # too many wrong tries
+        self.assertFalse(client.get("/api/app").json()["signed_in"])
+        self.assertEqual(self.type_code(client, "123456", "nobody@example.com").status_code, 400)
+
+    def test_codes_expire_and_are_stored_hashed(self):
+        self.request_link(browser())
+        with accounts.connect() as conn:
+            self.assertNotIn(self.code(), [r[0] for r in conn.execute("SELECT code_hash FROM sign_in_links")])
+            conn.execute("UPDATE sign_in_links SET expires_at = ? WHERE email = ?", (time.time() - 1, self.email))
+        self.assertEqual(self.type_code(browser(), self.code()).status_code, 400)
+
+    def test_guessing_is_limited_per_network(self):
+        client = browser()
+        codes = [self.type_code(client, "000000", f"g{i}-{time.time_ns()}@example.com").status_code for i in range(11)]
+        self.assertEqual(codes[-1], 429)
+
     def test_local_edition_has_no_sign_in(self):
         with mock.patch.object(config, "CLOUD", False):
             local = TestClient(app, base_url="http://127.0.0.1:8000")
             self.assertEqual(local.post("/api/auth/request", json={"email": self.email}).status_code, 404)
             self.assertEqual(local.get("/api/auth/verify?token=x").status_code, 404)
+            self.assertEqual(local.post("/api/auth/code", json={"email": self.email, "code": "1"}).status_code, 404)
 
 
 if __name__ == "__main__":

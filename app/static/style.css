@@ -860,6 +860,9 @@ kbd {
 .signin-notice.ok { background: var(--ok-soft); color: var(--ok); }
 .signin-notice.bad { background: var(--bad-soft); color: var(--bad); }
 .signin-form { display: flex; flex-direction: column; gap: .7rem; margin-top: 1.4rem; }
+.signin-code-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem; margin: 1.1rem 0 .4rem; }
+.signin-code-label { display: flex; flex-direction: column; gap: .4rem; flex: 1 1 14rem; color: var(--muted); font-size: .92rem; }
+.signin-code { font-family: var(--mono); font-size: 1.25rem; letter-spacing: .2em; max-width: 12rem; }
 .signin-input {
   font: inherit; min-height: 44px; padding: .6rem .85rem; border-radius: 8px; outline: none;
   border: 1px solid var(--border-strong); background: var(--deep); color: var(--text);
@@ -1235,7 +1238,7 @@ kbd {
 .legal-draft { margin: 0 0 1.5rem; padding: .7rem .9rem; border-radius: 8px; background: rgba(242, 196, 92, .1); color: #f2c45c; font-size: .9rem; }
 .legal-other { margin: 2.5rem 0 0; padding-top: 1rem; border-top: 1px solid var(--border); color: var(--muted); font-size: .9rem; }
 .signin-terms { margin: .9rem 0 0; font-size: .82rem; color: var(--muted); }
-.footer-links { white-space: nowrap; }
+.footer-links a { white-space: nowrap; }  /* the list wraps between links on phones, never inside one */
 @media (max-width: 640px) {
   .legal { padding: 1.4rem 1.1rem; }
   .legal-text h1 { font-size: 1.6rem; }

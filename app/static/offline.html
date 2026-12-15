@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offline · Kotozuki</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#13111c">
+<!-- Shown by the service worker (sw.js) when a page can't load because the device is offline.
+     Everything it needs is in this file (the logo too): no fonts, no other requests. -->
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+    background: radial-gradient(ellipse at top, #241d3a 0%, #13111c 60%); color: #f7f7f8;
+    font: 16px/1.55 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 420px; text-align: center; }
+  svg { display: block; margin: 0 auto; }
+  h1 { font: 500 1.7rem/1.25 "IBM Plex Serif", Georgia, serif; margin: 18px 0 8px; }
+  p { color: #9a98a8; margin: 0 0 14px; }
+  button {
+    margin-top: 10px; padding: 10px 22px; border-radius: 999px; border: 1px solid #7d66b3;
+    background: #553f83; color: #fff; font: inherit; font-weight: 500; cursor: pointer;
+  }
+  button:hover { background: #634a97; }
+  button:focus-visible { outline: 2px solid #bf93ec; outline-offset: 2px; }
+  .jp { font-family: "Noto Sans JP", "Yu Gothic UI", "Hiragino Sans", "Meiryo", sans-serif; color: #bf93ec; }
+</style>
+</head>
+<body>
+<main>
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="72" height="72" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#16142a"/>
+        <stop offset="0.65" stop-color="#2c2448"/>
+        <stop offset="1" stop-color="#4a3360"/>
+      </linearGradient>
+      <linearGradient id="moon" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#f1e6fc"/>
+        <stop offset="1" stop-color="#bf93ec"/>
+      </linearGradient>
+      <mask id="crescent">
+        <rect width="64" height="64" fill="#fff"/>
+        <circle cx="41" cy="24" r="15" fill="#000"/>
+      </mask>
+    </defs>
+    <rect width="64" height="64" rx="15" fill="url(#sky)"/>
+    <circle cx="29" cy="34" r="18" fill="url(#moon)" mask="url(#crescent)"/>
+    <path d="M47 13 Q48.2 19.8 55 21 Q48.2 22.2 47 29 Q45.8 22.2 39 21 Q45.8 19.8 47 13 Z" fill="#f7f1fd"/>
+  </svg>
+  <h1>You're offline</h1>
+  <p>Kotozuki needs the internet: your lessons, reviews and progress are kept safe in your account, so
+    nothing is lost. It carries on by itself as soon as you're back online.</p>
+  <p class="jp" lang="ja">また後で。<span lang="en" style="color:#9a98a8">(See you later.)</span></p>
+  <button type="button" id="retry">Try again</button>
+</main>
+<script>
+  // Reload the page the learner asked for (the address bar still shows it) when the network returns.
+  document.getElementById("retry").addEventListener("click", () => location.reload());
+  addEventListener("online", () => location.reload());
+</script>
+</body>
+</html>

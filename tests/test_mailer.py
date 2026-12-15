@@ -52,7 +52,7 @@ class Base(unittest.TestCase):
 class WithResend(Base):
     def test_the_email(self):
         with self.post(answer(200, {"id": "e1"})) as post, self.assertNoLogs("kotozuki.mail"):
-            mailer.send_sign_in_link("learner@example.com", LINK)
+            mailer.send_sign_in_link("learner@example.com", LINK, "042917")
         sent = post.call_args.kwargs
         self.assertEqual(post.call_args.args[0], "https://api.resend.com/emails")
         self.assertEqual(sent["headers"]["Authorization"], "Bearer re_test_key")
@@ -63,6 +63,8 @@ class WithResend(Base):
         self.assertIn("works once, for 15 minutes", message["text"])
         self.assertIn('href="https://kotozuki.test/api/auth/verify?token=abc&amp;x=&lt;1&gt;"', message["html"])
         self.assertNotIn("<1>", message["html"])
+        self.assertIn("type this code in Kotozuki: 042 917", message["text"])  # for the installed app
+        self.assertIn(">042 917</span>", message["html"])
 
     def test_a_chosen_sender(self):
         with mock.patch.dict(os.environ, {"TUTOR_MAIL_FROM": "Kotozuki <hello@kotozuki.test>"}), \

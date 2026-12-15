@@ -137,6 +137,8 @@ def page(request: Request, *, title: str, description: str, path: str, body: str
 <meta property="og:url" content="{e(canonical)}">
 <meta name="theme-color" content="#13111c">
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/pages.css">
 <script type="application/ld+json">{breadcrumbs}</script>
 </head>

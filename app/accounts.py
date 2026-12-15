@@ -29,6 +29,7 @@ SESSION_COOKIE = "kotozuki_session"
 SESSION_DAYS = 30
 LINK_MINUTES = 15
 LINKS_PER_HOUR = 5  # per email address; more requests are accepted but send nothing
+CODE_ATTEMPTS = 5   # wrong codes before a link's code stops working (the link itself still works)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -47,13 +48,17 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
 
--- Sign-in links sent by email: single use (used_at), short-lived (expires_at).
+-- Sign-in links sent by email: single use (used_at), short-lived (expires_at). The email also
+-- has a 6-digit code for typing into an installed app, which on iPhones keeps its cookies apart
+-- from the browser the link opens in; attempts counts wrong codes.
 CREATE TABLE IF NOT EXISTS sign_in_links (
     token_hash  TEXT    PRIMARY KEY,
     email       TEXT    NOT NULL COLLATE NOCASE,
     created_at  REAL    NOT NULL,
     expires_at  REAL    NOT NULL,
-    used_at     REAL
+    used_at     REAL,
+    code_hash   TEXT,
+    attempts    INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_sign_in_links_email ON sign_in_links (email, created_at);
 
@@ -126,6 +131,10 @@ def _upgrade(conn: sqlite3.Connection) -> None:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(users)")}
     if "plan" not in columns:
         conn.execute("ALTER TABLE users ADD COLUMN plan TEXT NOT NULL DEFAULT 'free'")
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(sign_in_links)")}
+    if "code_hash" not in columns:
+        conn.execute("ALTER TABLE sign_in_links ADD COLUMN code_hash TEXT")
+        conn.execute("ALTER TABLE sign_in_links ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
 
 
 def _hash(token: str) -> str:
@@ -215,9 +224,10 @@ def delete_user(user_id: int) -> None:
             log.warning("Could not delete %s: %s", leftover, e)
 
 
-def create_sign_in_link(email: str) -> str | None:
-    """A token for a sign-in link to `email`, or None when this address already had
-    LINKS_PER_HOUR links in the last hour (so nobody can flood an inbox)."""
+def create_sign_in_link(email: str) -> tuple[str, str] | None:
+    """(token, code) for a sign-in email to `email`: the link's token and the 6-digit code that
+    can be typed instead. None when this address already had LINKS_PER_HOUR links in the last
+    hour (so nobody can flood an inbox)."""
     email, now = email.strip().lower(), time.time()
     with connect() as conn:
         conn.execute("DELETE FROM sign_in_links WHERE expires_at < ?", (now - 86400,))
@@ -225,10 +235,10 @@ def create_sign_in_link(email: str) -> str | None:
                               (email, now - 3600)).fetchone()[0]
         if recent >= LINKS_PER_HOUR:
             return None
-        token = secrets.token_urlsafe(32)
-        conn.execute("INSERT INTO sign_in_links (token_hash, email, created_at, expires_at) VALUES (?, ?, ?, ?)",
-                     (_hash(token), email, now, now + LINK_MINUTES * 60))
-    return token
+        token, code = secrets.token_urlsafe(32), f"{secrets.randbelow(10**6):06d}"
+        conn.execute("INSERT INTO sign_in_links (token_hash, email, created_at, expires_at, code_hash) "
+                     "VALUES (?, ?, ?, ?, ?)", (_hash(token), email, now, now + LINK_MINUTES * 60, _hash(code)))
+    return token, code
 
 
 def redeem_sign_in_link(token: str | None) -> int | None:
@@ -240,6 +250,26 @@ def redeem_sign_in_link(token: str | None) -> int | None:
     with connect() as conn:
         used = conn.execute("UPDATE sign_in_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL "
                             "AND expires_at > ? RETURNING email", (now, _hash(token), now)).fetchone()
+    return find_or_create_user(used["email"]) if used else None
+
+
+def redeem_sign_in_code(email: str, code: str) -> int | None:
+    """The learner for the code in the newest sign-in email to `email`, while that link is unused
+    and unexpired; the link is then used up. Only the newest email's code counts, and after
+    CODE_ATTEMPTS wrong codes it stops working, so guessing gets a handful of tries per email
+    (and emails are limited to LINKS_PER_HOUR)."""
+    email, code, now = email.strip().lower(), "".join(code.split()), time.time()
+    with connect() as conn:
+        newest = conn.execute("SELECT token_hash, code_hash, used_at, expires_at, attempts FROM sign_in_links "
+                              "WHERE email = ? ORDER BY created_at DESC LIMIT 1", (email,)).fetchone()
+        if (newest is None or newest["code_hash"] is None or newest["used_at"] is not None
+                or newest["expires_at"] <= now or newest["attempts"] >= CODE_ATTEMPTS):
+            return None
+        if not (len(code) == 6 and code.isdigit() and hmac.compare_digest(_hash(code), newest["code_hash"])):
+            conn.execute("UPDATE sign_in_links SET attempts = attempts + 1 WHERE token_hash = ?", (newest["token_hash"],))
+            return None
+        used = conn.execute("UPDATE sign_in_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL RETURNING email",
+                            (now, newest["token_hash"])).fetchone()
     return find_or_create_user(used["email"]) if used else None
 
 

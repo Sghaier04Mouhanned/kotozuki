@@ -5,6 +5,9 @@
     GET  /api/auth/verify?token=...     the link itself: starts a session, sets the cookie and
                                         goes to the app with ?signin=done, which shows the
                                         address now signed in (or back with ?signin=expired)
+    POST /api/auth/code  {"email", "code"}  the email's 6-digit code instead of the link: for an
+                                        installed app on an iPhone, whose cookies aren't the
+                                        browser's the link opens in; starts a session the same way
     POST /api/auth/logout               ends the session and clears the cookie
 
 The local edition has nothing to sign in to: these routes answer 404 there.
@@ -62,15 +65,16 @@ def request_link(body: SignInRequest, request: Request):
     email = body.email.strip()
     if not _EMAIL.match(email):
         raise HTTPException(400, "That doesn't look like an email address.")
-    token = accounts.create_sign_in_link(email)
-    if not token:
+    created = accounts.create_sign_in_link(email)
+    if not created:
         return {"ok": True, "message": SENT}
+    token, code = created
     link = f"{public_url(request)}/api/auth/verify?token={token}"
     try:
-        mailer.send_sign_in_link(email, link)
+        mailer.send_sign_in_link(email, link, code)
     except mailer.MailError:
         raise HTTPException(503, "We couldn't send the email just now. Please try again in a few minutes.") from None
-    return {"ok": True, "message": SENT, **({"link": link} if _link_on_page() else {})}
+    return {"ok": True, "message": SENT, **({"link": link, "code": code} if _link_on_page() else {})}
 
 
 @router.get("/verify", dependencies=[Depends(website_only), limits.limit("signin-link")])
@@ -78,11 +82,28 @@ def verify(token: str = ""):
     user = accounts.redeem_sign_in_link(token[:100])
     if user is None:
         return RedirectResponse("/?signin=expired", status_code=303)
-    response = RedirectResponse("/?signin=done", status_code=303)
+    return _start(RedirectResponse("/?signin=done", status_code=303), user)
+
+
+def _start(response, user: int):
+    """Sign this browser in: a new session in an HttpOnly cookie."""
     response.set_cookie(accounts.SESSION_COOKIE, accounts.start_session(user),
                         max_age=accounts.SESSION_DAYS * 86400, path="/",
                         httponly=True, samesite="lax", secure=_secure_cookie())
     return response
+
+
+class CodeSignIn(BaseModel):
+    email: str = Field(max_length=254)
+    code: str = Field(max_length=20)
+
+
+@router.post("/code", dependencies=[Depends(website_only), limits.limit("signin-code")])
+def sign_in_with_code(body: CodeSignIn):
+    user = accounts.redeem_sign_in_code(body.email, body.code)
+    if user is None:
+        raise HTTPException(400, "That code isn't right, or it has expired. Check the newest email, or send another.")
+    return _start(JSONResponse({"ok": True}), user)
 
 
 @router.post("/logout", dependencies=[Depends(website_only)])
