@@ -20,7 +20,7 @@ _TMP, _paths_on, _paths_off = isolate("pages")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import config, dictionary, furigana, kanji, lessons, pages, words  # noqa: E402
+from app import config, credits, dictionary, furigana, kanji, lessons, pages, words  # noqa: E402
 from app.main import app  # noqa: E402
 
 SITE = "https://kotozuki.test"
@@ -98,6 +98,10 @@ class Visitors(Base):
             r = self.get(path, 404)
             self.assertIn('<meta name="robots" content="noindex">', r.text)
             self.assertNotIn("cache-control", r.headers)
+
+    def test_every_page_links_its_source_code(self):  # the AGPL: users of the website are offered it
+        for path in ("/", "/kanji", "/grammar/n5-01"):
+            self.assertIn(f'href="{credits.SOURCE}"', self.get(path, 200).text, path)
 
     def test_what_a_visitor_types_is_escaped(self):
         r = self.get("/words/" + quote('<img src=x onerror="alert(1)">'), 404)

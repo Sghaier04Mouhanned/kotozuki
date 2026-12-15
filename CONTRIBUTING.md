@@ -5,6 +5,7 @@ Thank you for helping. The most useful contributions are often small:
 - **Wrong Japanese**: a reading, furigana, translation or example that is wrong or unnatural
 - **Wrong voice**: VOICEVOX reading a word the wrong way (雨が降りました said as おりました)
 - **Bugs**: something broken, with the steps to see it and your browser
+- **Security problems**: never in a public issue; report them privately as [SECURITY.md](SECURITY.md) explains
 - **Content**: new lessons, reading passages, listening items or grammar questions
 
 For a small fix, open a pull request directly. For anything bigger (a new feature, a new kind

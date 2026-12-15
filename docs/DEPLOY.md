@@ -74,8 +74,8 @@ adds swap, turns off password sign-in over SSH, and creates the user `deploy` wi
    scp -r data/dict data/kanjivg data/audio deploy@SERVER:kotozuki/data/
    ```
 
-3. Start it. While the repository is private, the image needs a GitHub token that can read
-   packages (GitHub → Settings → Developer settings → Personal access tokens → classic, scope
+3. Start it. The image is private (GitHub keeps it private when the repository becomes public),
+   so the server needs a GitHub token that can read packages (GitHub → Settings → Developer settings → Personal access tokens → classic, scope
    `read:packages`):
 
    ```bash
@@ -153,7 +153,7 @@ image with the run's own short-lived token, so no GitHub token stays on the serv
    Environments → production you can require your approval before each deploy.
 
 Going back by hand to an earlier version: `bash kotozuki/deploy/deploy.sh sha-<7 characters>`
-(after `docker login ghcr.io` while the repository is private). Images of the last week stay
+(after `docker login ghcr.io`, as the image is private). Images of the last week stay
 on the server.
 
 ## 6. Selling Plus with Polar (You)

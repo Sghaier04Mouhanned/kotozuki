@@ -30,7 +30,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
-from . import furigana, kanji, lessons, words
+from . import credits, furigana, kanji, lessons, words
 from .auth_api import public_url
 from .kanji_api import _ordered as kanji_in_order
 from .words_api import _ruby_parts
@@ -156,7 +156,7 @@ def page(request: Request, *, title: str, description: str, path: str, body: str
   from KanjiVG, © Ulrich Apel (CC BY-SA 3.0) · JLPT lists by Jonathan Waller (CC BY). These pages may be shared
   under the same licences.</p>
   <p><a href="/">Kotozuki</a> · <a href="/#privacy">Privacy</a> · <a href="/#terms">Terms</a> ·
-  <a href="/#credits">Credits &amp; licences</a></p>
+  <a href="/#credits">Credits &amp; licences</a> · <a href="{e(credits.SOURCE)}">Source code</a></p>
 </footer>
 </body>
 </html>

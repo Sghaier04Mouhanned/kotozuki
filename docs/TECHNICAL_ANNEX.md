@@ -8,12 +8,12 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.21 |
-| **Document date** | 8 December 2026 |
-| **Code baseline** | branch `main`, commit `c87b96b` ("Run the same code as the local app or as the website") |
-| **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (private at the time of writing; AGPL-3.0) |
+| **Document version** | 1.22 |
+| **Document date** | 15 December 2026 (first issue 4 December 2026) |
+| **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22); first issue written from commit `c87b96b` |
+| **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
 | **Intended audience** | Software engineers, technical leads, contributors and future maintainers |
-| **Status of the system** | Local edition in daily use; website edition implemented as groundwork (no sign-in flow, not deployed) |
+| **Status of the system** | Local edition in daily use; website edition complete for its beta (sign-in, accounts, plans and Polar payments, limits, backups, logs, public study pages, installable app), waiting for the operator's server, domain and accounts to go live (`docs/DEPLOY.md`) |
 <!-- /cover -->
 
 ## Document control
@@ -42,6 +42,7 @@
 | 1.19 | 2026-12-14 | Project maintainer | Public kanji and word pages for visitors and search engines (`app/pages.py`, `static/pages.css`): `/kanji`, `/kanji/{level}`, `/kanji/{kanji}`, `/words`, `/words/{level}` (400 words a page), `/words/{written form}`, plain HTML without JavaScript, canonical address, description and breadcrumb data, cached an hour, linking into the app; the app remembers a signed-out visitor's destination until they have signed in; log lines are ASCII-only JSON; Articles 1, 2, 3, 14, 15 and 16 updated. |
 | 1.20 | 2026-12-14 | Project maintainer | Public grammar pages from the lessons (`/grammar`, `/grammar/{level}`, `/grammar/{lesson id}`), linked from word and kanji pages; `/sitemap.xml` (every public page, about 10,200) and `/robots.txt`; the analyzer (one MeCab tagger per thread) and the JMdict connection (one per thread) made safe for concurrent requests, after a full crawl of the sitemap showed failures and a test showed wrong furigana under load; Articles 1, 2, 3, 9, 15 and 16 updated. |
 | 1.21 | 2026-12-15 | Project maintainer | Installable app: web app manifest (`/manifest.webmanifest`: name, colours, icons in 192, 512 and maskable 512, shortcuts to Review, Sensei and Lessons), Apple touch icon, icons drawn from the logo by `docs/tools/make_icons.py`; a service worker (`/sw.js`, website only) that shows a self-contained offline page when a page can't load and touches nothing else; an "Install the app" section on the account page; a 6-digit code in the sign-in email (`POST /api/auth/code`), because an app installed on an iPhone keeps its own cookies and the link opens in Safari; footer links wrap on phones; Articles 1, 2, 3, 5, 6, 7, 11 and 15 updated. |
+| 1.22 | 2026-12-15 | Project maintainer | Final check before launch, against the code: cover and status brought up to date; the website edition is Implemented (Articles 1.1, 1.2), its operator an actor, its proxy implemented (Figure 4); environments (2.7); `GET /api/health` added to the endpoint summary (104 routes, not 95); front-end sizes (3.8); Article 15.1 (repository public from launch, history size); limitations, debt and next steps (Article 17); a **Source code** link in the footer of the app and of every public page, as the AGPL asks of a website (tested); the signed-out top bar keeps **Sign in** on the right at desktop widths (it took the middle column once the menu was hidden); the hero's back cloud layer no longer shows a straight edge where its highest puffs were clipped; `SECURITY.md`, `docs/LAUNCH.md` (launch posts and checklist), `docs/screenshots/`; `tests/test_annex.py` now checks that every route is documented, that every file the annex names exists and that the version is the same everywhere. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -196,7 +197,7 @@ Kotozuki is a Japanese-language tutor that runs in a web browser and prepares an
 The system is a single Python web application (FastAPI) that serves a static single-page front end and a JSON API. It runs in two editions from one codebase:
 
 - **Local edition** (default, **Implemented**): one learner on their own computer. All progress is stored in one SQLite file (`data/tutor.db`). Optional local components (VOICEVOX speech synthesis, Whisper speech recognition, Ollama language models) run on the same machine.
-- **Website edition** (`TUTOR_MODE=cloud`, **Partial**): many learners on one server, each with a private SQLite database selected per request from a session cookie. Request routing, session storage and the lock-down of local-only settings are implemented and tested; the sign-in flow, hosting and payments are **Planned**.
+- **Website edition** (`TUTOR_MODE=cloud`, **Implemented**): many learners on one server, each with a private SQLite database selected per request from a session cookie. Email sign-in, accounts, limits, plans and payments, backups, logs, public study pages and the installable app are implemented and tested; the deployment code is ready (Article 15) and the site goes live once the operator has rented the server and opened the accounts it needs (`docs/DEPLOY.md`).
 
 The intended commercial model is freemium: all study features free, Sensei (chat, Talk mode and AI-written stories) as the paid feature. Plans and their daily allowances are implemented since v1.9 (a free daily taste, the full allowance on Plus). Plus costs US$9 a month or US$90 a year (`membership.PRICES`, v1.12), shown on the landing page and the upgrade card; since v1.18 it is sold through Polar as merchant of record (Article 10.6), switched on by the operator's `POLAR_*` settings.
 
@@ -224,7 +225,7 @@ The intended commercial model is freemium: all study features free, Sensei (chat
 | Speech synthesis | Natural Japanese voices from a local VOICEVOX engine, cached on disk; fixed content pre-rendered to MP3 so it plays without the engine | `app/tts.py`, `app/tts_api.py`, `app/audio.py` | Implemented (optional) |
 | Backups | Daily database copies, download and restore | `app/backup_api.py` | Implemented (local edition) |
 | Off-site backups | Nightly encrypted copies of the website's data, kept 30 days, weekly restore drill | `app/offsite.py`, `docs/RESTORE.md` | Implemented (website, v1.15) |
-| Two editions | Same code as local app or multi-learner website | `app/edition.py`, `app/accounts.py`, `app/db.py` | Partial |
+| Two editions | Same code as local app or multi-learner website | `app/edition.py`, `app/accounts.py`, `app/db.py` | Implemented (website not yet live) |
 | Plans and billing | Free and Plus plans with daily AI allowances; Plus sold through Polar | `app/membership.py`, `app/usage.py`, `app/billing.py` | Implemented (v1.18; live once the operator sets up Polar) |
 | Installable app | Add Kotozuki to a phone's home screen or a computer's apps; an offline page when there is no connection | `app/static/manifest.webmanifest`, `app/static/sw.js`, `app/static/offline.html` | Implemented (v1.21, website) |
 | Public study pages | A page for every JLPT kanji, word and grammar lesson, readable without an account or JavaScript, with a sitemap for search engines | `app/pages.py`, `app/static/pages.css` | Implemented (v1.19, grammar and sitemap v1.20) |
@@ -313,7 +314,7 @@ flowchart LR
 |---|---|---|
 | Learner | Human, end user | Uses the single-page app in a browser; in the website edition, identified by a session cookie. |
 | Maintainer / content author | Human, internal | Edits content modules and runs the self-checks (`python -m app.lessons`, etc.); installs optional engines and dictionaries. |
-| Website operator | Human, internal (Planned) | Will run the website edition, hold the server's API keys and back up `data/`. |
+| Website operator | Human, internal | Runs the website edition (`docs/DEPLOY.md`): holds the server's keys and the Gemini, Resend, Polar and storage accounts, watches errors, costs and backups, rehearses restores (`docs/RESTORE.md`), refunds in Polar. |
 | Google Gemini API | External service | Text generation for Sensei, Talk and stories over HTTPS (OpenAI-compatible endpoint); on the website also the transcription of Talk turns. |
 | Browser speech recognition | External service (browser) | Web Speech API used by the website's 🎤 buttons; the browser sends the sound to its maker's service (Google for Chrome, Microsoft for Edge, Apple or on-device for Safari). Firefox has none: Whisper is used if the server has the model. |
 | Ollama | Local service (optional) | Local language models over HTTP on port 11434 (local edition). |
@@ -407,13 +408,13 @@ The website edition is selected with `TUTOR_MODE=cloud` (`app/config.py`). In co
 
 Only Caddy publishes ports; the app and VOICEVOX are reachable only on the Compose network. Settings come from `.env` on the server (`DOMAIN`, `GEMINI_API_KEY`, `RESEND_API_KEY`, `RESTIC_*` and the storage keys). The Whisper model is not downloaded by website visitors (Article 8.4); the operator installs it into `data/models` once. The server (Hetzner, Germany, x86 with 4 vCPU and 8 GB) is prepared once with `deploy/setup-server.sh` (Docker, unattended security updates, `ufw` allowing SSH, HTTP and HTTPS, 2 GB swap, key-only SSH, the user `deploy`, `~/kotozuki/data` owned by uid 1000) and then updated by CD (Article 15); `docs/DEPLOY.md` lists the operator's steps. Renting it is the operator's step and has not happened yet (v1.16). Figure 4 shows the request routing inside the app.
 
-*Figure 4 — Website edition: per-request database selection (implemented) inside a planned host.*
+*Figure 4 — Website edition: per-request database selection behind Caddy.*
 
 ```mermaid
 flowchart LR
   L1["Learner A browser"] -- "cookie kotozuki_session=…" --> RP
   L2["Learner B browser"] -- "cookie" --> RP
-  RP["Reverse proxy + TLS<br/>(Planned)"] --> MW
+  RP["Caddy: HTTPS, headers<br/>(Implemented)"] --> MW
   subgraph APP["FastAPI app, TUTOR_MODE=cloud (Implemented)"]
     MW["LearnerDatabase middleware"] -- "sha256(token) lookup" --> ACC[("data/accounts.db<br/>users · sessions")]
     MW -- "contextvar = users/A.db" --> RT["Routers → connect()"]
@@ -486,7 +487,7 @@ All runtime data lives under `data/`, which is excluded from version control (`.
 
 ### 2.7 Environments
 
-Only a development environment exists: the maintainer's PC, which is also the production environment of the local edition. There is no staging or production server and no deployment pipeline yet; environment-specific configuration is `.env` (and, for the website, the Compose file of Article 2.3). Tests run against temporary directories (`tests/test_editions.py`), and manual testing uses a scratch database through `TUTOR_DB_PATH`. The production server is set up following `docs/DEPLOY.md` and updated by CD (Article 15); there is no separate staging environment.
+Two environments: the maintainer's PC, for development and as the local edition's production, and the website's server (production, set up following `docs/DEPLOY.md` and updated by CD, Article 15). There is no separate staging server: changes are tried first on a scratch website on the PC (`TUTOR_MODE=cloud` with a scratch `TUTOR_DATA_DIR`, `TUTOR_COOKIE_SECURE=0`), in CI's Docker smoke tests, and for payments in Polar's sandbox (`POLAR_SANDBOX=1`). Environment-specific configuration is `.env` (and, for the website, the Compose file of Article 2.3). Tests run against temporary directories (`tests/support.py`), and manual testing of the local edition uses a scratch database through `TUTOR_DB_PATH`.
 
 ## Article 3 — Detailed Component and Module Specifications
 
@@ -626,9 +627,9 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 
 | File | Lines | Role |
 |---|---|---|
-| `app/static/index.html` | 331 | Shell: top bar (with the website's account slot), 21 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
-| `app/static/app.js` | 5,446 | All behaviour: 147 top-level functions in 29 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
-| `app/static/style.css` | 1,139 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
+| `app/static/index.html` | 369 | Shell: top bar (with the website's account slot), 21 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
+| `app/static/app.js` | 5,969 | All behaviour: 162 top-level functions in 32 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
+| `app/static/style.css` | 1,256 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 | `app/static/manifest.webmanifest` | 27 | Installing as an app (v1.21): name, colours, icons, shortcuts |
 | `app/static/sw.js` | 37 | Service worker (v1.21): the offline page for page loads that fail; nothing else |
@@ -1333,13 +1334,14 @@ sequenceDiagram
 
 ### 6.3 Endpoint summary
 
-The following tables list all 95 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
+The following tables list all 104 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
 
 *Table 28 — Platform, credits and Sensei (`app/edition.py`, `app/credits_api.py`, `app/chat_api.py`).*
 
 | Method | Path | Handler | Purpose | Website |
 |---|---|---|---|---|
 | GET | `/api/app` | `edition.app_info` | `{"edition": "local"\|"website", "signed_in": bool, "email": str\|null}` | Public |
+| GET | `/api/health` | `health_api.health` | Essential checks (databases, data folder writable, free space) and reports that never fail it (VOICEVOX, Gemini key, recordings, dictionaries, Whisper, last backup, errors in 24 h, image version); `200` `ok` or `degraded`, `503` `failing`; `no-store` (Article 14) | Public |
 | POST | `/api/auth/request` | `auth_api.request_link` | Email a sign-in link `{email}`; same answer whether or not the address has an account; 404 locally | Public |
 | GET | `/api/auth/verify?token=` | `auth_api.verify` | The emailed link: start a session, set the cookie, `303` to `/?signin=done` (or `/?signin=expired`); 404 locally | Public |
 | POST | `/api/auth/code` | `auth_api.sign_in_with_code` | `{email, code}`: the 6-digit code of the newest email instead of the link (v1.21); `200` with the session cookie, `400` when wrong, used, expired or after 5 wrong tries; 404 locally | Public |
@@ -1980,7 +1982,7 @@ Counts live in process memory (cleared by a restart, one process assumed). Behin
 | # | Finding | Risk | Recommendation |
 |---|---|---|---|
 | S0 | Cross-site requests to the local server: a page in the learner's browser can send simple requests to `127.0.0.1:8000`, e.g. `POST /api/backup/restore/{name}` (restore an older daily copy) or `POST /api/backup/restore` with a crafted database body; body-less routes such as `POST /api/chats` also run. A safety copy is saved before any restore. Some browsers now restrict public pages from reaching local addresses, but this cannot be relied on | High (local edition): progress replaced or rolled back | **Fixed in v1.1** by `security.RequestGuard` (`Origin`, `Sec-Fetch-Site` and `Host` checks) |
-| S1 | No rate limiting on AI, speech, synthesis and pitch routes | Cost and CPU exhaustion on the website | **Fixed in v1.7** (per-learner and per-address limits, Article 11.6); daily usage caps Planned (Day 7) |
+| S1 | No rate limiting on AI, speech, synthesis and pitch routes | Cost and CPU exhaustion on the website | **Fixed in v1.7** (per-learner and per-address limits, Article 11.6); daily usage caps since v1.8 (Article 10.6) |
 | S2 | API docs public in production | Information disclosure | **Fixed in v1.1**: disabled when `TUTOR_MODE=cloud` |
 | S3 | Cookie attributes and CSRF strategy | Session theft or forged writes | **Fixed in v1.3**: `HttpOnly; Secure; SameSite=Lax` cookie and `Origin` checks |
 | S4 | `GET /api/tts` synthesises arbitrary text (≤ 300 chars) | CPU abuse; cache growth | New audio is rate-limited since v1.7 and needs a session on the website; cache eviction still Proposed |
@@ -2104,7 +2106,7 @@ Done since this article was first written: JSON logs, AI usage records, error tr
 
 ### 15.1 Version control
 
-The code is in a Git repository hosted on GitHub (`Sghaier04Mouhanned/kotozuki`, private). Work happens on a single branch, `main`; there are no feature branches, pull requests or tags. At the baseline the history has 68 commits since 2026-11-20. Commit messages are imperative summaries with explanatory bodies; every change is committed and pushed after verification. `.gitattributes` normalises text files to LF (CRLF for `.bat`). The repository is licensed under the GNU AGPL-3.0 (`LICENSE`); `CONTRIBUTING.md` describes setup, checks and conventions; `CREDITS.md` lists third-party data, software and voices.
+The code is in a Git repository hosted on GitHub (`Sghaier04Mouhanned/kotozuki`), private while the website was built and public from launch. Work happens on a single branch, `main`; there are no feature branches or tags, and outside contributions arrive as pull requests that need a green CI run (`CONTRIBUTING.md`). On 15 December 2026 the history has 97 commits since 2026-11-20. Security problems are reported privately, through GitHub's private vulnerability reporting (`SECURITY.md`), never in a public issue. Commit messages are imperative summaries with explanatory bodies; every change is committed and pushed after verification. `.gitattributes` normalises text files to LF (CRLF for `.bat`). The repository is licensed under the GNU AGPL-3.0 (`LICENSE`); since the website lets people use the program over a network, the footer of the app and of every public page links the source code (`credits.SOURCE`); `CONTRIBUTING.md` describes setup, checks and conventions; `CREDITS.md` lists third-party data, software and voices.
 
 ### 15.2 Build and release
 
@@ -2140,7 +2142,7 @@ flowchart TB
 | `docker` (after `test`) | `docker build` with the commit as `KOTOZUKI_VERSION`; run the image with `TUTOR_MODE=cloud`; check `/api/app` reports `website`, `/` is served, `/api/plan` returns `401`, `/docs` returns `404`, `/words/n5` and `/grammar/n5-01` are pages with a canonical address, the sitemap lists `/grammar/n5-01`, a cross-site `POST` returns `403`, `/api/health` reports the commit, a made-up `X-Forwarded-For` doesn't dodge the sign-in limit, and the container becomes `healthy`; print the container log; on a push to `main`, sign in to `ghcr.io` with the workflow's token and push the image as `latest` and `sha-<7 characters>` | The image does not build or start, any check above fails, or the push fails |
 | `deploy` (after `docker`, push to `main` only, skipped until the repository variable `DEPLOY_HOST` is set; environment `production`, one at a time) | Write the SSH key (`DEPLOY_SSH_KEY` secret) and the server's host key (`DEPLOY_KNOWN_HOSTS`); `scp` `docker-compose.yml` and `deploy/` to `~/kotozuki`; `docker login ghcr.io` on the server with the run's token piped over SSH; `bash kotozuki/deploy/deploy.sh sha-<7>`; `docker logout`; `deploy/smoke.sh SITE_URL <commit>` from the runner | The server can't be reached, the new image isn't healthy or doesn't report the commit (the server is back on the previous image), or a live check fails |
 
-The content checks need no downloaded dictionaries, so CI runs them on a clean machine. The published image is private while the repository is (a server signs in with `docker login ghcr.io` and a token that can read packages); the deploy job lets the server pull with the run's own token, which expires with the run, so no GitHub token stays on the server. `deploy/deploy.sh` exports `KOTOZUKI_IMAGE=ghcr.io/…:<tag>`, runs `docker compose pull` and `up -d --remove-orphans --wait --wait-timeout 180`, asks `/api/health` inside the app container, and requires the commit as `version` (for a `sha-` tag) or a status other than `failing`; on success it records the tag in `deploy/.deployed` and prunes images older than a week, otherwise it prints the app's log and starts the recorded previous tag again. Both paths, and the smoke test, were exercised against a local registry and the full Compose stack (v1.16).
+The content checks need no downloaded dictionaries, so CI runs them on a clean machine. The published image is private (GitHub keeps a package private when its repository becomes public, until its own visibility is changed) (a server signs in with `docker login ghcr.io` and a token that can read packages); the deploy job lets the server pull with the run's own token, which expires with the run, so no GitHub token stays on the server. `deploy/deploy.sh` exports `KOTOZUKI_IMAGE=ghcr.io/…:<tag>`, runs `docker compose pull` and `up -d --remove-orphans --wait --wait-timeout 180`, asks `/api/health` inside the app container, and requires the commit as `version` (for a `sha-` tag) or a status other than `failing`; on success it records the tag in `deploy/.deployed` and prunes images older than a week, otherwise it prints the app's log and starts the recorded previous tag again. Both paths, and the smoke test, were exercised against a local registry and the full Compose stack (v1.16).
 
 ### 15.4 Deployment, migrations and rollback
 
@@ -2205,7 +2207,7 @@ None of these caches holds learner data, which matters for the website edition: 
 
 ### 17.1 Existing limitations
 
-1. **Website edition is incomplete.** Sign-in, sign-out and account deletion exist (Article 7); billing, usage limits, real email sending and the hosted deployment do not (Articles 7.3, 10.6).
+1. **The website has not run in production yet.** Everything its beta needs is implemented and tested (locally, in CI and in Docker), but real email (Resend), real payments (Polar's sandbox first), off-site backups to the chosen storage and installing on real phones are first tried on the live server (`docs/DEPLOY.md`, `deploy/smoke.sh`); fixing what the beta shows waits for it (roadmap Day 16).
 2. **Sensei's profile questions are few.** Since v1.6 each learner's answers (`app/profile.py`) replace the built-in learner; the questionnaire covers starting point, reasons, JLPT goal and interests only (no first language, no study time), and explanations are always in English.
 3. **Windows-specific engine management.** `tts._executable` looks for `run.exe` and `_kill_with_us` uses Windows job objects; other platforms must run VOICEVOX separately and set `VOICEVOX_URL`.
 4. **Mock timer is client-side.** Elapsed time is reported by the browser and not enforced.
@@ -2219,9 +2221,9 @@ None of these caches holds learner data, which matters for the website edition: 
 
 | Item | Impact | Suggested direction |
 |---|---|---|
-| `app/static/app.js` is a single 5,446-line file | Harder navigation and review | Split into ES modules per view (still no build step) |
+| `app/static/app.js` is a single 5,969-line file | Harder navigation and review | Split into ES modules per view (still no build step) |
 | Responses are untyped dictionaries | No generated client types; API drift possible | Pydantic response models for stable routes |
-| Logging by `print` | No diagnosis in production | `logging` with structured output |
+| Logging by `print` | No diagnosis in production | Done in v1.17: `logging` with one JSON line per event (`app/logs.py`) |
 | Backup routes tied to `DB_PATH` in the local edition | Website backup needs a separate design | Done in v1.15: `app/offsite.py` |
 | Migrations are additive only | Renames and type changes need manual scripts | A numbered migration list with a schema version |
 | Large content modules (`reading.py` 5,538 lines, `listening.py` 4,769) | Slow reviews of content changes | Move content to data files (JSON/TOML) with schema checks |
@@ -2239,13 +2241,14 @@ None of these caches holds learner data, which matters for the website edition: 
 
 ### 17.4 Proposed improvements and future evolution
 
-The product plan defines the next steps; none of them is implemented at the baseline.
+The product plan defines the next steps. Steps 2 to 4 are implemented, except the hosting itself and the native-speaker review.
 
 | Step | Content | Status |
 |---|---|---|
-| 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Partial: sign-in, signed-out experience, landing page and privacy and terms drafts done (operator details to fill in, legal review pending); hosting Planned |
+| 2 | Email-link sign-in (possibly Google), signed-out experience, landing page, privacy and terms pages, hosted free beta | Implemented except Google sign-in (not planned for the beta) and the hosting: the deployment code is ready (v1.16) and waits for the operator's server; the legal texts wait for the operator's details and a lawyer's review |
 | 3 | Sensei paywall via a merchant of record (Polar or Paddle), usage metering and fair-use limits, free taste of Sensei | Implemented (v1.18): metering, limits, plans, the free taste and Polar payments; live once Polar is set up |
-| 4 | Server-rendered SEO pages for kanji, words and grammar; installable PWA; native-speaker content review | Planned |
+| 4 | Server-rendered SEO pages for kanji, words and grammar; installable PWA; native-speaker content review | Implemented (v1.19–v1.21), except the native-speaker review (Planned) |
+| 5 | Sensei's whiteboard: answers drawn step by step while Sensei speaks (premium) | Planned (roadmap Days 22–24) |
 | — | Repeatable AI evaluation set (see `docs/ROADMAP.md` for the day-by-day plan) | Proposed |
 
 Architecturally, the per-learner database design is expected to carry the website through its beta on one server. If the service outgrows one machine, the natural evolution is to partition learners across servers by id, move audio generation and speech recognition to separate services or to the client, and keep the accounts store as the only shared database.
@@ -2379,13 +2382,13 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── billing.py                      Plus payments with Polar: checkout, webhook, portal
 │   ├── logs.py, errors.py              JSON logs, error tracking (website)
 │   ├── pages.py                        public kanji, word and grammar pages, sitemap, robots.txt
-│   └── static/            index.html, app.js, style.css, pages.css, logo.svg, manifest.webmanifest, sw.js, offline.html, icons/
 │   ├── health_api.py                   /api/health
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_pages.py, test_install.py, test_kana_writing.py (python -m unittest)
+│   └── static/            index.html, app.js, style.css, pages.css, logo.svg, manifest.webmanifest, sw.js, offline.html, icons/
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_pages.py, test_install.py, test_annex.py, test_kana_writing.py; support.py (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example
-└── README.md, CONTRIBUTING.md, CREDITS.md, LICENSE (AGPL-3.0)
+└── README.md, CONTRIBUTING.md, CREDITS.md, SECURITY.md, LICENSE (AGPL-3.0)
 ```
 
 ### Appendix E — Architectural decision records

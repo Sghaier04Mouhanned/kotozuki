@@ -1,7 +1,7 @@
 flowchart LR
   L1["Learner A browser"] -- "cookie kotozuki_session=…" --> RP
   L2["Learner B browser"] -- "cookie" --> RP
-  RP["Reverse proxy + TLS<br/>(Planned)"] --> MW
+  RP["Caddy: HTTPS, headers<br/>(Implemented)"] --> MW
   subgraph APP["FastAPI app, TUTOR_MODE=cloud (Implemented)"]
     MW["LearnerDatabase middleware"] -- "sha256(token) lookup" --> ACC[("data/accounts.db<br/>users · sessions")]
     MW -- "contextvar = users/A.db" --> RT["Routers → connect()"]

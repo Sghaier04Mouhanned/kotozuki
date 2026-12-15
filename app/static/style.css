@@ -94,7 +94,8 @@ select, input, textarea { color-scheme: dark; }
 }
 .nav a:hover { color: var(--text); background: rgba(255, 255, 255, .05); }
 .nav a.active { color: var(--text); background: rgba(255, 255, 255, .07); }
-.topbar-side { display: flex; align-items: center; justify-content: flex-end; gap: 1.1rem; min-width: 0; }
+/* always the right-hand column, even signed out when the menu is hidden (it would take the middle) */
+.topbar-side { grid-column: 3; display: flex; align-items: center; justify-content: flex-end; gap: 1.1rem; min-width: 0; }
 .topbar-end { display: flex; justify-content: flex-end; gap: 1.1rem; }
 .topbar-end a { color: var(--muted-page); text-decoration: none; font-size: .92rem; font-weight: 500; padding: .45rem 0; white-space: nowrap; }
 .topbar-end a:hover, .topbar-end a.active { color: var(--text); }
@@ -177,7 +178,8 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1rem; height: 1rem;
 @keyframes twinkle { 0%, 100% { opacity: var(--o, .8); } 50% { opacity: .12; } }
 
 .cloud-layer { position: absolute; left: 0; bottom: 0; width: 200%; height: 46%; }
-.cloud-layer svg { width: 100%; height: 100%; display: block; }
+/* visible: the highest puffs rise above the band, and clipping them drew a straight edge (the sky clips) */
+.cloud-layer svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .layer-back  { height: 58%; animation: drift 240s linear infinite; opacity: .75; }
 .layer-mid   { height: 44%; animation: drift 170s linear infinite reverse; opacity: .85; }
 .layer-front { height: 30%; animation: drift 120s linear infinite; }

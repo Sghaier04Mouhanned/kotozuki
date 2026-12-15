@@ -7,7 +7,7 @@
 #   bash deploy/deploy.sh                 the image deployed last time (after changing .env)
 #
 # The tag deployed last is kept in deploy/.deployed, so the next run knows what to go back to.
-# The images are private while the repository is: sign in first (docker login ghcr.io).
+# The images are private (even with the repository public): sign in first (docker login ghcr.io).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

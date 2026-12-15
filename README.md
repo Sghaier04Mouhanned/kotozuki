@@ -4,6 +4,23 @@ Kotozuki (言月, "word moon") is a Japanese tutor that runs in the browser, bui
 from zero to passing the JLPT (N5, then N4, N3, N2 and N1), powered by a free AI API or a
 local model.
 
+![The landing page: "Your quiet path to the JLPT" over a night sky](docs/screenshots/landing.png)
+
+There are two ways to use it:
+
+- **The website, [kotozuki.com](https://kotozuki.com).** Every study feature is free with an
+  account (sign in with a link sent by email, no password). Sensei, the AI teacher, has a free
+  taste every day and more with Plus ($9 a month or $90 a year). Public pages for every
+  [kanji](https://kotozuki.com/kanji), [JLPT word](https://kotozuki.com/words) and
+  [grammar lesson](https://kotozuki.com/grammar) need no account.
+- **On your own computer (the local edition).** Everything, Sensei included, free: bring your
+  own free Gemini key or run a model with Ollama. Your progress stays in one file on your
+  machine. See [Setup](#setup).
+
+| A lesson, with furigana, romaji and audio | A kanji's public page, with its stroke order |
+|---|---|
+| ![Lesson 3 of N5, "A is B: です", with its key points and examples](docs/screenshots/lesson.png) | ![The page for the kanji 曜: meanings, readings and its 18 strokes](docs/screenshots/kanji.png) |
+
 ## Features
 
 **Today's plan (Home)**
@@ -360,8 +377,9 @@ docker compose up -d --build
 
 Instead of building on the server, you can use the image that every green CI run on `main`
 publishes to GitHub's registry (`ghcr.io/sghaier04mouhanned/kotozuki`, tagged `latest` and
-`sha-<commit>`). While the repository is private, sign in to the registry once with a GitHub token
-that can read packages:
+`sha-<commit>`). The image is private (it stays so when the repository is public, until its visibility
+is changed in the package's settings), so sign in to the registry once with a GitHub token that can
+read packages:
 
 ```bash
 docker login ghcr.io -u Sghaier04Mouhanned
@@ -457,8 +475,18 @@ the error reports keep at most 30 days, as the privacy policy says.
 ```
 app/
   main.py       FastAPI app
+  config.py     paths and settings from the environment (.env)
   edition.py    local app or website: routes each website request to its learner's database
+  security.py   local app: refuses requests from other websites
   accounts.py   website learners and sign-in sessions (data/accounts.db)
+  auth_api.py   website: sign-in with an emailed link or its code (+ mailer.py, sent with Resend)
+  account_api.py website: the account page (plan, other devices, download, delete the account)
+  membership.py website: free and Plus plans; usage.py: AI usage and daily allowances
+  limits.py     website: rate limits per learner and per network address
+  welcome_api.py website: the landing page; legal_api.py the privacy policy and terms (app/legal/)
+  pages.py      website: public kanji, word and grammar pages, sitemap.xml, robots.txt
+  health_api.py /api/health; logs.py JSON logs; errors.py error tracking (website)
+  profile.py    the learner's answers that shape Sensei (+ profile_api.py)
   chat_api.py   Sensei chat endpoints (chats, streaming replies, model settings)
   tutor.py      Sensei's instructions, built from your progress
   llm.py        OpenAI-compatible client for Gemini and Ollama
@@ -483,15 +511,19 @@ app/
   talk.py       talk mode: scenarios, the spoken-conversation prompt, reply parsing
   speech.py     Whisper transcription and shadowing comparison (+ speech_api.py)
   tts.py        VOICEVOX engine control and cached speech synthesis (+ tts_api.py)
-  kanji.py      kanji index from KANJIDIC2 + KanjiVG strokes (+ kanji_api.py)
+  kanji.py      kanji index from KANJIDIC2 + KanjiVG strokes (+ kanji_api.py); kanji_meanings.py
+  reading.py    hand-written reading passages (+ reading_api.py)
+  listening.py  hand-written listening items (+ listening_api.py)
+  progress_api.py the progress dashboard
+  audio.py      records every fixed sentence and word to MP3 once (python -m app.audio)
   kana_api.py   kana endpoints (groups, unlock, review, stats)
   kana.py       kana tables and answer checking
   srs.py        FSRS spaced-repetition wrapper
   db.py         SQLite schema; which database the current request uses
-  static/       web UI (HTML/CSS/JS)
+  static/       web UI (HTML/CSS/JS, no build step), pages.css, the app's manifest, service worker and icons
 data/           your progress database (git-ignored)
 tests/          tests for the two editions (python -m unittest)
-docs/           technical annex (TECHNICAL_ANNEX.md and .pdf), roadmap, DEPLOY.md, RESTORE.md, diagrams, build tools
+docs/           technical annex (TECHNICAL_ANNEX.md and .pdf), roadmap, DEPLOY.md, RESTORE.md, LAUNCH.md, diagrams, screenshots, build tools
 deploy/         Caddyfile (HTTPS), setup-server.sh, deploy.sh (update with rollback), smoke.sh
 Dockerfile, docker-compose.yml   the website on a Linux server
 .github/workflows/ci.yml         tests, content checks, Docker build on every push; deploy from main
@@ -500,6 +532,7 @@ Dockerfile, docker-compose.yml   the website on a Linux server
 ## Contributing
 
 Fixes to readings, voices and content are very welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Found a security problem? Please report it privately, as [SECURITY.md](SECURITY.md) explains.
 
 ## Licence
 
