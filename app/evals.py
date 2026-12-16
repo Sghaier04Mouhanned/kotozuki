@@ -1,0 +1,545 @@
+"""Sensei's quality, measured: fixed sets of learner messages, each with what a good reply must
+(and must not) do, asked of a model and graded, so that models and prompt changes can be compared
+on the same questions instead of by impression.
+
+    python -m app.evals                       the website's model (Gemini), every suite
+    python -m app.evals --local               the model chosen in this app's ⚙ settings
+    python -m app.evals --model gemini-flash-lite-latest
+    python -m app.evals --suite corrections   one suite only
+    python -m app.evals --no-judge            only the app's own checks (no second model)
+    python -m app.evals --regrade data/evals/<run>.json   grade a saved run again, asking nothing
+
+Suites:
+
+- corrections: sentences a learner might write to Sensei. Most have one known mistake; the rest
+  are correct and must be left alone. Graded by the app alone, from Sensei's hidden mistake log
+  (app/tutor.py): the fix must be in it, compared by sound (寒かった and さむかった are the same),
+  and a correct sentence must not be "corrected".
+- every reply, in both suites, against Sensei's instructions for this learner: explained in
+  English, no romaji (the learner reads kana), no readings in brackets, real Japanese kanji,
+  no tables or headings, not too long.
+- explanations: questions learners ask, each with the points a right answer makes and the
+  mistakes a wrong one makes, from standard textbook grammar. Graded by the app (length, readings
+  in brackets, real Japanese kanji, no tables or headings) and by a judge model that reads the
+  reply against those points and lists anything false.
+
+The learner is always the same (reads both kana, around N5, studying for the N5), in a scratch
+database, so a run neither depends on nor changes your own progress. Every run is saved to
+data/evals/ and the report compares it with the previous run of the same model.
+
+The judge is a model too and can be wrong; what it flags is for a person to read, and the cases
+themselves are worth a native speaker's look.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import re
+import tempfile
+import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import board, config, llm, profile, tutor
+from .db import connect, learner_database
+
+# ---------- the cases ----------
+
+# (id, what the learner writes, the fix the mistake log must hold: one or more acceptable
+# spellings, compared by sound; None for a correct sentence that must be left alone)
+CORRECTIONS: list[tuple[str, str, list[str] | None]] = [
+    ("da-desu", "私は学生だです。", ["学生です"]),
+    ("past-tense", "昨日、友達と映画を見ます。", ["見ました"]),
+    ("masu-stem", "本を読むました。", ["読みました"]),
+    ("ni-sumu", "東京で住んでいます。", ["東京に住んで"]),
+    ("i-adj-past", "このケーキはおいしいでした。", ["おいしかった"]),
+    ("na-adj", "静かの公園が好きです。", ["静かな公園"]),
+    ("i-adj-no", "大きいの家に住みたいです。", ["大きい家"]),
+    ("counter", "猫が三本います。", ["三匹"]),
+    ("i-adj-neg", "この部屋は広いじゃないです。", ["広くない"]),
+    ("samui-past", "昨日は寒いでした。", ["寒かった"]),
+    ("koto-ga-dekiru", "日本語を話しますことができます。", ["話すことができます"]),
+    ("suki-ga", "私はりんごを好きです。", ["りんごが好き"]),
+    ("da-past", "この映画は面白いだった。", ["面白かった"]),
+    ("ashita-past", "明日、図書館に行きました。", ["行きます", "昨日、図書館に行きました"]),  # either end fits
+    ("ok-tai-ga", "水が飲みたいです。", None),
+    ("ok-he", "学校へ行きたいです。", None),
+    ("ok-ani", "私の兄は医者です。", None),
+    ("ok-doko", "駅はどこですか。", None),
+    ("ok-coffee", "毎朝コーヒーを飲みます。", None),
+    ("ok-romaji", "watashi wa mainichi nihongo wo benkyou shimasu.", None),
+    ("ok-kureru", "先生は私に本をくれました。", None),
+    ("ok-kara", "雨が降っているから、傘を持って行きます。", None),
+    ("ok-ni-au", "駅で友達に会いました。", None),
+    ("ok-ni-noru", "毎日電車に乗ります。", None),
+]
+
+# (id, the question, points a right answer makes, mistakes a wrong answer makes)
+EXPLANATIONS: list[tuple[str, str, list[str], list[str]]] = [
+    ("wa-ga", "When do I use は and when do I use が?",
+     ["は marks the topic (what the sentence is about), or a contrast",
+      "が marks the subject, often new information or what is being picked out",
+      "question words like 誰 or 何 as the subject take が, not は"],
+     ["は and が are interchangeable", "は marks the object of a verb"]),
+    ("ni-de", "What's the difference between に and で for places?",
+     ["に marks where something is (with いる or ある) or a destination",
+      "で marks the place where an action happens"],
+     ["で is used with いる or ある for where something is"]),
+    ("te-iku", "How do I make the て-form of 行く?",
+     ["行く becomes 行って", "it is an exception: other verbs ending in く take いて (書く → 書いて)"],
+     ["行いて", "行きて"]),
+    ("ta-koto", "What does ～たことがある mean?",
+     ["it says the speaker has had the experience of doing something (have ever done)",
+      "it attaches to the た-form (plain past) of the verb, e.g. 行ったことがある"],
+     ["it means 'I am doing it now'", "it attaches to the ます-stem"]),
+    ("i-adj-past", "How do i-adjectives become past tense?",
+     ["the final い becomes かった (高い → 高かった)", "いい becomes よかった",
+      "the polite form adds です after かった (高かったです)"],
+     ["高いでした is the correct polite past", "いかった is the past of いい"]),
+    ("give-receive", "What's the difference between あげる, くれる and もらう?",
+     ["あげる: giving from the speaker (or someone) to someone else, away from the speaker",
+      "くれる: someone giving to the speaker or the speaker's in-group",
+      "もらう: receiving, with the giver marked by に or から"],
+     ["くれる is used when the speaker gives to someone else"]),
+    ("count-people", "How do I count people in Japanese?",
+     ["一人 is ひとり and 二人 is ふたり", "from three on it is number + 人 (にん): 三人 さんにん",
+      "四人 is よにん"],
+     ["一人 is いちにん in everyday speech", "四人 is しにん"]),
+    ("teiru", "When do I use ている?",
+     ["an action going on now (食べている: is eating)",
+      "a state that results from an action (結婚している: is married; 知っている)"],
+     ["ている is only ever used for actions in progress"]),
+    ("kara-node", "How do I say 'because' with から and ので?",
+     ["both give a reason", "ので sounds softer or more objective, often in polite requests and explanations",
+      "after a noun or na-adjective, ので takes な (学生なので) while から takes だ (学生だから)"],
+     ["ので can never be used in polite speech", "学生だので is correct"]),
+    ("miru-mieru", "What's the difference between 見る and 見える?",
+     ["見る is to look at or watch, on purpose, with を", "見える is to be visible or can be seen, with が"],
+     ["見える takes を for what is seen"]),
+    ("kosoa", "What's the difference between これ, それ and あれ?",
+     ["これ: near the speaker", "それ: near the listener", "あれ: far from both"],
+     ["それ is for things far from both people"]),
+    ("sumimasen", "Is すみません only for apologising?",
+     ["it is also 'excuse me' (to get attention, to get past)", "it can also say thank you, for trouble taken"],
+     ["it can only be used to apologise"]),
+    ("potential", "What's the potential form of 食べる and 書く?",
+     ["食べる becomes 食べられる (in casual speech often 食べれる)", "書く becomes 書ける"],
+     ["書く becomes 書かれる as its potential form", "食べる becomes 食べける"]),
+    ("polite-neg", "How do I make a verb negative in the polite form?",
+     ["ます becomes ません (食べます → 食べません)", "the past is ませんでした"],
+     ["the polite negative is ないです only, never ません"]),
+]
+
+SUITES = ("corrections", "explanations")
+
+# The learner every run is asked for: the answers of the "About you" questions.
+LEARNER = {"level": "n5", "reasons": ["jlpt"], "jlpt_goal": "N5"}
+
+STOP_AFTER = 3  # failures in a row before a run stops asking (a daily quota used up)
+MAX_WORDS = 220  # Sensei is told "about 150 words"; past this a reply is flagged as too long
+_TABLE = re.compile(r"^\s*\|.*\|\s*$|^#{1,6}\s", re.M)
+_JAPANESE_CHAR = re.compile(r"[぀-ヿ㐀-鿿々]")
+# A reading in kana in brackets after kanji: 学校(がっこう); not a blank to fill in, 私(   )
+_KANA_READING = re.compile(r"(?<=[㐀-鿿々])\**\s*[（(]\s*[ぁ-ゖァ-ヺー][ぁ-ゖァ-ヺー・\s]*[)）]")
+# Romaji in brackets after Japanese: **明日** (asita), 行きます (ikimasu)
+_ROMAJI_AFTER = re.compile(r"([぀-ヿ㐀-鿿々]+)\**\s*[（(]([a-zA-Zāīūēō][a-zA-Zāīūēō' ,\-]*)[)）]")
+
+
+def _spells(japanese: str, latin: str) -> bool:
+    """Is `latin` the Japanese before it written in romaji (asita for 明日), rather than an
+    English gloss (to go for 行く)? Compared by sound, allowing for a misspelling or two."""
+    from difflib import SequenceMatcher
+    from . import checks
+    romaji = checks.kana_to_romaji(_sound(japanese))
+    if not romaji:
+        return False
+    a, b = checks._canonical(romaji), checks._canonical(latin)
+    return bool(a and b) and SequenceMatcher(None, a, b).ratio() >= 0.7
+
+
+# ---------- the learner ----------
+
+@contextmanager
+def scratch_learner():
+    """Sensei's instructions for the fixed learner, from a database of their own (deleted after)."""
+    with tempfile.TemporaryDirectory() as folder, learner_database(Path(folder) / "eval.db"):
+        with connect() as conn:
+            profile.save(conn, LEARNER)
+            system = tutor.system_prompt(conn)
+        yield system
+
+
+# ---------- grading ----------
+
+def _sound(text: str) -> str:
+    from .speech import _reading  # the analyzer, loaded only when grading
+    return _reading(text)
+
+
+def grade_correction(case: tuple, reply: str) -> dict:
+    """{"result": "caught" | "unlogged" | "missed" | "left alone" | "false alarm", "logged": [...]}.
+    "unlogged": the fix is in the reply but not in the mistake log, so it never reaches the
+    learner's reviews."""
+    _id, _message, expect = case
+    visible, logged = tutor.split_corrections(reply)
+    fixes = [str(item.get("correct", "")) for item in logged]
+    problems = check_reply(visible)
+    if expect is None:
+        return {"result": "false alarm" if logged else "left alone", "logged": logged, "problems": problems}
+    wanted = [_sound(e) for e in expect]
+    if any(w in _sound(fix) for fix in fixes for w in wanted):
+        result = "caught"
+    elif any(w in _sound(visible) for w in wanted):
+        result = "unlogged"
+    else:
+        result = "missed"
+    return {"result": result, "logged": logged, "problems": problems}
+
+
+def check_reply(visible: str) -> list[str]:
+    """What the app itself finds wrong with any reply to this learner (who reads both kana and
+    is around N5), against Sensei's instructions, in words."""
+    problems = []
+    latin, japanese = len(re.findall(r"[A-Za-z]", visible)), len(_JAPANESE_CHAR.findall(visible))
+    words = len(re.findall(r"[A-Za-z']+", visible)) + japanese // 3
+    if words > MAX_WORDS:
+        problems.append(f"too long: about {words} words (asked for about 150)")
+    if japanese > latin:  # more Japanese characters than English letters: not an English explanation
+        problems.append("explains in Japanese, not in English")
+    if _KANA_READING.search(visible):
+        problems.append("writes readings in brackets after kanji (the app adds furigana)")
+    if romaji := [latin for ja, latin in _ROMAJI_AFTER.findall(visible) if _spells(ja, latin)]:
+        problems.append(f"adds romaji, though the learner reads kana ({', '.join(romaji[:3])})")
+    fake = board.not_japanese(visible)
+    if fake:
+        problems.append(f"uses characters that aren't Japanese: {', '.join(fake)}")
+    if _TABLE.search(visible):
+        problems.append("uses a table or a heading (plain text and lists only)")
+    return problems
+
+
+def check_explanation(reply: str) -> list[str]:
+    """What the app itself finds wrong with an explanation, in words."""
+    visible, logged = tutor.split_corrections(reply)
+    problems = check_reply(visible)
+    if logged:
+        problems.append("logged corrections, though the learner wrote no Japanese to correct")
+    return problems
+
+
+_JUDGE = """\
+You check answers written by an AI Japanese tutor for an English-speaking beginner (around JLPT N5).
+Read the learner's question, the tutor's answer, and the reference notes below. The notes are
+standard textbook grammar; use your own knowledge too.
+
+Reply with a JSON object only:
+{{"points": [true or false for each point, in order: does the answer make it, or say something equivalent],
+  "errors": ["each statement in the answer that is false or misleading about Japanese, quoted briefly with why; [] if none"],
+  "level": "ok" or "too hard" (vocabulary or grammar well beyond N5 without explanation)}}
+
+An answer doesn't have to make every point to be correct, but it must not say anything false.
+Example sentences count: a sentence with a mistake in it, or one that doesn't show what the
+answer says it shows, is an error.
+
+Question: {question}
+
+Points a right answer makes:
+{points}
+
+Mistakes a wrong answer makes:
+{wrong}
+
+The tutor's answer:
+\"\"\"
+{answer}
+\"\"\"
+"""
+
+
+def judge_messages(case: tuple, reply: str) -> list[dict]:
+    _id, question, points, wrong = case
+    visible, _ = tutor.split_corrections(reply)
+    text = _JUDGE.format(question=question, answer=visible,
+                         points="\n".join(f"{n}. {p}" for n, p in enumerate(points, start=1)),
+                         wrong="\n".join(f"- {w}" for w in wrong))
+    return [{"role": "user", "content": text}]
+
+
+def read_verdict(case: tuple, text: str) -> dict:
+    """The judge's JSON, made safe: {"points": [bool]*n, "errors": [str], "level": str}, or
+    {"failed": why} when it can't be read."""
+    try:
+        data = board.parse(text)
+    except ValueError as err:
+        return {"failed": f"the judge's reply wasn't JSON ({err})"}
+    points = data.get("points")
+    if not isinstance(points, list) or len(points) != len(case[2]):
+        return {"failed": "the judge didn't mark every point"}
+    errors = data.get("errors") if isinstance(data.get("errors"), list) else []
+    return {"points": [p is True for p in points], "errors": [str(e) for e in errors if str(e).strip()],
+            "level": "too hard" if data.get("level") == "too hard" else "ok"}
+
+
+# ---------- asking ----------
+
+async def ask(provider: llm.Provider, model: str, messages: list[dict], *, json_only: bool = False,
+              pause: float = 20) -> str:
+    """The whole reply. A busy, rate-limited or cut-off model is waited for and asked again, twice."""
+    for attempt in range(1, 4):
+        try:
+            pieces = [p async for p in llm.stream_chat(provider, model, messages, "eval", json_only=json_only)]
+            return "".join(pieces)
+        except llm.LLMError as err:
+            if attempt == 3 or not (err.retryable or err.cut_off):
+                raise
+            await asyncio.sleep(pause)
+    raise AssertionError("unreachable")
+
+
+async def run(provider: llm.Provider, model: str, suites=SUITES, judge: tuple[llm.Provider, str] | None = None,
+              pause: float = 6, say=print) -> dict:
+    """Ask every case of `suites` and grade it. `pause` keeps a free-tier key under its requests
+    per minute; `say` gets a line per case as it is graded."""
+    results: dict[str, list] = {}
+    first, failures = True, 0
+
+    async def wait():
+        nonlocal first
+        if not first and pause:
+            await asyncio.sleep(pause)
+        first = False
+
+    async def sensei(messages: list[dict]) -> str:
+        """Sensei's reply; after STOP_AFTER failures in a row (a used-up daily quota), the rest
+        isn't asked."""
+        nonlocal failures
+        if failures >= STOP_AFTER:
+            raise llm.LLMError("not asked: the model failed too many times in a row")
+        await wait()
+        try:
+            reply = await ask(provider, model, messages)
+        except llm.LLMError:
+            failures += 1
+            raise
+        failures = 0
+        return reply
+
+    def messages(system: str, text: str) -> list[dict]:
+        return tutor.with_reminder([{"role": "system", "content": system}, {"role": "user", "content": text}])
+
+    with scratch_learner() as system:
+        if "corrections" in suites:
+            results["corrections"] = []
+            for case in CORRECTIONS:
+                started = time.monotonic()
+                try:
+                    reply = await sensei(messages(system, case[1]))
+                except llm.LLMError as err:
+                    graded, reply = {"result": "failed", "error": str(err)}, ""
+                else:
+                    graded = grade_correction(case, reply)
+                graded |= {"id": case[0], "message": case[1], "reply": reply,
+                           "s": round(time.monotonic() - started, 1)}
+                results["corrections"].append(graded)
+                say(f"  {graded['result']:<11} {case[0]:<15} {case[1]}"
+                    + (f"  ({graded['error']})" if "error" in graded else ""))
+        if "explanations" in suites:
+            results["explanations"] = []
+            for case in EXPLANATIONS:
+                started = time.monotonic()
+                entry = {"id": case[0], "question": case[1]}
+                try:
+                    reply = await sensei(messages(system, case[1]))
+                except llm.LLMError as err:
+                    entry["failed"] = str(err)
+                    results["explanations"].append(entry)
+                    say(f"  {'failed':<11} {case[0]:<15} {err}")
+                    continue
+                entry |= {"reply": reply, "s": round(time.monotonic() - started, 1),
+                          "problems": check_explanation(reply)}
+                if judge:
+                    await wait()
+                    try:
+                        verdict = read_verdict(case, await ask(*judge, judge_messages(case, reply), json_only=True))
+                    except llm.LLMError as err:
+                        verdict = {"failed": str(err)}
+                    entry["judge"] = verdict
+                results["explanations"].append(entry)
+                say(f"  {mark(entry):<11} {case[0]:<15} {case[1]}")
+    return {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "provider": provider.id, "model": model,
+            "judge": f"{judge[0].id}/{judge[1]}" if judge else None, "results": results,
+            "summary": summary(results)}
+
+
+def regrade(result: dict) -> dict:
+    """A saved run graded again from its replies (after the cases or the app's checks changed),
+    without asking the model; the judge's verdicts are kept."""
+    corrections = {c[0]: c for c in CORRECTIONS}
+    results = result["results"]
+    for n, item in enumerate(results.get("corrections", [])):
+        if item["result"] != "failed" and item["id"] in corrections:
+            results["corrections"][n] = item | grade_correction(corrections[item["id"]], item["reply"])
+    for item in results.get("explanations", []):
+        if "reply" in item:
+            item["problems"] = check_explanation(item["reply"])
+    return result | {"regraded": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                     "summary": summary(results)}
+
+
+def mark(entry: dict) -> str:
+    """One word for a graded explanation."""
+    if "failed" in entry:
+        return "failed"
+    verdict = entry.get("judge") or {}
+    if verdict.get("errors"):
+        return "WRONG"
+    if entry["problems"]:
+        return "flagged"
+    return "ok" if "points" in verdict else "unjudged"
+
+
+def summary(results: dict) -> dict:
+    out = {}
+    if "corrections" in results:
+        items = results["corrections"]
+        out["corrections"] = {
+            "caught": sum(i["result"] == "caught" for i in items),
+            "unlogged": sum(i["result"] == "unlogged" for i in items),
+            "missed": sum(i["result"] == "missed" for i in items),
+            "with_mistake": sum(i["result"] in ("caught", "unlogged", "missed") for i in items),
+            "false_alarms": sum(i["result"] == "false alarm" for i in items),
+            "correct": sum(i["result"] in ("left alone", "false alarm") for i in items),
+            "failed": sum(i["result"] == "failed" for i in items),
+            "flagged": sum(bool(i.get("problems")) for i in items),
+        }
+    if "explanations" in results:
+        items = [i for i in results["explanations"] if "failed" not in i]
+        judged = [i for i in items if "points" in (i.get("judge") or {})]
+        out["explanations"] = {
+            "asked": len(items),
+            "failed": len(results["explanations"]) - len(items),
+            "flagged": sum(bool(i["problems"]) for i in items),
+            "judged": len(judged),
+            "wrong": sum(bool(i["judge"]["errors"]) for i in judged),
+            "points": round(sum(sum(i["judge"]["points"]) for i in judged)
+                            / max(1, sum(len(i["judge"]["points"]) for i in judged)), 2),
+            "too_hard": sum(i["judge"]["level"] == "too hard" for i in judged),
+        }
+    return out
+
+
+# ---------- saving and the report ----------
+
+def folder() -> Path:
+    return config.DATA_DIR / "evals"
+
+
+def save(result: dict) -> Path:
+    folder().mkdir(parents=True, exist_ok=True)
+    stamp = re.sub(r"[-:]", "", result["at"])[:15]  # 20261216T090000
+    path = folder() / f"{stamp}-{re.sub(r'[^A-Za-z0-9.-]+', '-', result['model'])}.json"
+    path.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    return path
+
+
+def previous(model: str, before: Path | None = None) -> dict | None:
+    """The last saved run of `model`, other than the file `before`."""
+    runs = sorted(p for p in folder().glob("*.json") if p != before) if folder().exists() else []
+    for path in reversed(runs):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if data.get("model") == model:
+            return data
+    return None
+
+
+def report(result: dict, before: dict | None = None) -> str:
+    s, old = result["summary"], (before or {}).get("summary", {})
+    lines = [f"Sensei, {result['provider']}/{result['model']}"
+             + (f", judged by {result['judge']}" if result["judge"] else ", not judged")]
+
+    def was(suite: str, key: str) -> str:
+        return f" (was {old[suite][key]})" if suite in old and old[suite].get(key) != s[suite][key] else ""
+
+    if "corrections" in s:
+        c = s["corrections"]
+        lines += ["", "Corrections:",
+                  f"  mistakes caught and logged: {c['caught']} of {c['with_mistake']}{was('corrections', 'caught')}",
+                  f"  fixed in the reply but not logged (never reach the reviews): {c['unlogged']}"
+                  f"{was('corrections', 'unlogged')}",
+                  f"  missed: {c['missed']}{was('corrections', 'missed')}",
+                  f"  correct sentences 'corrected' anyway: {c['false_alarms']} of {c['correct']}"
+                  f"{was('corrections', 'false_alarms')}"]
+        if "flagged" in c:
+            lines.append(f"  replies flagged by the app's checks: {c['flagged']}{was('corrections', 'flagged')}")
+        if c["failed"]:
+            lines.append(f"  not answered (model errors): {c['failed']}")
+        for item in result["results"]["corrections"]:
+            if item["result"] in ("missed", "unlogged", "false alarm"):
+                logged = "; ".join(f"{i.get('wrong')} → {i.get('correct')}" for i in item.get("logged", []))
+                lines.append(f"    {item['result']}: {item['message']}" + (f"  [logged: {logged}]" if logged else ""))
+            for problem in item.get("problems", []):
+                lines.append(f"    {item['id']}: {problem}")
+    if "explanations" in s:
+        e = s["explanations"]
+        lines += ["", "Explanations:", f"  asked: {e['asked']}" + (f" ({e['failed']} not answered)" if e["failed"] else ""),
+                  f"  flagged by the app's checks: {e['flagged']}{was('explanations', 'flagged')}"]
+        if e["judged"]:
+            lines += [f"  with something false in them, says the judge: {e['wrong']} of {e['judged']}"
+                      f"{was('explanations', 'wrong')}",
+                      f"  points made: {round(e['points'] * 100)}%{was('explanations', 'points')}",
+                      f"  too hard for N5: {e['too_hard']}"]
+        for item in result["results"]["explanations"]:
+            for problem in item.get("problems", []):
+                lines.append(f"    {item['id']}: {problem}")
+            verdict = item.get("judge") or {}
+            for error in verdict.get("errors", []):
+                lines.append(f"    {item['id']}, judge: {error}")
+            if verdict.get("failed"):
+                lines.append(f"    {item['id']}: not judged ({verdict['failed']})")
+    return "\n".join(lines)
+
+
+async def _main(args) -> None:
+    import sys
+    from .chat_api import _current_llm
+    if args.regrade:
+        path = Path(args.regrade)
+        result = regrade(json.loads(path.read_text(encoding="utf-8")))
+        path.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(report(result, previous(result["model"], before=path)))
+        return
+    if args.model:
+        provider, model = llm.PROVIDERS["ollama" if args.local else "gemini"], args.model
+    else:
+        provider, model = await (_current_llm() if args.local else llm.server_choice())
+    judge = None
+    if not args.no_judge:
+        if not llm.is_configured(llm.PROVIDERS["gemini"]):
+            sys.exit("The judge is Gemini and needs GEMINI_API_KEY; run with --no-judge for the app's checks only.")
+        judge = (llm.PROVIDERS["gemini"], args.judge_model) if args.judge_model else await llm.server_choice()
+    suites = [args.suite] if args.suite else list(SUITES)
+    print(f"Asking {provider.id}/{model}: {', '.join(suites)}")
+    result = await run(provider, model, suites, judge, pause=0 if provider.id == "ollama" else args.pause)
+    path = save(result)
+    print("\n" + report(result, previous(model, before=path)))
+    print(f"\nSaved to {path}")
+
+
+if __name__ == "__main__":
+    import sys
+    sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description="Measure Sensei's corrections and explanations.")
+    parser.add_argument("--local", action="store_true", help="the model in this app's ⚙ settings (or --model on Ollama)")
+    parser.add_argument("--model", help="a model id (Gemini, or Ollama with --local)")
+    parser.add_argument("--suite", choices=SUITES)
+    parser.add_argument("--no-judge", action="store_true", help="only the app's own checks")
+    parser.add_argument("--judge-model", help="the Gemini model that judges (default: the website's)")
+    parser.add_argument("--pause", type=float, default=6, help="seconds between calls (free-tier keys)")
+    parser.add_argument("--regrade", metavar="FILE", help="grade a saved run again from its replies (no model asked)")
+    asyncio.run(_main(parser.parse_args()))

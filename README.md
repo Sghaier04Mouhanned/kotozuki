@@ -481,6 +481,21 @@ and records errors, grouped by cause, in `data/errors.db`: `docker compose exec 
 app.errors` lists them, and `ERROR_ALERT_EMAIL` gets new ones by email. The server's journal and
 the error reports keep at most 30 days, as the privacy policy says.
 
+## Measuring Sensei's quality
+
+`app/evals.py` asks a model fixed sets of learner messages and grades the replies: sentences to
+correct (one known mistake each, or correct and to be left alone), graded by the app from
+Sensei's mistake log, and grammar questions graded by the app's checks and a judge model. Use
+it to compare models, or Sensei's instructions before and after a change:
+
+```bash
+python -m app.evals
+```
+
+`--local` measures the model in ⚙, `--model` a given one, `--suite` one set, `--no-judge` only
+the app's checks. Each run is saved in `data/evals/` and compared with the last run of the same
+model. A whole run is about 50 requests: more than a free Gemini key allows for Flash in a day.
+
 ## Project layout
 
 ```
@@ -519,6 +534,7 @@ app/
   board.py      Sensei's whiteboard: board format, checks, prompt (played in the page by app.js)
   board_api.py  POST /api/board: a checked board for a question; the sample boards; saved boards
   board_samples.json  the sample boards anyone can play
+  evals.py      measures Sensei: corrections and explanations graded against fixed cases
   pitch.py      pitch-accent shadowing: model melody, pitch tracking, alignment, comparison
   pitch_api.py  word pairs and lesson lines to shadow; checks a recording
   credits.py    who and what the app is built on: the Credits page and CREDITS.md (+ credits_api.py)
