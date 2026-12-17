@@ -485,7 +485,15 @@ async def write(messages: list[dict], choose=None) -> dict:
     """A checked, resolved board for `prompt(conn, question)`:
     {"board": ..., "model": ..., "fixes": rounds sent back, "left_off": problems still there at the end}.
     `choose` picks the model (Sensei's, chat_api._current_llm, by default)."""
-    reply, model = await _complete(messages, "board", choose)
+    result = await draft(messages, lambda m, feature: _complete(m, feature, choose))
+    return result | {"board": await resolve(result["board"])}
+
+
+async def draft(messages: list[dict], complete) -> dict:
+    """write() without resolving: the checked board, as the model wrote it after at most
+    MAX_FIXES rounds of its problems sent back. `complete(messages, feature)` returns
+    (reply, model); app/evals.py passes its own, to measure one model."""
+    reply, model = await complete(messages, "board")
     fixes = 0
     while True:
         try:
@@ -497,10 +505,10 @@ async def write(messages: list[dict], choose=None) -> dict:
         fixes += 1
         messages = messages + [{"role": "assistant", "content": reply},
                                {"role": "user", "content": _fix_request(problems)}]
-        reply, model = await _complete(messages, "board-fix", choose)
+        reply, model = await complete(messages, "board-fix")
     if board is None or not drawable(board):
         raise BoardError("Sensei couldn't draw a board for that. Try asking again, or ask in the chat.")
-    return {"board": await resolve(board), "model": model, "fixes": fixes, "left_off": problems}
+    return {"board": board, "model": model, "fixes": fixes, "left_off": problems}
 
 
 # ---------- the live check ----------

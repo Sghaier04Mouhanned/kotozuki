@@ -13,7 +13,7 @@ _TMP, _paths_on, _paths_off = isolate("profile")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import accounts, config, db, profile, talk, tutor  # noqa: E402
+from app import accounts, config, db, llm, profile, talk, tutor  # noqa: E402
 from app.main import app  # noqa: E402
 
 SITE = "https://kotozuki.test"
@@ -88,6 +88,44 @@ class LocalApp(unittest.TestCase):
         for bad in ({"level": "expert"}, {"reasons": ["money"]}, {"jlpt_goal": "N6"}, {"name": "x" * 41},
                     {"interests": "x" * 201}):
             self.assertEqual(local().put("/api/profile", json=bad).status_code, 422, bad)
+
+
+class TidyReplies(unittest.TestCase):
+    """What the app takes out of Sensei's replies though the instructions say not to write it:
+    measured with app/evals.py, the models keep writing it."""
+
+    def setUp(self):
+        db.init_db(config.DB_PATH)
+        with db.connect() as conn:
+            conn.execute("DELETE FROM settings WHERE key = ?", (profile.SETTING,))
+
+    def test_readings_in_brackets_go_for_everyone(self):
+        text = "**毎朝** (まいあさ) I walk to 学校(がっこう). Fill in: 私(   )日本人です。"
+        self.assertEqual(tutor.tidy(text, reads_kana=False), "**毎朝** I walk to 学校. Fill in: 私(   )日本人です。")
+
+    def test_romaji_goes_for_a_kana_reader_and_english_stays(self):
+        text = "**寒い** (samui - cold), 行く (to go), **は** (wa), 犬 (inu, dog) and 名詞の公園 (kōen)."
+        self.assertEqual(tutor.tidy(text, reads_kana=True), "**寒い** (cold), 行く (to go), **は**, 犬 (dog) and 名詞の公園.")
+        self.assertEqual(tutor.tidy(text, reads_kana=False), text)  # still learning kana: romaji helps
+
+    def chat(self, reply: str) -> str:
+        async def model():
+            return llm.PROVIDERS["gemini"], "test-model"
+
+        async def stream(provider, model, messages, feature="chat", json_only=False):
+            yield reply
+
+        client = local()
+        chat = client.post("/api/chats").json()
+        with mock.patch("app.chat_api._current_llm", model), mock.patch.object(llm, "stream_chat", stream):
+            client.post(f"/api/chats/{chat['id']}/messages", json={"content": "昨日は寒いでした。"})
+        return client.get(f"/api/chats/{chat['id']}").json()["messages"][-1]["content"]
+
+    def test_the_chat_saves_and_shows_the_tidied_reply(self):
+        reply = "Close: **昨日は寒かったです** (kinou wa samukatta desu)。昨日(きのう) was cold."
+        self.assertEqual(self.chat(reply), "Close: **昨日は寒かったです** (kinou wa samukatta desu)。昨日 was cold.")
+        local().put("/api/profile", json={"level": "n5"})  # reads both kana
+        self.assertEqual(self.chat(reply), "Close: **昨日は寒かったです**。昨日 was cold.")
 
 
 class Website(unittest.TestCase):

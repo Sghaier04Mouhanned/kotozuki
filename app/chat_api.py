@@ -209,6 +209,7 @@ async def post_message(chat_id: int, body: NewMessage):
             raise HTTPException(400, "nothing to answer")
         past = [{"role": r["role"], "content": r["content"]} for r in history]
         feature = "talk" if spoken else "lesson" if chat["lesson_id"] else "chat"  # for the usage record
+        reads_kana = tutor.reads_kana(conn)
         if spoken:
             messages = [{"role": "system", "content": talk.system_prompt(conn, chat["scenario"])}]
             # Sensei spoke first, so keep the opening note in front: the turns alternate as at the start.
@@ -259,6 +260,8 @@ async def post_message(chat_id: int, body: NewMessage):
                 async for text in visible_deltas(model):
                     yield _sse({"type": "delta", "text": text})
             reply, corrections = tutor.split_corrections("".join(parts))
+            if not spoken:  # a talk reply has its own format; the page adds its romaji itself
+                reply = tutor.tidy(reply, reads_kana)
             if not reply:
                 raise llm.LLMError(f"{provider.label} returned an empty reply. Try again.")
         except llm.LLMError as err:

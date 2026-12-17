@@ -15,13 +15,18 @@ Suites:
   are correct and must be left alone. Graded by the app alone, from Sensei's hidden mistake log
   (app/tutor.py): the fix must be in it, compared by sound (寒かった and さむかった are the same),
   and a correct sentence must not be "corrected".
-- every reply, in both suites, against Sensei's instructions for this learner: explained in
+- every reply, in every suite, as the learner sees it (tidied by the app, app/tutor.py), against
+  Sensei's instructions for this learner: explained in
   English, no romaji (the learner reads kana), no readings in brackets, real Japanese kanji,
   no tables or headings, not too long.
 - explanations: questions learners ask, each with the points a right answer makes and the
   mistakes a wrong one makes, from standard textbook grammar. Graded by the app (length, readings
   in brackets, real Japanese kanji, no tables or headings) and by a judge model that reads the
   reply against those points and lists anything false.
+- boards: the same questions answered on Sensei's whiteboard (app/board.py), written as the
+  website writes them (the board's problems sent back once), without the voice engine. Graded by
+  the board's own checks (what was still wrong after the round sent back), the spoken lines
+  against Sensei's instructions, and the same judge, reading the board step by step.
 
 The learner is always the same (reads both kana, around N5, studying for the N5), in a scratch
 database, so a run neither depends on nor changes your own progress. Every run is saved to
@@ -133,7 +138,7 @@ EXPLANATIONS: list[tuple[str, str, list[str], list[str]]] = [
      ["the polite negative is ないです only, never ません"]),
 ]
 
-SUITES = ("corrections", "explanations")
+SUITES = ("corrections", "explanations", "boards")  # boards ask the questions of EXPLANATIONS
 
 # The learner every run is asked for: the answers of the "About you" questions.
 LEARNER = {"level": "n5", "reasons": ["jlpt"], "jlpt_goal": "N5"}
@@ -142,34 +147,19 @@ STOP_AFTER = 3  # failures in a row before a run stops asking (a daily quota use
 MAX_WORDS = 220  # Sensei is told "about 150 words"; past this a reply is flagged as too long
 _TABLE = re.compile(r"^\s*\|.*\|\s*$|^#{1,6}\s", re.M)
 _JAPANESE_CHAR = re.compile(r"[぀-ヿ㐀-鿿々]")
-# A reading in kana in brackets after kanji: 学校(がっこう); not a blank to fill in, 私(   )
-_KANA_READING = re.compile(r"(?<=[㐀-鿿々])\**\s*[（(]\s*[ぁ-ゖァ-ヺー][ぁ-ゖァ-ヺー・\s]*[)）]")
-# Romaji in brackets after Japanese: **明日** (asita), 行きます (ikimasu)
-_ROMAJI_AFTER = re.compile(r"([぀-ヿ㐀-鿿々]+)\**\s*[（(]([a-zA-Zāīūēō][a-zA-Zāīūēō' ,\-]*)[)）]")
-
-
-def _spells(japanese: str, latin: str) -> bool:
-    """Is `latin` the Japanese before it written in romaji (asita for 明日), rather than an
-    English gloss (to go for 行く)? Compared by sound, allowing for a misspelling or two."""
-    from difflib import SequenceMatcher
-    from . import checks
-    romaji = checks.kana_to_romaji(_sound(japanese))
-    if not romaji:
-        return False
-    a, b = checks._canonical(romaji), checks._canonical(latin)
-    return bool(a and b) and SequenceMatcher(None, a, b).ratio() >= 0.7
 
 
 # ---------- the learner ----------
 
 @contextmanager
 def scratch_learner():
-    """Sensei's instructions for the fixed learner, from a database of their own (deleted after)."""
+    """Sensei's instructions for the fixed learner, for the chat and for the whiteboard, from a
+    database of their own (deleted after)."""
     with tempfile.TemporaryDirectory() as folder, learner_database(Path(folder) / "eval.db"):
         with connect() as conn:
             profile.save(conn, LEARNER)
-            system = tutor.system_prompt(conn)
-        yield system
+            system, board_system = tutor.system_prompt(conn), board.prompt(conn, "?")[0]["content"]
+        yield system, board_system
 
 
 # ---------- grading ----------
@@ -179,16 +169,25 @@ def _sound(text: str) -> str:
     return _reading(text)
 
 
+def seen(reply: str) -> tuple[str, list[dict], bool]:
+    """What the learner sees of a reply (tidied by the app as in the chat, app/tutor.py), its
+    mistake log, and whether the tidying changed anything."""
+    raw, logged = tutor.split_corrections(reply)
+    visible = tutor.tidy(raw, reads_kana=True)  # LEARNER reads both kana
+    return visible, logged, visible != raw
+
+
 def grade_correction(case: tuple, reply: str) -> dict:
     """{"result": "caught" | "unlogged" | "missed" | "left alone" | "false alarm", "logged": [...]}.
     "unlogged": the fix is in the reply but not in the mistake log, so it never reaches the
     learner's reviews."""
     _id, _message, expect = case
-    visible, logged = tutor.split_corrections(reply)
+    visible, logged, tidied = seen(reply)
     fixes = [str(item.get("correct", "")) for item in logged]
     problems = check_reply(visible)
     if expect is None:
-        return {"result": "false alarm" if logged else "left alone", "logged": logged, "problems": problems}
+        return {"result": "false alarm" if logged else "left alone", "logged": logged, "problems": problems,
+                "tidied": tidied}
     wanted = [_sound(e) for e in expect]
     if any(w in _sound(fix) for fix in fixes for w in wanted):
         result = "caught"
@@ -196,38 +195,84 @@ def grade_correction(case: tuple, reply: str) -> dict:
         result = "unlogged"
     else:
         result = "missed"
-    return {"result": result, "logged": logged, "problems": problems}
+    return {"result": result, "logged": logged, "problems": problems, "tidied": tidied}
 
 
-def check_reply(visible: str) -> list[str]:
+def check_reply(visible: str, chat: bool = True) -> list[str]:
     """What the app itself finds wrong with any reply to this learner (who reads both kana and
-    is around N5), against Sensei's instructions, in words."""
+    is around N5), against Sensei's instructions, in words. `chat=False` for what is said and
+    noted on a board, where tables are welcome and the board's own limits keep it short."""
     problems = []
     latin, japanese = len(re.findall(r"[A-Za-z]", visible)), len(_JAPANESE_CHAR.findall(visible))
     words = len(re.findall(r"[A-Za-z']+", visible)) + japanese // 3
-    if words > MAX_WORDS:
+    if chat and words > MAX_WORDS:
         problems.append(f"too long: about {words} words (asked for about 150)")
     if japanese > latin:  # more Japanese characters than English letters: not an English explanation
         problems.append("explains in Japanese, not in English")
-    if _KANA_READING.search(visible):
+    if tutor.READING_AFTER.search(visible):
         problems.append("writes readings in brackets after kanji (the app adds furigana)")
-    if romaji := [latin for ja, latin in _ROMAJI_AFTER.findall(visible) if _spells(ja, latin)]:
+    if romaji := [latin for ja, _bold, latin in tutor.ROMAJI_AFTER.findall(visible) if tutor.spells(ja, latin)]:
         problems.append(f"adds romaji, though the learner reads kana ({', '.join(romaji[:3])})")
     fake = board.not_japanese(visible)
     if fake:
         problems.append(f"uses characters that aren't Japanese: {', '.join(fake)}")
-    if _TABLE.search(visible):
+    if chat and _TABLE.search(visible):
         problems.append("uses a table or a heading (plain text and lists only)")
     return problems
 
 
 def check_explanation(reply: str) -> list[str]:
-    """What the app itself finds wrong with an explanation, in words."""
-    visible, logged = tutor.split_corrections(reply)
+    """What the app itself finds wrong with an explanation as the learner sees it, in words."""
+    visible, logged, _tidied = seen(reply)
     problems = check_reply(visible)
     if logged:
         problems.append("logged corrections, though the learner wrote no Japanese to correct")
     return problems
+
+
+def spoken(drawn: dict) -> str:
+    """The English of a board: what Sensei says, notes and labels (not the Japanese lines)."""
+    parts = [drawn["title"]]
+    for step in drawn["steps"]:
+        parts += [step.get("say", ""), step.get("text", ""), step.get("label", "")]
+    return "\n".join(p for p in parts if p)
+
+
+def check_board(entry: dict) -> list[str]:
+    """What the app finds wrong with a board: the board's own problems still there after they
+    were sent back, and its spoken lines against Sensei's instructions."""
+    if not entry.get("board"):
+        return ["no board could be drawn"]
+    return ([f"still wrong after the round sent back: {p}" for p in entry.get("left_off", [])]
+            + check_reply(spoken(entry["board"]), chat=False))
+
+
+def board_text(drawn: dict) -> str:
+    """A board step by step in words, for the judge."""
+    lines, ja = [f"Title: {drawn['title']}"], {}
+    for n, step in enumerate(drawn["steps"], start=1):
+        do, label = step["do"], f' labelled "{step["label"]}"' if step.get("label") else ""
+        if do == "write":
+            ja[step["id"]] = step["ja"]
+            what = f"writes the line {step['ja']}" + (f" ({step['en']})" if step.get("en") else "")
+        elif do == "note":
+            what = f"writes the note: {step['text']}"
+        elif do == "circle":
+            what = f"circles {step['part']} in {ja.get(step['line'], '?')}{label}"
+        elif do == "arrow":
+            what = f"draws an arrow from {step['from']} to {step['to']} in {ja.get(step['line'], '?')}{label}"
+        elif do == "table":
+            what = f"draws a table with the columns: {' | '.join(step['head'])}"
+        elif do == "row":
+            what = f"fills a row: {' | '.join(step['cells'])}"
+        elif do == "kanji":
+            what = f"draws the kanji {step['char']} stroke by stroke (the app adds its readings and meaning)"
+        else:
+            what = f"shows the pitch accent of {step['ja']} (drawn by the app from its voice engine)"
+        lines.append(f"{n}. The board {what}")
+        if step.get("say"):
+            lines.append(f"   Sensei says: {step['say']}")
+    return "\n".join(lines)
 
 
 _JUDGE = """\
@@ -243,7 +288,7 @@ Reply with a JSON object only:
 An answer doesn't have to make every point to be correct, but it must not say anything false.
 Example sentences count: a sentence with a mistake in it, or one that doesn't show what the
 answer says it shows, is an error.
-
+{form}
 Question: {question}
 
 Points a right answer makes:
@@ -259,10 +304,16 @@ The tutor's answer:
 """
 
 
-def judge_messages(case: tuple, reply: str) -> list[dict]:
+_ON_A_BOARD = ("\nThis answer was given on a whiteboard, described below step by step: what the board "
+               "shows and what the tutor says while it is drawn. Judge what it shows and says together; "
+               "a circle or arrow on the wrong part, or a wrong cell in a table, is an error.\n")
+
+
+def judge_messages(case: tuple, reply: str | None = None, drawn: dict | None = None) -> list[dict]:
+    """What the judge is asked about a chat reply, or about a board (`drawn`)."""
     _id, question, points, wrong = case
-    visible, _ = tutor.split_corrections(reply)
-    text = _JUDGE.format(question=question, answer=visible,
+    visible = board_text(drawn) if drawn else seen(reply)[0]
+    text = _JUDGE.format(question=question, answer=visible, form=_ON_A_BOARD if drawn else "",
                          points="\n".join(f"{n}. {p}" for n, p in enumerate(points, start=1)),
                          wrong="\n".join(f"- {w}" for w in wrong))
     return [{"role": "user", "content": text}]
@@ -312,7 +363,7 @@ async def run(provider: llm.Provider, model: str, suites=SUITES, judge: tuple[ll
             await asyncio.sleep(pause)
         first = False
 
-    async def sensei(messages: list[dict]) -> str:
+    async def sensei(messages: list[dict], json_only: bool = False) -> str:
         """Sensei's reply; after STOP_AFTER failures in a row (a used-up daily quota), the rest
         isn't asked."""
         nonlocal failures
@@ -320,17 +371,29 @@ async def run(provider: llm.Provider, model: str, suites=SUITES, judge: tuple[ll
             raise llm.LLMError("not asked: the model failed too many times in a row")
         await wait()
         try:
-            reply = await ask(provider, model, messages)
+            reply = await ask(provider, model, messages, json_only=json_only)
         except llm.LLMError:
             failures += 1
             raise
         failures = 0
         return reply
 
+    async def complete(messages: list[dict], feature: str) -> tuple[str, str]:
+        """For board.draft: always the model measured, never the website's fallback."""
+        return await sensei(messages, json_only=True), model
+
+    async def judged(case: tuple, entry: dict, **answer) -> None:
+        if judge:
+            await wait()
+            try:
+                entry["judge"] = read_verdict(case, await ask(*judge, judge_messages(case, **answer), json_only=True))
+            except llm.LLMError as err:
+                entry["judge"] = {"failed": str(err)}
+
     def messages(system: str, text: str) -> list[dict]:
         return tutor.with_reminder([{"role": "system", "content": system}, {"role": "user", "content": text}])
 
-    with scratch_learner() as system:
+    with scratch_learner() as (system, board_system):
         if "corrections" in suites:
             results["corrections"] = []
             for case in CORRECTIONS:
@@ -359,15 +422,30 @@ async def run(provider: llm.Provider, model: str, suites=SUITES, judge: tuple[ll
                     say(f"  {'failed':<11} {case[0]:<15} {err}")
                     continue
                 entry |= {"reply": reply, "s": round(time.monotonic() - started, 1),
-                          "problems": check_explanation(reply)}
-                if judge:
-                    await wait()
-                    try:
-                        verdict = read_verdict(case, await ask(*judge, judge_messages(case, reply), json_only=True))
-                    except llm.LLMError as err:
-                        verdict = {"failed": str(err)}
-                    entry["judge"] = verdict
+                          "problems": check_explanation(reply), "tidied": seen(reply)[2]}
+                await judged(case, entry, reply=reply)
                 results["explanations"].append(entry)
+                say(f"  {mark(entry):<11} {case[0]:<15} {case[1]}")
+        if "boards" in suites:
+            results["boards"] = []
+            for case in EXPLANATIONS:
+                started = time.monotonic()
+                entry = {"id": case[0], "question": case[1]}
+                asked = [{"role": "system", "content": board_system}, {"role": "user", "content": case[1]}]
+                try:
+                    drawn = await board.draft(asked, complete)
+                except llm.LLMError as err:
+                    entry["failed"] = str(err)
+                    results["boards"].append(entry)
+                    say(f"  {'failed':<11} {case[0]:<15} {err}")
+                    continue
+                except board.BoardError:
+                    drawn = {"board": None, "fixes": board.MAX_FIXES, "left_off": []}
+                entry |= {k: drawn[k] for k in ("board", "fixes", "left_off")} | {"s": round(time.monotonic() - started, 1)}
+                entry["problems"] = check_board(entry)
+                if entry["board"]:
+                    await judged(case, entry, drawn=entry["board"])
+                results["boards"].append(entry)
                 say(f"  {mark(entry):<11} {case[0]:<15} {case[1]}")
     return {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "provider": provider.id, "model": model,
             "judge": f"{judge[0].id}/{judge[1]}" if judge else None, "results": results,
@@ -384,7 +462,10 @@ def regrade(result: dict) -> dict:
             results["corrections"][n] = item | grade_correction(corrections[item["id"]], item["reply"])
     for item in results.get("explanations", []):
         if "reply" in item:
-            item["problems"] = check_explanation(item["reply"])
+            item |= {"problems": check_explanation(item["reply"]), "tidied": seen(item["reply"])[2]}
+    for item in results.get("boards", []):
+        if "board" in item:
+            item["problems"] = check_board(item)
     return result | {"regraded": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                      "summary": summary(results)}
 
@@ -414,13 +495,16 @@ def summary(results: dict) -> dict:
             "correct": sum(i["result"] in ("left alone", "false alarm") for i in items),
             "failed": sum(i["result"] == "failed" for i in items),
             "flagged": sum(bool(i.get("problems")) for i in items),
+            "tidied": sum(bool(i.get("tidied")) for i in items),
         }
-    if "explanations" in results:
-        items = [i for i in results["explanations"] if "failed" not in i]
+    for suite in ("explanations", "boards"):
+        if suite not in results:
+            continue
+        items = [i for i in results[suite] if "failed" not in i]
         judged = [i for i in items if "points" in (i.get("judge") or {})]
-        out["explanations"] = {
+        out[suite] = {
             "asked": len(items),
-            "failed": len(results["explanations"]) - len(items),
+            "failed": len(results[suite]) - len(items),
             "flagged": sum(bool(i["problems"]) for i in items),
             "judged": len(judged),
             "wrong": sum(bool(i["judge"]["errors"]) for i in judged),
@@ -428,6 +512,12 @@ def summary(results: dict) -> dict:
                             / max(1, sum(len(i["judge"]["points"]) for i in judged)), 2),
             "too_hard": sum(i["judge"]["level"] == "too hard" for i in judged),
         }
+        if suite == "explanations":
+            out[suite]["tidied"] = sum(bool(i.get("tidied")) for i in items)
+        if suite == "boards":
+            out[suite] |= {"no_board": sum(not i["board"] for i in items),
+                           "sent_back": sum(i["fixes"] > 0 for i in items if i["board"]),
+                           "left_off": sum(bool(i["left_off"]) for i in items)}
     return out
 
 
@@ -446,8 +536,9 @@ def save(result: dict) -> Path:
 
 
 def previous(model: str, before: Path | None = None) -> dict | None:
-    """The last saved run of `model`, other than the file `before`."""
-    runs = sorted(p for p in folder().glob("*.json") if p != before) if folder().exists() else []
+    """The last saved run of `model` before the file `before` (runs are named by time)."""
+    runs = sorted(p for p in folder().glob("*.json") if before is None or p.name < Path(before).name) \
+        if folder().exists() else []
     for path in reversed(runs):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -464,7 +555,9 @@ def report(result: dict, before: dict | None = None) -> str:
              + (f", judged by {result['judge']}" if result["judge"] else ", not judged")]
 
     def was(suite: str, key: str) -> str:
-        return f" (was {old[suite][key]})" if suite in old and old[suite].get(key) != s[suite][key] else ""
+        if suite not in old or key not in old[suite] or old[suite][key] == s[suite][key]:
+            return ""
+        return f" (was {round(old[suite][key] * 100)}%)" if key == "points" else f" (was {old[suite][key]})"
 
     if "corrections" in s:
         c = s["corrections"]
@@ -477,6 +570,8 @@ def report(result: dict, before: dict | None = None) -> str:
                   f"{was('corrections', 'false_alarms')}"]
         if "flagged" in c:
             lines.append(f"  replies flagged by the app's checks: {c['flagged']}{was('corrections', 'flagged')}")
+        if "tidied" in c:
+            lines.append(f"  replies the app tidied (romaji or readings taken out): {c['tidied']}")
         if c["failed"]:
             lines.append(f"  not answered (model errors): {c['failed']}")
         for item in result["results"]["corrections"]:
@@ -485,16 +580,24 @@ def report(result: dict, before: dict | None = None) -> str:
                 lines.append(f"    {item['result']}: {item['message']}" + (f"  [logged: {logged}]" if logged else ""))
             for problem in item.get("problems", []):
                 lines.append(f"    {item['id']}: {problem}")
-    if "explanations" in s:
-        e = s["explanations"]
-        lines += ["", "Explanations:", f"  asked: {e['asked']}" + (f" ({e['failed']} not answered)" if e["failed"] else ""),
-                  f"  flagged by the app's checks: {e['flagged']}{was('explanations', 'flagged')}"]
+    for suite in ("explanations", "boards"):
+        if suite not in s:
+            continue
+        e = s[suite]
+        lines += ["", f"{suite.capitalize()}:", f"  asked: {e['asked']}" + (f" ({e['failed']} not answered)" if e["failed"] else "")]
+        if suite == "boards":
+            lines += [f"  no board could be drawn: {e['no_board']}{was(suite, 'no_board')}",
+                      f"  problems sent back to the model once: {e['sent_back']}{was(suite, 'sent_back')}",
+                      f"  still wrong after that: {e['left_off']}{was(suite, 'left_off')}"]
+        lines.append(f"  flagged by the app's checks: {e['flagged']}{was(suite, 'flagged')}")
+        if "tidied" in e:
+            lines.append(f"  tidied by the app (romaji or readings taken out): {e['tidied']}")
         if e["judged"]:
             lines += [f"  with something false in them, says the judge: {e['wrong']} of {e['judged']}"
-                      f"{was('explanations', 'wrong')}",
-                      f"  points made: {round(e['points'] * 100)}%{was('explanations', 'points')}",
+                      f"{was(suite, 'wrong')}",
+                      f"  points made: {round(e['points'] * 100)}%{was(suite, 'points')}",
                       f"  too hard for N5: {e['too_hard']}"]
-        for item in result["results"]["explanations"]:
+        for item in result["results"][suite]:
             for problem in item.get("problems", []):
                 lines.append(f"    {item['id']}: {problem}")
             verdict = item.get("judge") or {}
@@ -534,7 +637,7 @@ async def _main(args) -> None:
 if __name__ == "__main__":
     import sys
     sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description="Measure Sensei's corrections and explanations.")
+    parser = argparse.ArgumentParser(description="Measure Sensei's corrections, explanations and boards.")
     parser.add_argument("--local", action="store_true", help="the model in this app's ⚙ settings (or --model on Ollama)")
     parser.add_argument("--model", help="a model id (Gemini, or Ollama with --local)")
     parser.add_argument("--suite", choices=SUITES)

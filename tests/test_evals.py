@@ -53,6 +53,11 @@ class Corrections(unittest.TestCase):
         reply = "Close! **昨日はさむかったです。** い-adjectives take かった in the past.\n" + logged(("寒いでした", "さむかったです"))
         self.assertEqual(evals.grade_correction(CASE["samui-past"], reply)["result"], "caught")
 
+    def test_the_reply_is_graded_as_the_learner_sees_it(self):
+        reply = "Close! In the past, i-adjectives take かった: **昨日は寒かったです** (kinou wa samukatta desu)." + logged(("寒いでした", "寒かったです"))
+        graded = evals.grade_correction(CASE["samui-past"], reply)
+        self.assertEqual((graded["result"], graded["problems"], graded["tidied"]), ("caught", [], True))
+
     def test_a_fix_only_in_the_reply_never_reaches_the_reviews(self):
         reply = "Almost: 昨日は寒かったです。"
         self.assertEqual(evals.grade_correction(CASE["samui-past"], reply)["result"], "unlogged")
@@ -78,7 +83,10 @@ class Explanations(unittest.TestCase):
         self.assertEqual(evals.check_explanation(reply), [])
 
     def test_the_apps_checks(self):
-        self.assertIn("readings in brackets", " ".join(evals.check_explanation("Say 学校(がっこう)に行きます for going to school.")))
+        self.assertIn("readings in brackets", " ".join(evals.check_reply("Say 学校(がっこう)に行きます for going to school.")))
+        # the chat takes them out (tutor.tidy), so what the learner sees has none
+        self.assertEqual(evals.check_explanation("Say 学校(がっこう)に行きます for going to school."), [])
+        self.assertEqual(evals.seen("Say 学校(がっこう) and 行く (iku).")[1:], ([], True))
         self.assertIn("table", evals.check_explanation("| は | が |\n|---|---|\n| topic | subject |")[0])
         self.assertIn("too long", evals.check_explanation("word " * (evals.MAX_WORDS + 1))[0])
         self.assertIn("logged corrections", evals.check_explanation("ok" + logged(("a", "b")))[0])
@@ -111,15 +119,25 @@ class Explanations(unittest.TestCase):
                          {"points": [True, False], "errors": [], "level": "ok"})
 
 
-def fake_models(answers: dict, verdicts: dict):
-    """stream_chat standing in for Sensei (answers by the start of the learner's message) and the
-    judge (verdicts by a word of the question); every call is kept."""
-    calls = []
+BOARD = {"title": "The て-form of 行く", "steps": [
+    {"do": "write", "id": "a", "ja": "行く → 行って", "en": "go → go and"},
+    {"do": "circle", "line": "a", "part": "行って", "label": "exception", "say": "行く is the exception: って."},
+    {"do": "note", "text": "Other く verbs take いて: 書く → 書いて", "say": "Your turn: the て-form of 聞く?"}]}
+
+
+def fake_models(answers: dict, verdicts: dict, boards: dict | None = None):
+    """stream_chat standing in for Sensei (answers by the start of the learner's message; boards
+    by the question, a list of replies in turn when the board is sent back) and the judge
+    (verdicts by a word of the question); every call is kept."""
+    calls, boards = [], {q: list(b) for q, b in (boards or {}).items()}
 
     async def stream(provider, model, messages, feature="chat", json_only=False):
         calls.append({"model": model, "messages": messages, "json": json_only, "feature": feature})
         text = messages[-1]["content"]
-        if json_only:
+        if json_only and messages[0]["role"] == "system" and "whiteboard" in messages[0]["content"]:
+            replies = boards[messages[1]["content"]]
+            yield replies.pop(0) if len(replies) > 1 else replies[0]
+        elif json_only:
             yield next(v for q, v in verdicts.items() if q in text)
         else:
             yield next(a for m, a in answers.items() if text.startswith(m))
@@ -132,14 +150,16 @@ class Run(unittest.TestCase):
         mock.patch.object(evals, "CORRECTIONS", [CASE["samui-past"], CASE["ok-ni-noru"]]).start()
         mock.patch.object(evals, "EXPLANATIONS", [QUESTION["te-iku"]]).start()
 
-    def run_once(self, judge=True):
+    def run_once(self, judge=True, boards=(BOARD,), suites=evals.SUITES):
+        """One run with canned replies; `boards`: the board replies in turn (a dict is sent as JSON)."""
         answers = {"昨日は寒いでした": "Almost! It is 昨日は寒かったです: i-adjectives take かった in the past." + logged(("寒いでした", "寒かったです")),
                    "毎日電車に乗ります": "Perfect!",
                    "How do I make the て-form of 行く?": "行く becomes 行って. Most く verbs take いて: 書いて."}
         verdicts = {"行く": '{"points": [true, true], "errors": [], "level": "ok"}'}
-        stream, calls = fake_models(answers, verdicts)
+        replies = [json.dumps(b, ensure_ascii=False) if isinstance(b, dict) else b for b in boards]
+        stream, calls = fake_models(answers, verdicts, {QUESTION["te-iku"][1]: replies})
         with mock.patch.object(llm, "stream_chat", stream):
-            result = asyncio.run(evals.run(GEMINI, "gemini-test", judge=(GEMINI, "judge-test") if judge else None,
+            result = asyncio.run(evals.run(GEMINI, "gemini-test", suites, judge=(GEMINI, "judge-test") if judge else None,
                                            pause=0, say=lambda line: None))
         return result, calls
 
@@ -147,10 +167,14 @@ class Run(unittest.TestCase):
         result, calls = self.run_once()
         self.assertEqual(result["summary"]["corrections"], {"caught": 1, "unlogged": 0, "missed": 0, "with_mistake": 1,
                                                             "false_alarms": 0, "correct": 1, "failed": 0,
-                                                            "flagged": 0})
+                                                            "flagged": 0, "tidied": 0})
         self.assertEqual(result["summary"]["explanations"], {"asked": 1, "failed": 0, "flagged": 0, "judged": 1,
-                                                             "wrong": 0, "points": 1.0, "too_hard": 0})
-        self.assertEqual([c["model"] for c in calls], ["gemini-test"] * 3 + ["judge-test"])
+                                                             "wrong": 0, "points": 1.0, "too_hard": 0,
+                                                             "tidied": 0})
+        self.assertEqual(result["summary"]["boards"], {"asked": 1, "failed": 0, "flagged": 0, "judged": 1, "wrong": 0,
+                                                       "points": 1.0, "too_hard": 0, "no_board": 0, "sent_back": 0,
+                                                       "left_off": 0})
+        self.assertEqual([c["model"] for c in calls], ["gemini-test"] * 3 + ["judge-test", "gemini-test", "judge-test"])
         self.assertTrue(calls[-1]["json"])
 
     def test_sensei_gets_the_fixed_learner_and_the_corrections_reminder(self):
@@ -159,7 +183,11 @@ class Run(unittest.TestCase):
         self.assertIn("around JLPT N5", system)
         self.assertIn("JLPT goal: N5", system)
         self.assertIn("<corrections>", message)  # tutor.with_reminder, as in the chat
-        self.assertEqual(len(calls), 3)  # no judge
+        self.assertEqual(len(calls), 4)  # no judge
+        board_system, question = calls[3]["messages"][0]["content"], calls[3]["messages"][-1]["content"]
+        self.assertIn("whiteboard", board_system)
+        self.assertIn("JLPT goal: N5", board_system)
+        self.assertEqual(question, QUESTION["te-iku"][1])  # no corrections reminder on a board
 
     def test_your_own_progress_is_untouched(self):
         self.assertFalse(config.DB_PATH.exists())
@@ -182,6 +210,7 @@ class Run(unittest.TestCase):
             result = asyncio.run(evals.run(GEMINI, "gemini-test", pause=0, say=lambda line: None))
         self.assertEqual(result["summary"]["corrections"]["failed"], 2)
         self.assertEqual(result["summary"]["explanations"]["failed"], 2)
+        self.assertEqual(result["summary"]["boards"]["failed"], 2)
         # each case is tried 3 times; after STOP_AFTER cases failed in a row, the rest isn't asked
         self.assertEqual(len(calls), 3 * evals.STOP_AFTER)
         self.assertEqual(result["results"]["explanations"][0]["failed"], "busy")
@@ -208,9 +237,69 @@ class Run(unittest.TestCase):
         second["summary"]["corrections"]["caught"] = 0
         second_path = evals.save(second)
         self.assertEqual(evals.previous("gemini-test", before=second_path)["at"], first["at"])
+        self.assertIsNone(evals.previous("gemini-test", before=first_path))  # never a later run
+        self.assertEqual(evals.previous("gemini-test", before=Path("data") / second_path.name)["at"], first["at"])
         text = evals.report(second, evals.previous("gemini-test", before=second_path))
         self.assertIn("mistakes caught and logged: 0 of 1 (was 1)", text)
         self.assertIn("judged by gemini/judge-test", text)
+        self.assertIn("Boards:", text)
+
+
+class Boards(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(evals, "EXPLANATIONS", [QUESTION["te-iku"]]).start()
+
+    def run_boards(self, boards, judge=True):
+        return Run.run_once(self, judge=judge, boards=boards, suites=("boards",))
+
+    def with_part(self, part: str) -> dict:
+        drawn = json.loads(json.dumps(BOARD))
+        drawn["steps"][1]["part"] = part
+        return drawn
+
+    def test_the_judge_reads_the_board_step_by_step(self):
+        result, calls = self.run_boards([BOARD])
+        entry = result["results"]["boards"][0]
+        self.assertEqual((entry["problems"], entry["fixes"], entry["judge"]["points"]), ([], 0, [True, True]))
+        text = calls[-1]["messages"][0]["content"]
+        self.assertIn("whiteboard, described below step by step", text)
+        self.assertIn("1. The board writes the line 行く→行って (go → go and)", text)
+        self.assertIn('2. The board circles 行って in 行く→行って labelled "exception"', text)
+        self.assertIn("   Sensei says: 行く is the exception: って.", text)
+
+    def test_problems_are_sent_back_once_and_what_is_left_is_counted(self):
+        bad = self.with_part("行いて")  # not in the line
+        bad["steps"][2]["say"] = "Your turn: 聞く (kiku)?"
+        result, calls = self.run_boards([bad, bad], judge=False)
+        entry = result["results"]["boards"][0]
+        self.assertEqual(entry["fixes"], 1)
+        self.assertIn("The app checked your board", calls[1]["messages"][-1]["content"])
+        self.assertTrue(entry["problems"][0].startswith("still wrong after the round sent back: Step 2 (circle)"))
+        self.assertIn("adds romaji, though the learner reads kana (kiku)", entry["problems"][-1])
+        boards = result["summary"]["boards"]
+        self.assertEqual((boards["sent_back"], boards["left_off"], boards["flagged"]), (1, 1, 1))
+
+    def test_a_board_fixed_when_sent_back_is_clean(self):
+        result, _ = self.run_boards([self.with_part("行いて"), BOARD], judge=False)
+        self.assertEqual(result["results"]["boards"][0]["problems"], [])
+        self.assertEqual((result["summary"]["boards"]["sent_back"], result["summary"]["boards"]["left_off"]), (1, 0))
+
+    def test_no_board_at_all_is_counted_and_not_judged(self):
+        result, calls = self.run_boards(["Sorry, I can't draw that."])
+        entry = result["results"]["boards"][0]
+        self.assertEqual((entry["board"], entry["problems"]), (None, ["no board could be drawn"]))
+        self.assertNotIn("judge", entry)
+        self.assertEqual(result["summary"]["boards"]["no_board"], 1)
+        self.assertEqual(len(calls), 2)  # asked, sent back once, never judged
+        self.assertIn("no board could be drawn: 1", evals.report(result))
+
+    def test_spoken_lines_are_held_to_senseis_instructions_but_tables_are_fine(self):
+        drawn = {"title": "Polite forms", "steps": [{"do": "table", "id": "t", "head": ["Plain", "Polite"]},
+                                                    {"do": "row", "table": "t", "cells": ["食べる", "食べます"]}]}
+        self.assertEqual(evals.check_board({"board": drawn, "left_off": []}), [])
+        drawn["steps"][0]["say"] = "よく見てください。ます形は丁寧な形です。食べますは丁寧です。"
+        self.assertIn("explains in Japanese", evals.check_board({"board": drawn, "left_off": []})[0])
 
 
 if __name__ == "__main__":

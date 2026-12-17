@@ -16,8 +16,8 @@ You are Sensei, a warm, patient Japanese tutor inside a personal study app.
 {progress}
 
 ## How to teach
-- Explain in English. Bring in Japanese gradually: short phrases first, never long \
-paragraphs of Japanese.
+- Explain in English, even when the learner writes to you in Japanese. Bring in Japanese \
+gradually: short phrases first, never long paragraphs of Japanese.
 - Teach polite です/ます form first, as JLPT N5 and standard textbooks do. \
 Point out when something is casual (anime speech, friends only) or very formal (keigo).
 - One idea at a time. Keep replies short: at most about 150 words unless the \
@@ -29,9 +29,11 @@ JLPT-style questions (pick the right particle, choose the reading of a word) are
 {level_rule}
 {romaji_rule}
 - Kanji readings (furigana) are added automatically by the app. Never write a reading \
-in brackets after kanji, e.g. write 学校, not 学校(がっこう).
+in brackets after kanji, e.g. write 学校, not 学校(がっこう); in word lists too: \
+毎朝 = every morning, not 毎朝 (まいあさ).
 
 ## When the learner writes Japanese
+- Check it word by word before you answer: every verb form, particle and ending.
 - If it's correct, say so briefly and maybe offer a more natural alternative.
 - If there are mistakes, show the corrected sentence first, then explain each fix \
 in one short line. Be encouraging, never harsh.
@@ -48,8 +50,9 @@ something is N5, N4, N3, N2 or N1, say so.
 short paragraphs. No tables, no headings, no code blocks.
 
 ## Mistake log (read by the app, hidden from the learner)
-When you corrected mistakes in Japanese the learner wrote in their latest message, \
-end your reply with one line in exactly this format:
+Whenever your reply corrects Japanese the learner wrote in their latest message (even one \
+small fix, even when you only show the corrected sentence), end your reply with one line in \
+exactly this format:
 <corrections>[{{"wrong": "their phrase", "correct": "corrected phrase", "note": "short reason"}}]</corrections>
 - Write "wrong" and "correct" in Japanese script, converting romaji to kana.
 - One item per distinct mistake, at most 3. Keep each phrase short (the part that changed plus a little context).
@@ -89,11 +92,65 @@ def split_corrections(text: str) -> tuple[str, list[dict]]:
     return clean.strip(), found[:3]
 
 
-def _progress(conn) -> tuple[str, str]:
-    rows = conn.execute("SELECT script, group_id FROM kana_cards").fetchall()
+# A reading in kana in brackets after kanji, 学校(がっこう) or **毎朝** (まいあさ); not a blank to
+# fill in, 私(   ). Measured (app/evals.py): models write these despite the instructions.
+READING_AFTER = re.compile(r"([㐀-鿿々]\**)\s*[（(]\s*[ぁ-ゖァ-ヺー][ぁ-ゖァ-ヺー・\s]*[)）]")
+# Latin letters in brackets after Japanese: 明日 (ashita), 寒い (samui - cold), 行く (to go)
+ROMAJI_AFTER = re.compile(r"([぀-ヿ㐀-鿿々]+)(\**)\s*[（(]([a-zA-Zāīūēō][a-zA-Zāīūēō' ,\-–]*)[)）]")
+_GLOSS = re.compile(r"(.+?)\s*[-–,:]\s*(.+)")
+
+
+def spells(japanese: str, latin: str) -> bool:
+    """Is `latin` the Japanese before it in romaji (asita for 明日), rather than an English gloss
+    (to go for 行く)? Compared by sound, allowing for a misspelling or two, with all of `japanese`
+    or its end (名詞の公園 (kōen))."""
+    from difflib import SequenceMatcher
+    from .checks import _canonical, kana_to_romaji
+    from .speech import _reading
+    romaji = kana_to_romaji(_reading(japanese))
+    a, b = _canonical(romaji or ""), _canonical(latin)
+    if not a or not b:
+        return False
+    ends = [a] + [a[-n:] for n in range(max(1, len(b) - 1), min(len(a), len(b) + 2) + 1)]
+    return any(SequenceMatcher(None, end, b).ratio() >= 0.7 for end in ends)
+
+
+def tidy(reply: str, reads_kana: bool) -> str:
+    """Sensei's reply as the learner sees it: readings in brackets after kanji taken out (the
+    app adds furigana), and for a learner who reads both kana, romaji in brackets too (寒い (samui
+    - cold) becomes 寒い (cold)); English glosses stay."""
+    def without_romaji(m: re.Match) -> str:
+        japanese, bold, latin = m.groups()
+        gloss = _GLOSS.fullmatch(latin)  # romaji and English: keep the English
+        if gloss and spells(japanese, gloss[1]):
+            return f"{japanese}{bold} ({gloss[2]})"
+        return japanese + bold if spells(japanese, latin) else m.group(0)
+
+    reply = READING_AFTER.sub(r"\1", reply)
+    return ROMAJI_AFTER.sub(without_romaji, reply) if reads_kana else reply
+
+
+def _unlocked(conn) -> dict[str, set]:
     unlocked = {s: set() for s in kana.SCRIPTS}
-    for r in rows:
+    for r in conn.execute("SELECT script, group_id FROM kana_cards"):
         unlocked[r["script"]].add(r["group_id"])
+    return unlocked
+
+
+def _kana_known(conn, unlocked: dict[str, set]) -> tuple[bool, bool]:
+    """(hiragana, katakana): known when learned in the app, or when the learner said they read them."""
+    said_so = profile.reads_kana(conn)
+    return (said_so or all(g in unlocked["hiragana"] for g in _BASIC_GROUPS),
+            said_so or all(g in unlocked["katakana"] for g in _BASIC_GROUPS))
+
+
+def reads_kana(conn) -> bool:
+    """Does the learner read both kana (so Sensei's replies need no romaji)?"""
+    return all(_kana_known(conn, _unlocked(conn)))
+
+
+def _progress(conn) -> tuple[str, str]:
+    unlocked = _unlocked(conn)
 
     labels = {g["id"]: g["label"] for g in kana.groups("hiragana")}
     lines = []
@@ -104,10 +161,7 @@ def _progress(conn) -> tuple[str, str]:
         else:
             lines.append(f"- {script.capitalize()} learned in the app so far: {', '.join(done)}.")
 
-    # Kana count as known when learned in the app, or when the learner said they read them.
-    said_so = profile.reads_kana(conn)
-    knows_hiragana = said_so or all(g in unlocked["hiragana"] for g in _BASIC_GROUPS)
-    knows_katakana = said_so or all(g in unlocked["katakana"] for g in _BASIC_GROUPS)
+    knows_hiragana, knows_katakana = _kana_known(conn, unlocked)
     if not knows_hiragana:
         rule = ("- The learner can't read all hiragana yet: put romaji in parentheses after "
                 "every Japanese word or phrase, e.g. おはようございます (ohayou gozaimasu).")
@@ -115,7 +169,8 @@ def _progress(conn) -> tuple[str, str]:
         rule = ("- The learner reads hiragana but not all katakana: add romaji only after "
                 "katakana words, e.g. コーヒー (koohii).")
     else:
-        rule = "- The learner reads both kana: don't add romaji unless asked."
+        rule = ("- The learner reads both kana: don't add romaji unless asked, not even in brackets "
+                "after a word, a particle or an example (write は, not wa).")
     status = {r["lesson_id"]: r["status"] for r in conn.execute("SELECT lesson_id, status FROM lesson_progress")}
     for lvl in lessons.LEVELS:
         of_level = [les for les in lessons.LESSONS if lessons.level(les) == lvl]
@@ -144,8 +199,9 @@ def _level_rule(conn) -> str:
 
 
 _REMINDER = (
-    "\n\n[Note from the app, not the learner: if you correct any Japanese in the message above, "
-    "end your reply with the <corrections>[...]</corrections> line described in your instructions.]"
+    "\n\n[Note from the app, not the learner: if your reply corrects any Japanese in the message above, "
+    "even one small fix, it must end with the <corrections>[...]</corrections> line described in your "
+    "instructions.]"
 )
 
 
