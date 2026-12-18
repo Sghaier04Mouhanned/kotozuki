@@ -722,6 +722,28 @@ kbd {
 .write-section h3 { gap: .75rem; flex-wrap: wrap; }
 .write-note { font-size: .9rem; text-align: center; min-height: 1.2em; }
 .review-options { display: flex; gap: 1rem; flex-wrap: wrap; }
+
+/* ---------- review: focus mode while the cards are up ---------- */
+.review-exit, .review-keys:empty { display: none; }
+body.focus-mode { display: block; padding-bottom: 0; }
+.focus-mode .sidebar, .focus-mode .subnav, .focus-mode .site-footer { display: none !important; }
+.focus-mode .container { max-width: 760px; min-height: 100vh; display: flex; flex-direction: column; padding-top: 1.25rem; }
+.focus-mode #view-review { flex: 1; display: flex; flex-direction: column; }
+.focus-mode .review-panel { flex: 1; display: flex; flex-direction: column; background: none; border: 0; box-shadow: none; padding: 0; }
+.focus-mode .review-exit { display: inline-flex; }
+.focus-mode .review-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.focus-mode .review-options { font-size: .88rem; color: var(--muted-page); }
+.focus-mode #review-body { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 1rem 0 2rem; }
+.focus-mode .session-bar { max-width: 460px; width: 100%; margin: 0 auto 1.75rem; }
+.focus-mode .session-bar .progress { height: 4px; }
+.focus-mode .card-stage { background: var(--surface); border: 1px solid var(--border); border-radius: 28px; padding: 2.25rem 2rem 2.5rem; }
+.focus-mode .big-kana { font-size: clamp(7rem, 20vw, 11rem); line-height: 1.1; }
+.focus-mode .card-stage .answer { max-width: 22rem; min-height: 56px; font-size: 1.3rem; text-align: center; }
+.review-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem 1.75rem; margin: 0 0 1.5rem;
+  color: var(--muted-page); font-size: .85rem; }
+.answer.ok, .answer.bad { animation: kz-answer .35s ease-out; }
+@keyframes kz-answer { from { transform: scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .answer.ok, .answer.bad { animation: none; } }
 .write-answer { display: flex; align-items: center; gap: 1rem; margin-top: .5rem; }
 .write-results { display: flex; flex-wrap: wrap; gap: .45rem; justify-content: center; margin: 1rem 0; }
 .write-results .kanji-tile { width: 4.6rem; }

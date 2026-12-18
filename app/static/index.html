@@ -216,16 +216,19 @@
     </section>
 
     <!-- REVIEW -->
+    <!-- REVIEW: in focus mode while the cards are up (no menus; Esc ends the session) -->
     <section class="view" id="view-review" hidden>
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Review</h2>
+      <div class="panel review-panel">
+        <div class="panel-head review-top">
+          <a class="btn btn-ghost review-exit" href="#home" title="End the session (Esc)"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>End session</a>
+          <h2 class="review-title">Review</h2>
           <div class="review-options">
             <label class="toggle"><input type="checkbox" id="opt-write-kanji"> Write kanji from memory</label>
             <label class="toggle"><input type="checkbox" id="opt-autoplay" checked> Play sound after answering</label>
           </div>
         </div>
         <div id="review-body"></div>
+        <p class="review-keys" id="review-keys"></p>
       </div>
     </section>
 

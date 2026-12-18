@@ -1259,6 +1259,13 @@ function checkStep(body, script, group) {
 
 async function renderReview() {
   const body = $("#review-body");
+  // Focus mode: no menus while the cards are up; Esc ends the session.
+  document.body.classList.add("focus-mode");
+  onCleanup(() => document.body.classList.remove("focus-mode"));
+  addKeyHandler(e => { if (e.key === "Escape" && document.body.classList.contains("focus-mode")) location.hash = "#home"; });
+  // The keys the shown card answers to, under it.
+  const keys = (...pairs) => $("#review-keys").replaceChildren(...pairs.map(([key, what]) =>
+    el("span", {}, el("kbd", {}, key), ` ${what}`)));
   const autoplay = $("#opt-autoplay");
   autoplay.checked = prefs.get("autoplay", true);
   autoplay.onchange = () => prefs.set("autoplay", autoplay.checked);
@@ -1340,6 +1347,7 @@ async function renderReview() {
 
     reveal.append(el("button", { class: "btn btn-primary", type: "button", onclick: showAnswer }, "Show answer"));
     setKeys(e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showAnswer(); } });
+    keys(["Enter", "show the answer"], ["1–4", "how well you knew it"], ["Esc", "end session"]);
     stage.append(
       el("div", { class: "prompt-label" }, "What does this kanji mean, and how is it read?"),
       el("div", { class: "big-word kanji-review-char", lang: "ja" }, card.kanji),
@@ -1371,6 +1379,7 @@ async function renderReview() {
         speak(card.examples[0]?.word || card.kanji);
         setKeys(e => { if (e.key === "Enter") { e.preventDefault(); next.click(); } });
       } });
+      keys(["Enter", "next card, once written"], ["Esc", "end session"]);
       stage.replaceChildren(
         el("div", { class: "prompt-label" }, `Write the kanji (${card.strokes.length} strokes):`),
         el("div", { class: "quiz-meaning" }, `“${card.cue.join(", ")}”`),
@@ -1449,6 +1458,7 @@ async function renderReview() {
           : gradeKeys);
       };
 
+      keys(["Enter", card.ask_reading ? "check the reading" : "show the answer"], ["1–4", "how well you knew it"], ["Esc", "end session"]);
       stage.append(
         el("div", { class: "prompt-label" }, card.ask_reading ? "How do you read this word, and what does it mean?" : "What does this word mean?"),
         el("div", { class: "big-word", lang: "ja" }, card.word));
@@ -1494,6 +1504,7 @@ async function renderReview() {
       attempt.addEventListener("keydown", e => {
         if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !attempt.readOnly) { e.preventDefault(); showAnswer(); }
       });
+      keys(["Enter", "show the correction"], ["1–4", "how well you knew it"], ["Esc", "end session"]);
       stage.append(
         el("div", { class: "prompt-label" }, "You wrote this earlier. How should it be?"),
         el("div", { class: "fix", style: "font-size:1.4rem;margin:.5rem 0 .75rem" }, el("span", { class: "old" }, card.wrong)),
@@ -1556,14 +1567,9 @@ async function renderReview() {
       showCard(cards, idx + 1, dueCount);
     }
 
+    keys(["Enter", "check, then next"], ["Esc", "end session"]);
     body.replaceChildren(
-      el("div", { class: "session-bar" },
-        el("span", {}, `${remaining} left`),
-        el("div", { class: "progress" },
-          el("div", { class: "progress-fill",
-            style: `width:${(session.reviewed / (session.reviewed + remaining)) * 100}%` })),
-        el("span", {}, `${session.reviewed} done`),
-      ),
+      sessionBar(remaining),
       el("div", { class: "card-stage" },
         el("div", { class: "card-meta" }, el("span", { lang: "ja" }, SCRIPT_LABEL[card.script]), speakButton(card.kana)),
         el("div", { class: "big-kana", lang: "ja" }, card.kana),
@@ -1576,6 +1582,8 @@ async function renderReview() {
   }
 
   function finished(nextDue) {
+    document.body.classList.remove("focus-mode");
+    $("#review-keys").replaceChildren();
     const pct = session.reviewed ? Math.round((session.correct / session.reviewed) * 100) : null;
     body.replaceChildren(el("div", { class: "empty" },
       bigMark(session.reviewed ? "full" : "tea"),
