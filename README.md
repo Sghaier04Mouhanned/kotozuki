@@ -497,6 +497,16 @@ python -m app.evals
 the app's checks. Each run is saved in `data/evals/` and compared with the last run of the same
 model. A whole run is about 80 requests: more than a free Gemini key allows for Flash in a day.
 
+The evaluation can't tell whether its own cases, grades and judge are right, or whether Sensei's
+Japanese is natural: a native speaker can. `--review` makes a page of the last run for them, one
+file that works offline: they mark each answer (right, something wrong, not sure), add a comment,
+and send back the file of marks the page downloads. `--marks` reads it back into its run and says
+where the app's grades and the judge disagreed with them:
+
+```bash
+python -m app.evals --review
+```
+
 ## Project layout
 
 ```
@@ -536,6 +546,7 @@ app/
   board_api.py  POST /api/board: a checked board for a question; the sample boards; saved boards
   board_samples.json  the sample boards anyone can play
   evals.py      measures Sensei: corrections, explanations and boards graded against fixed cases
+  review.py     a page of a measurement for a native speaker to mark, and their marks read back
   pitch.py      pitch-accent shadowing: model melody, pitch tracking, alignment, comparison
   pitch_api.py  word pairs and lesson lines to shadow; checks a recording
   credits.py    who and what the app is built on: the Credits page and CREDITS.md (+ credits_api.py)

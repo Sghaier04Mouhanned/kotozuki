@@ -8,6 +8,8 @@ on the same questions instead of by impression.
     python -m app.evals --suite corrections   one suite only
     python -m app.evals --no-judge            only the app's own checks (no second model)
     python -m app.evals --regrade data/evals/<run>.json   grade a saved run again, asking nothing
+    python -m app.evals --review              a page of the last run for a native speaker to mark
+    python -m app.evals --marks <file>        read their marks back (app/review.py)
 
 Suites:
 
@@ -535,10 +537,16 @@ def save(result: dict) -> Path:
     return path
 
 
+def saved_runs() -> list[Path]:
+    """The saved runs, oldest first (named by time; a file of review marks put here isn't one)."""
+    if not folder().exists():
+        return []
+    return sorted(p for p in folder().glob("*.json") if re.fullmatch(r"\d{8}T\d{6}-[\w.-]+\.json", p.name))
+
+
 def previous(model: str, before: Path | None = None) -> dict | None:
     """The last saved run of `model` before the file `before` (runs are named by time)."""
-    runs = sorted(p for p in folder().glob("*.json") if before is None or p.name < Path(before).name) \
-        if folder().exists() else []
+    runs = [p for p in saved_runs() if before is None or p.name < Path(before).name]
     for path in reversed(runs):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -611,6 +619,20 @@ def report(result: dict, before: dict | None = None) -> str:
 async def _main(args) -> None:
     import sys
     from .chat_api import _current_llm
+    from . import review
+    if args.review:
+        run = review.last_run() if args.review == "last" else Path(args.review)
+        if run is None:
+            sys.exit("No saved run yet: measure first (python -m app.evals).")
+        print(f"Review page of {run.name}: {review.write(run)}")
+        return
+    if args.marks:
+        try:
+            _run, result = review.apply(json.loads(Path(args.marks).read_text(encoding="utf-8")))
+        except ValueError as err:
+            sys.exit(f"Can't read {args.marks}: {err}")
+        print(review.report(result))
+        return
     if args.regrade:
         path = Path(args.regrade)
         result = regrade(json.loads(path.read_text(encoding="utf-8")))
@@ -645,4 +667,7 @@ if __name__ == "__main__":
     parser.add_argument("--judge-model", help="the Gemini model that judges (default: the website's)")
     parser.add_argument("--pause", type=float, default=6, help="seconds between calls (free-tier keys)")
     parser.add_argument("--regrade", metavar="FILE", help="grade a saved run again from its replies (no model asked)")
+    parser.add_argument("--review", nargs="?", const="last", metavar="FILE",
+                        help="a page a native speaker can read and mark, of a saved run (default: the last)")
+    parser.add_argument("--marks", metavar="FILE", help="read back the marks downloaded from a review page")
     asyncio.run(_main(parser.parse_args()))

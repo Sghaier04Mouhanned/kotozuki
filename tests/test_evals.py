@@ -5,6 +5,7 @@
 
 import asyncio
 import json
+import re
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -13,7 +14,7 @@ from tests.support import isolate
 
 _TMP, setUpModule, tearDownModule = isolate("evals")
 
-from app import config, evals, kanji, llm  # noqa: E402
+from app import config, evals, kanji, llm, review  # noqa: E402
 from app.speech import _reading  # noqa: E402
 
 CASE = {c[0]: c for c in evals.CORRECTIONS}
@@ -243,6 +244,77 @@ class Run(unittest.TestCase):
         self.assertIn("mistakes caught and logged: 0 of 1 (was 1)", text)
         self.assertIn("judged by gemini/judge-test", text)
         self.assertIn("Boards:", text)
+
+
+class Review(unittest.TestCase):
+    """The page for a native speaker (app/review.py) and their marks, read back."""
+
+    def setUp(self):
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(evals, "CORRECTIONS", [CASE["samui-past"], CASE["ok-ni-noru"]]).start()
+        mock.patch.object(evals, "EXPLANATIONS", [QUESTION["te-iku"]]).start()
+        result, _ = Run.run_once(self)
+        result["results"]["corrections"][1]["reply"] = "Perfect! <script>alert(1)</script> 電車 (densha) is right."
+        result["results"]["explanations"][0]["judge"]["errors"] = ["says 行って is wrong"]
+        for suite in ("explanations", "boards"):  # a question the model never answered
+            result["results"][suite].append({"id": "wa-ga", "question": QUESTION["wa-ga"][1], "failed": "busy"})
+        steps = result["results"]["boards"][0]["board"]["steps"]
+        steps += [{"do": "table", "id": "t", "head": ["Verb", "て-form"]},
+                  {"do": "row", "table": "t", "cells": ["書く", "書いて"]}]
+        self.run_path = evals.save(result)
+        self.addCleanup(self.run_path.unlink)
+
+    def test_the_page_shows_every_answered_case_as_the_learner_saw_it(self):
+        page = review.write(self.run_path)
+        self.addCleanup(page.unlink)
+        self.assertEqual(page.name, "review-" + self.run_path.stem + ".html")
+        text = page.read_text(encoding="utf-8")
+        data = json.loads(re.search(r'id="review-data">(.*?)</script>', text).group(1))
+        self.assertEqual(data["keys"], ["corrections/samui-past", "corrections/ok-ni-noru", "explanations/te-iku",
+                                        "boards/te-iku"])  # the unanswered question left out
+        self.assertEqual(data["run"], self.run_path.name)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", text)  # what the model wrote is never run
+        self.assertNotIn("(densha)", text)  # tidied, as in the chat
+        self.assertIn("Saved to the learner's reviews:<ul><li>寒いでした → 寒かったです (n)</li>", text)
+        self.assertIn("The app expects the fix 「寒かった」.", text)
+        self.assertIn("<th>Verb</th><th>て-form</th></tr></thead><tbody><tr><td>書く</td><td>書いて</td>", text)
+        self.assertIn("Judge: says 行って is wrong", text)
+        self.assertIn("<summary>What the app and the judge thought (open after marking)</summary>", text)
+
+    def marks(self, **changes) -> dict:
+        return {"format": 1, "run": self.run_path.name, "reviewer": "Aiko", "marked_at": "2026-12-18T10:00:00.000Z",
+                "marks": {"corrections/samui-past": {"mark": "wrong", "comment": "寒かったです is fine, but..."},
+                          "corrections/ok-ni-noru": {"mark": "right"},
+                          "explanations/te-iku": {"mark": "right", "comment": ""},
+                          "boards/te-iku": {"mark": "unsure"},
+                          "boards/made-up": {"mark": "right"}, "explanations/wa-ga": {"mark": "maybe"}}} | changes
+
+    def test_marks_are_read_back_into_their_run_and_compared(self):
+        _run, result = review.apply(self.marks())
+        saved = json.loads(self.run_path.read_text(encoding="utf-8"))["review"]
+        self.assertEqual(saved["reviewer"], "Aiko")
+        self.assertEqual(sorted(saved["marks"]), ["boards/te-iku", "corrections/ok-ni-noru", "corrections/samui-past",
+                                                  "explanations/te-iku"])  # unknown cases and marks dropped
+        s = saved["summary"]
+        # the app graded samui-past "caught", the reviewer found something wrong: too kind
+        self.assertEqual((s["corrections"]["agree"], s["corrections"]["compared"]), (1, 2))
+        self.assertEqual(s["corrections"]["too_kind"], ["corrections/samui-past"])
+        # the judge found an error the reviewer didn't: too harsh
+        self.assertEqual(s["explanations"]["too_harsh"], ["explanations/te-iku"])
+        self.assertEqual((s["boards"]["unsure"], s["boards"]["compared"]), (1, 0))
+        text = review.report(result)
+        self.assertIn("the app's grade agreed with the reviewer: 1 of 2", text)
+        self.assertIn("corrections/samui-past: 寒かったです is fine, but...", text)
+
+    def test_only_a_file_of_marks_for_a_saved_run_is_read(self):
+        for bad in (self.marks(format=2), self.marks(run="../../tutor.db"), self.marks(run="20990101T000000-x.json"),
+                    self.marks(marks=[]), []):
+            with self.assertRaises(ValueError):
+                review.apply(bad)
+        marks = evals.folder() / ("kotozuki-marks-" + self.run_path.name)  # saved next to the runs by mistake
+        marks.write_text("{}", encoding="utf-8")
+        self.addCleanup(marks.unlink)
+        self.assertEqual(review.last_run(), self.run_path)
 
 
 class Boards(unittest.TestCase):
