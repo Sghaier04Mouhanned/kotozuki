@@ -641,7 +641,7 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 |---|---|---|
 | `app/static/index.html` | 376 | Shell: top bar (with the website's account slot), 25 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
 | `app/static/app.js` | 6,651 | All behaviour: 183 top-level functions in 33 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
-| `app/static/style.css` | 1,345 | "Night sky" dark theme with colour tokens on `:root`; contrast ratios documented in comments |
+| `app/static/style.css` | 1,345 | "Quiet study room" dark theme (night, wisteria, seal red, moonlight) with colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 | `app/static/manifest.webmanifest` | 27 | Installing as an app (v1.21): name, colours, icons, shortcuts |
 | `app/static/sw.js` | 37 | Service worker (v1.21): the offline page for page loads that fail; nothing else |
@@ -1768,7 +1768,7 @@ Edition-level permissions are declarative: routes with `dependencies=[Depends(lo
 | Ollama (`OLLAMA_BASE_URL`) | HTTP, OpenAI-compatible, plus `/api/show` | None (placeholder bearer `ollama`) | Local models for Sensei and stories | connect 10 s; read 180 s; `/api/show` 10 s | "Can't reach Ollama. Is it installed and running?" |
 | VOICEVOX engine (`VOICEVOX_URL`) | HTTP JSON + WAV | None (local) | Speech synthesis, accent phrases | `/version` 2 s; `/speakers` 10 s; synthesis 60 s | `503` from the API; browser voice in the page |
 | Hugging Face Hub | HTTPS (inside faster-whisper) | None | Downloads the `small` model into `data/models` on first use | library defaults | Error stored in `speech._state` and shown in the page |
-| Google Fonts | HTTPS from the browser | None | IBM Plex Serif, Inter, JetBrains Mono, Noto Sans JP | browser | System fallback fonts |
+| Google Fonts | HTTPS from the browser | None | Shippori Mincho, Zen Kaku Gothic New, Klee One | browser | System fallback fonts |
 | Browser Web Speech synthesis | Browser API | — | Fallback Japanese voice | — | Silent if no Japanese voice exists |
 | EDRDG / KanjiVG / VOICEVOX downloads | Manual HTTPS download | — | JMdict, KANJIDIC2, KanjiVG, engine | — | Features report "not installed" |
 
@@ -2400,7 +2400,7 @@ Architecturally, the per-learner database design is expected to carry the websit
 | Language and runtime | Python 3.11+ (developed on 3.12), Windows 11 |
 | Storage | SQLite (Python `sqlite3`), JSON and TSV files |
 | Front end | HTML5, CSS custom properties, vanilla ES2020+ JavaScript, Web Audio, MediaRecorder, Web Speech synthesis, Canvas, SVG |
-| Fonts | IBM Plex Serif, Inter, JetBrains Mono, Noto Sans JP (Google Fonts) |
+| Fonts | Shippori Mincho (headings), Zen Kaku Gothic New (interface), Klee One (Japanese being learned) (Google Fonts) |
 | AI | Google Gemini API (OpenAI-compatible endpoint); Ollama (local) |
 | Speech | VOICEVOX engine (Windows CPU build; 0.26.2 on the development machine); faster-whisper `small` |
 | Tooling | Git, GitHub; `unittest`; content self-checks |

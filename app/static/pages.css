@@ -1,23 +1,23 @@
-/* The public kanji and word pages (app/pages.py): the app's "night sky" colours (style.css), no
+/* The public kanji and word pages (app/pages.py): the app's "quiet study room" colours (style.css), no
    web fonts and no scripts, so the pages are light and fast for visitors and search engines. */
 :root {
   color-scheme: dark;
-  --bg: #13111c;
-  --surface: #1b2132;
-  --surface-2: #232a3d;
-  --text: #f7f7f8;
-  --muted-page: #878593;
-  --muted: #9a98a8;
+  --bg: #111221;
+  --surface: #181a2d;
+  --surface-2: #21243a;
+  --text: #ecebf4;
+  --muted-page: #a09fba;
+  --muted: #a4a3bf;
   --border: rgba(255, 255, 255, .08);
   --border-strong: rgba(255, 255, 255, .14);
-  --accent: #bf93ec;
-  --btn: #553f83;
-  --btn-hover: #634a97;
-  --btn-border: #7d66b3;
+  --accent: #bcaaf0;
+  --btn: #bcaaf0;
+  --btn-hover: #cbbcf4;
+  --btn-border: #bcaaf0;
   --radius: 12px;
-  --serif: "IBM Plex Serif", "Noto Serif JP", Georgia, serif;
-  --jp: "Noto Sans JP", "Yu Gothic UI", "Yu Gothic", "Meiryo", "Hiragino Sans", sans-serif;
-  --ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --serif: "Shippori Mincho", "Yu Mincho", "Hiragino Mincho ProN", Georgia, serif;
+  --jp: "Klee One", "Yu Gothic UI", "Yu Gothic", "Meiryo", "Hiragino Sans", sans-serif;
+  --ui: "Zen Kaku Gothic New", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 * { box-sizing: border-box; }

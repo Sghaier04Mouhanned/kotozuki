@@ -78,12 +78,12 @@ SECTIONS: list[dict] = [
      ]},
     {"title": "Fonts", "note": "Served by Google Fonts.",
      "items": [
-         _item("Noto Sans JP", "Google and Adobe", "Japanese text", "SIL Open Font License 1.1",
-               "https://fonts.google.com/noto/specimen/Noto+Sans+JP"),
-         _item("Inter", "Rasmus Andersson", "English text", "SIL Open Font License 1.1", "https://rsms.me/inter/"),
-         _item("IBM Plex Serif", "IBM", "headings", "SIL Open Font License 1.1", "https://github.com/IBM/plex"),
-         _item("JetBrains Mono", "JetBrains", "labels and figures", "SIL Open Font License 1.1",
-               "https://www.jetbrains.com/lp/mono/"),
+         _item("Klee One", "Fontworks", "the Japanese you learn", "SIL Open Font License 1.1",
+               "https://fonts.google.com/specimen/Klee+One"),
+         _item("Zen Kaku Gothic New", "Yoshimichi Ohira", "the interface", "SIL Open Font License 1.1",
+               "https://fonts.google.com/specimen/Zen+Kaku+Gothic+New"),
+         _item("Shippori Mincho", "FONTDASU", "headings", "SIL Open Font License 1.1",
+               "https://fonts.google.com/specimen/Shippori+Mincho"),
      ]},
 ]
 

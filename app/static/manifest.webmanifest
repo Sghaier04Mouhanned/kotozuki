@@ -8,8 +8,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#13111c",
-  "theme_color": "#13111c",
+  "background_color": "#111221",
+  "theme_color": "#111221",
   "categories": ["education"],
   "icons": [
     { "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
