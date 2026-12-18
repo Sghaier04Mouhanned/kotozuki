@@ -47,9 +47,8 @@ The app's cleaned JLPT word list (app/jlpt_words.tsv) combines the lists below w
 
 Served by Google Fonts.
 
-- [Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP) by Google and Adobe: Japanese text. Licence: SIL Open Font License 1.1.
-- [Inter](https://rsms.me/inter/) by Rasmus Andersson: English text. Licence: SIL Open Font License 1.1.
-- [IBM Plex Serif](https://github.com/IBM/plex) by IBM: headings. Licence: SIL Open Font License 1.1.
-- [JetBrains Mono](https://www.jetbrains.com/lp/mono/) by JetBrains: labels and figures. Licence: SIL Open Font License 1.1.
+- [Klee One](https://fonts.google.com/specimen/Klee+One) by Fontworks: the Japanese you learn. Licence: SIL Open Font License 1.1.
+- [Zen Kaku Gothic New](https://fonts.google.com/specimen/Zen+Kaku+Gothic+New) by Yoshimichi Ohira: the interface. Licence: SIL Open Font License 1.1.
+- [Shippori Mincho](https://fonts.google.com/specimen/Shippori+Mincho) by FONTDASU: headings. Licence: SIL Open Font License 1.1.
 
 This file is written by `python -m app.credits` from app/credits.py, which also feeds the app's Credits page.
