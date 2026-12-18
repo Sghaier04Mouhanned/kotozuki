@@ -19,6 +19,49 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+/* Line icons (24×24, drawn in the text colour): the interface has no emoji. */
+const ICONS = {
+  sound: '<path d="M4 9.5h3l5-4v13l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none"/>',
+  play: '<path d="M8 5.5l11 6.5-11 6.5z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M9 5.5v13M15 5.5v13" stroke-width="2.2"/>',
+  prev: '<path d="M18 6l-8 6 8 6zM6 6v12"/>',
+  next: '<path d="M6 6l8 6-8 6zM18 6v12"/>',
+  replay: '<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5"/>',
+  trash: '<path d="M4.5 7h15M10 11v6M14 11v6M6.5 7l1 12.5h9L17.5 7M9.5 7V4.5h5V7"/>',
+  star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.8z"/>',
+  chat: '<path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>',
+  talk: '<path d="M4 12h.5M7.5 8.5v7M11 5.5v13M14.5 8.5v7M18 10.5v3M20.5 12h-.5"/>',
+  board: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M12 16v4M8 20h8"/>',
+  user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>',
+  settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  book: '<path d="M3 5.5c2.5-1 5.5-1 9 1 3.5-2 6.5-2 9-1V19c-2.5-1-5.5-1-9 1-3.5-2-6.5-2-9-1z"/><path d="M12 6.5V20"/>',
+  hint: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
+  pen: '<path d="M14.5 5.5l4 4L9 19H5v-4z"/>',
+  headphones: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><path d="M4 15h3v5H5a1 1 0 0 1-1-1zM20 15h-3v5h2a1 1 0 0 0 1-1z"/>',
+  warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>',
+  tea: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16M8.5 3.5c0 1.5 1.5 1.5 1.5 3M12 3.5c0 1.5 1.5 1.5 1.5 3"/>',
+  full: '<circle cx="12" cy="12" r="8" fill="currentColor"/>',
+  half: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/>',
+  crescent: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16a4 8 0 0 0 0-16z" fill="currentColor" stroke="none"/>',
+};
+
+function icon(name, label = null) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", class: `icon icon-${name}`, fill: "none", stroke: "currentColor",
+    "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round" })) node.setAttribute(k, v);
+  if (label) { node.setAttribute("role", "img"); node.setAttribute("aria-label", label); }
+  else node.setAttribute("aria-hidden", "true");
+  node.innerHTML = ICONS[name];
+  return node;
+}
+
+// The large mark on a finished or empty page: a full moon when it went well.
+const bigMark = name => el("div", { class: "big" }, icon(name));
+
 // The website edition needs a signed-in learner; the local app has no accounts (see boot()).
 const account = { website: false, signedIn: true, email: null, plan: null, notice: null };
 
@@ -169,7 +212,7 @@ function speakButton(text) {
     title: hasVoice() ? "Play sound" : "No Japanese voice available",
     "aria-label": "Play sound",
     onclick: e => { e.stopPropagation(); speak(text); },
-  }, "🔊");
+  }, icon("sound"));
 }
 
 /* ================= microphone + speech recognition ================= */
@@ -260,8 +303,9 @@ function startListening(onInterim) {
 
 // A mic button: click to record, click again to stop. `onText(result)` gets the transcript;
 // `onInterim(text)` the words so far, when the browser writes them down as the learner speaks.
-function micButton({ onText, onError, onInterim, label = "🎤", title = "Speak (click again to stop)" }) {
-  const button = el("button", { class: "mic", type: "button", title, "aria-label": title }, label);
+function micButton({ onText, onError, onInterim, label = null, title = "Speak (click again to stop)" }) {
+  const face = () => label ?? icon("mic");
+  const button = el("button", { class: "mic", type: "button", title, "aria-label": title }, face());
   let recording = null;
   const finish = async () => {
     const rec = recording;
@@ -275,7 +319,7 @@ function micButton({ onText, onError, onInterim, label = "🎤", title = "Speak 
       onError(err.message);
     } finally {
       button.classList.remove("busy");
-      button.textContent = label;
+      button.replaceChildren(face());
     }
   };
   button.addEventListener("click", async () => {
@@ -299,7 +343,7 @@ function micButton({ onText, onError, onInterim, label = "🎤", title = "Speak 
         recording = { stop: rec.stop, result: async () => transcribeBlob(await rec.stop()) };
       }
       button.classList.add("recording");
-      button.textContent = "■";
+      button.replaceChildren(icon("stop"));
     } catch (err) {
       recording = null;
       onError(err.name === "NotAllowedError" ? "Microphone access was blocked. Allow it in the browser's address bar." : err.message);
@@ -1040,7 +1084,7 @@ async function renderLearn() {
   if (!data.next_group) {
     const other = script === "hiragana" ? "katakana" : "hiragana";
     body.replaceChildren(el("div", { class: "empty" },
-      el("div", { class: "big" }, "🎉"),
+      bigMark("full"),
       el("h2", {}, `You've learned every ${script} character!`),
       el("p", {}, "Keep them fresh with your daily reviews."),
       el("div", { class: "btn-row" },
@@ -1193,7 +1237,7 @@ function checkStep(body, script, group) {
       const res = await api.post("/api/kana/unlock", { script, group: group.id });
       refreshBadge();
       body.replaceChildren(el("div", { class: "empty" },
-        el("div", { class: "big" }, "✨"),
+        bigMark("full"),
         el("h2", {}, `${group.label} learned!`),
         el("p", {}, res.added
           ? `${res.added} kana added to your reviews. They'll come back right before you'd forget them.`
@@ -1534,7 +1578,7 @@ async function renderReview() {
   function finished(nextDue) {
     const pct = session.reviewed ? Math.round((session.correct / session.reviewed) * 100) : null;
     body.replaceChildren(el("div", { class: "empty" },
-      el("div", { class: "big" }, session.reviewed ? "🌸" : "🍵"),
+      bigMark(session.reviewed ? "full" : "tea"),
       el("h2", {}, session.reviewed ? "Review complete!" : "Nothing to review right now"),
       session.reviewed && el("div", { class: "summary" },
         el("div", {}, el("strong", {}, session.reviewed), "reviewed"),
@@ -1705,7 +1749,7 @@ function runPractice(body, pool, mode) {
       el("div", { class: "write-wrap" }, pad.canvas, pad.status, feedback,
         el("div", { class: "btn-row" },
           el("button", { class: "btn btn-ghost", type: "button", onclick: pad.showHint }, "Show hint"),
-          el("button", { class: "btn btn-ghost", type: "button", onclick: () => { feedback.textContent = ""; pad.reset(); } }, "↻ Start over"),
+          el("button", { class: "btn btn-ghost", type: "button", onclick: () => { feedback.textContent = ""; pad.reset(); } }, icon("replay"), "Start over"),
           nextBtn)),
     );
   }
@@ -1854,7 +1898,7 @@ async function renderLessons() {
 // Shows which sounds of the target sentence were heard (green) or missed (red).
 function shadowFeedback(cmp, heardText) {
   const who = browserHears() ? "your browser" : "Whisper";
-  const verdict = cmp.perfect ? "Excellent! 🎉"
+  const verdict = cmp.perfect ? "Excellent!"
     : cmp.score >= 70 ? `Close! Compare what ${who} heard with the red parts.`
     : "Keep practising. Listen again and repeat slowly.";
   return el("div", {},
@@ -1905,7 +1949,7 @@ async function renderLesson(body, id) {
     refreshBadge();
   });
 
-  const practice = el("button", { class: "btn btn-primary", type: "button" }, "💬 Practice with Sensei");
+  const practice = el("button", { class: "btn btn-primary", type: "button" }, icon("chat"), "Practice with Sensei");
   practice.addEventListener("click", async () => {
     practice.disabled = true;
     const { chat_id } = await api.post(`/api/lessons/${id}/practice`, {});
@@ -2088,7 +2132,7 @@ async function renderPassage(body, id, opts = {}) {
             el("td", {}, speakButton(v.reading))))))),
       el("div", { class: "lesson-actions" },
         addWords,
-        el("button", { class: "btn btn-ghost", type: "button", onclick: () => renderPassage(body, id, opts) }, "↻ Try again"),
+        el("button", { class: "btn btn-ghost", type: "button", onclick: () => renderPassage(body, id, opts) }, icon("replay"), "Try again"),
         opts.next ? nextSlot(opts.next())
           : p.next_id && el("a", { class: "btn btn-primary", href: `#reading/${p.next_id}` }, "Next passage →")),
     ];
@@ -2180,7 +2224,7 @@ function dialoguePlayer(script, voices, { onLine } = {}) {
     if (!voices) return browserLine(line);
     return new Promise(resolve => {
       audio = new Audio(dialogueUrl(line, voices));
-      currentAudio = audio;  // so other 🔊 buttons stop it
+      currentAudio = audio;  // so other sound buttons stop it
       audio.onended = resolve;
       audio.onerror = () => browserLine(line).then(resolve);
       audio.play().catch(() => browserLine(line).then(resolve));
@@ -2247,7 +2291,7 @@ async function renderListeningItem(body, id, opts = {}) {
   let playing = false;
 
   const status = el("div", { class: "listen-status", role: "status" });
-  const playBtn = el("button", { class: "play-big", type: "button", "aria-label": "Play" }, "▶");
+  const playBtn = el("button", { class: "play-big", type: "button", "aria-label": "Play" }, icon("play"));
   const player = dialoguePlayer(item.script, item.voices, {
     onLine: i => {
       status.textContent = i >= 0 ? `Playing… ${i + 1} / ${item.script.length}` : (plays ? `Played ${plays} time${plays > 1 ? "s" : ""}` : "");
@@ -2260,11 +2304,11 @@ async function renderListeningItem(body, id, opts = {}) {
     if (playing) { player.stop(); return; }
     playing = true;
     plays++;
-    playBtn.textContent = "■";
+    playBtn.replaceChildren(icon("stop"));
     playBtn.setAttribute("aria-label", "Stop");
     await player.play();
     playing = false;
-    playBtn.textContent = "▶";
+    playBtn.replaceChildren(icon("play"));
     playBtn.setAttribute("aria-label", "Play");
   }
   playBtn.addEventListener("click", togglePlay);
@@ -2312,7 +2356,7 @@ async function renderListeningItem(body, id, opts = {}) {
             richEl("div", { class: "jp-line", lang: "ja" }, line.segments),
             line.en && el("div", { class: "en" }, line.en)),
           el("button", { class: "speak", type: "button", "aria-label": "Play this line",
-            onclick: () => dialoguePlayer([line].map(l => ({ who: l.who, text: l.jp })), item.voices).play() }, "🔊"))))));
+            onclick: () => dialoguePlayer([line].map(l => ({ who: l.who, text: l.jp })), item.voices).play() }, icon("sound")))))));
     after.replaceChildren(...listeningAfter(res));
   }
 
@@ -2337,7 +2381,7 @@ async function renderListeningItem(body, id, opts = {}) {
             el("td", {}, speakButton(v.reading))))))),
       el("div", { class: "lesson-actions" },
         addWords,
-        el("button", { class: "btn btn-ghost", type: "button", onclick: () => renderListeningItem(body, id, opts) }, "↻ Try again"),
+        el("button", { class: "btn btn-ghost", type: "button", onclick: () => renderListeningItem(body, id, opts) }, icon("replay"), "Try again"),
         opts.next ? nextSlot(opts.next())
           : item.next_id && el("a", { class: "btn btn-primary", href: `#listening/${item.next_id}` }, "Next item →")),
     ];
@@ -2505,21 +2549,21 @@ async function renderStoryPage(body, id) {
       el("div", { class: "story-romaji" }, l.romaji),
       el("div", { class: "en story-en" }, l.en)),
     el("button", { class: "btn btn-ghost story-say", type: "button", "aria-label": "Play this line",
-      title: "Play this line", onclick: () => playOne(i) }, "🔊")));
+      title: "Play this line", onclick: () => playOne(i) }, icon("sound"))));
 
   const player = dialoguePlayer(script, s.voices, {
     onLine: i => lineNodes.forEach((n, k) => n.classList.toggle("speaking", k === i)),
   });
   onCleanup(() => player.stop());
   let playing = false;
-  const playBtn = el("button", { class: "btn", type: "button" }, "▶ Play story");
+  const playBtn = el("button", { class: "btn", type: "button" }, icon("play"), "Play story");
   playBtn.addEventListener("click", async () => {
     if (playing) { player.stop(); return; }
     playing = true;
-    playBtn.textContent = "■ Stop";
+    playBtn.replaceChildren(icon("stop"), "Stop");
     await player.play();
     playing = false;
-    playBtn.textContent = "▶ Play story";
+    playBtn.replaceChildren(icon("play"), "Play story");
   });
   function playOne(i) {
     player.stop();
@@ -2717,8 +2761,8 @@ function pitchUnit(u) {
   let recording = null;
   let mine = null;  // object URL of the last recording
   const playMine = el("button", { class: "btn btn-ghost", type: "button", hidden: true,
-    onclick: () => { currentAudio?.pause(); currentAudio = new Audio(mine); currentAudio.play(); } }, "▶ My voice");
-  const rec = el("button", { class: "btn btn-primary", type: "button" }, "🎤 Record");
+    onclick: () => { currentAudio?.pause(); currentAudio = new Audio(mine); currentAudio.play(); } }, icon("play"), "My voice");
+  const rec = el("button", { class: "btn btn-primary", type: "button" }, icon("mic"), "Record");
   rec.addEventListener("click", async () => {
     if (recording) {
       const r = recording;
@@ -2739,7 +2783,7 @@ function pitchUnit(u) {
         result.replaceChildren(el("p", { class: "feedback bad" }, err.message));
       } finally {
         rec.disabled = false;
-        rec.textContent = "🎤 Record";
+        rec.replaceChildren(icon("mic"), "Record");
       }
       return;
     }
@@ -2747,7 +2791,7 @@ function pitchUnit(u) {
       currentAudio?.pause();
       recording = await startRecording();
       rec.classList.add("recording");
-      rec.textContent = "■ Stop";
+      rec.replaceChildren(icon("stop"), "Stop");
     } catch (err) {
       recording = null;
       result.replaceChildren(el("p", { class: "feedback bad" }, err.name === "NotAllowedError"
@@ -2763,7 +2807,7 @@ function pitchUnit(u) {
       best),
     chart,
     el("div", { class: "pitch-actions" },
-      el("button", { class: "btn", type: "button", onclick: () => speak(u.text) }, "🔊 Listen"), rec, playMine),
+      el("button", { class: "btn", type: "button", onclick: () => speak(u.text) }, icon("sound"), "Listen"), rec, playMine),
     result);
 }
 
@@ -2858,7 +2902,7 @@ function pitchFeedback(res) {
   const says = { match: "matches the model", close: "close to the model", off: "a different melody" };
   const mark = { match: "✓", close: "≈", off: "✗" };
   return el("div", {},
-    el("div", { class: "pitch-score" }, el("strong", {}, `${res.score}%`), " melody match", res.score === 100 ? " 🎉" : ""),
+    el("div", { class: "pitch-score" }, el("strong", {}, `${res.score}%`), " melody match"),
     el("ul", { class: "pitch-notes" }, res.phrases.filter(ph => ph.moras.length > 1).map(ph => {
       const word = ph.moras.map(m => m.kana).join("");
       if (!ph.verdict) return el("li", { class: "muted" }, "? ", el("span", { lang: "ja" }, word), ": couldn't hear it clearly");
@@ -3369,7 +3413,7 @@ async function renderKanji() {
       el("div", { class: "progress" }, el("div", { class: "progress-fill", style: `width:${items.length ? known / items.length * 100 : 0}%` })),
       el("span", {}, `${known} / ${items.length} known · ${studying} studying`)),
     el("div", { class: "kanji-actions" }, learnBtn,
-      el("a", { class: "btn", href: "#kanji/write" }, "✍ Writing practice"),
+      el("a", { class: "btn", href: "#kanji/write" }, icon("pen"), "Writing practice"),
       el("span", { class: "muted", id: "kanji-added", role: "status" })),
     el("div", { class: "legend" },
       el("span", {}, el("i", { class: "dot locked" }), "Not studied"),
@@ -3406,7 +3450,7 @@ function writingSection(paths, ch) {
       note,
       el("div", { class: "btn-row" },
         el("button", { class: "btn btn-ghost", type: "button", onclick: pad.showHint }, "Show hint"),
-        el("button", { class: "btn btn-ghost", type: "button", onclick: () => pad.reset() }, "↻ Start over"))));
+        el("button", { class: "btn btn-ghost", type: "button", onclick: () => pad.reset() }, icon("replay"), "Start over"))));
 }
 
 /* ---------- writing kana ---------- */
@@ -3435,14 +3479,14 @@ function kanaWritingGuide(kanaText, found) {
   const tryBtn = chars.length === 1 ? el("button", { class: "btn btn-ghost", type: "button", onclick: () => {
     tryBtn.remove();
     area.replaceChildren(kanaPracticePad(found[chars[0]]));
-  } }, "✍ Try writing it") : null;
+  } }, icon("pen"), "Try writing it") : null;
   requestAnimationFrame(replay);  // once the diagrams are on the page
   return [
     el("div", { class: "kana-write-head" }, "How to write it",
       el("span", { class: "muted" }, ` · ${chars.map(c => found[c].length).join(" + ")} stroke${chars.length === 1 && found[chars[0]].length === 1 ? "" : "s"}`)),
     el("div", { class: "kana-diagrams" }, diagrams.map(d => d.node)),
     chars.length > 1 ? el("p", { class: "hint" }, "Write the first kana full size, then the small one in the lower left of its own square.") : "",
-    el("div", { class: "btn-row" }, el("button", { class: "btn btn-ghost", type: "button", onclick: replay }, "▶ Replay"), tryBtn),
+    el("div", { class: "btn-row" }, el("button", { class: "btn btn-ghost", type: "button", onclick: replay }, icon("replay"), "Replay"), tryBtn),
     area,
   ];
 }
@@ -3460,7 +3504,7 @@ function kanaPracticePad(paths) {
   return el("div", { class: "write-wrap" }, modes, pad.canvas, pad.status,
     el("div", { class: "btn-row" },
       el("button", { class: "btn btn-ghost", type: "button", onclick: pad.showHint }, "Show hint"),
-      el("button", { class: "btn btn-ghost", type: "button", onclick: () => pad.reset() }, "↻ Start over")));
+      el("button", { class: "btn btn-ghost", type: "button", onclick: () => pad.reset() }, icon("replay"), "Start over")));
 }
 
 // Write kanji from memory: see the meaning and reading, draw the character.
@@ -3524,7 +3568,7 @@ async function renderWritingSession(body) {
     const clean = results.filter(r => r.mistakes === 0 && !r.peeked).length;
     const counted = results.filter(r => r.counted).length;
     body.replaceChildren(el("div", { class: "empty" },
-      el("div", { class: "big" }, clean === results.length ? "🎉" : "✍️"),
+      bigMark(clean === results.length ? "full" : "pen"),
       el("div", { class: "score-big" }, `${clean} / ${results.length}`),
       el("p", {}, "written from memory without mistakes"),
       el("p", { class: "muted" }, counted
@@ -3576,7 +3620,7 @@ async function renderKanjiDetail(body, ch) {
     el("div", { class: "kanji-detail" },
       el("div", { class: "kanji-stage" },
         diagram.node,
-        el("button", { class: "btn btn-ghost", type: "button", onclick: diagram.play }, "↻ Replay strokes")),
+        el("button", { class: "btn btn-ghost", type: "button", onclick: diagram.play }, icon("replay"), "Replay strokes")),
       el("div", { class: "kanji-info" },
         el("div", { class: "kanji-big", lang: "ja" }, k.kanji),
         el("h2", { class: "kanji-meaning" }, k.meanings.join(", ")),
@@ -3831,7 +3875,7 @@ function runMock(body, test) {
         el("div", { class: "lesson-head" },
           el("div", { class: "lesson-level" }, `${it.kind_en} (${it.kind_jp})`),
           el("p", { class: "goal" }, LISTENING_HOWTO[it.kind])),
-        el("div", { class: "listen-player" }, el("span", { class: "mock-ear", "aria-hidden": "true" }, "🎧"), status),
+        el("div", { class: "listen-player" }, el("span", { class: "mock-ear" }, icon("headphones")), status),
         el("div", { class: "lesson-section" },
           it.choices_printed && it.question_segments.length
             ? richEl("div", { class: "jp-line listen-question", lang: "ja" }, it.question_segments)
@@ -4154,7 +4198,7 @@ function runQuiz(body, questions) {
     if (q.type === "listening") {
       if (hasVoice()) {
         prompt.push(el("button", { class: "play-big", type: "button", "aria-label": "Play the sentence",
-          onclick: () => speak(q.prompt.audio) }, "🔊"));
+          onclick: () => speak(q.prompt.audio) }, icon("sound")));
         prompt.push(el("div", { class: "quiz-hint" }, "Press the button or Space to listen again"));
         later(() => speak(q.prompt.audio), 300);
       } else {
@@ -4232,7 +4276,7 @@ function runQuiz(body, questions) {
     });
 
     body.replaceChildren(el("div", { class: "empty" },
-      el("div", { class: "big" }, pct >= 80 ? "🎉" : pct >= 50 ? "👍" : "💪"),
+      bigMark(pct >= 80 ? "full" : pct >= 50 ? "half" : "crescent"),
       el("div", { class: "score-big" }, `${summary.correct} / ${summary.total}`),
       el("p", {}, pct >= 80 ? "Excellent! You're on track for N5." : pct >= 50 ? "Good work. Review the misses below." : "Keep going. Every quiz makes the next one easier."),
       el("div", { class: "type-bars" }, Object.entries(summary.by_type).map(([t, [c, n]]) =>
@@ -4269,7 +4313,7 @@ async function renderNotebook() {
     $("#notebook-hint").textContent = `${words.length} saved · click words in your chats with Sensei to add more`;
     if (!words.length) {
       body.replaceChildren(el("div", { class: "empty" },
-        el("div", { class: "big" }, "📖"),
+        bigMark("book"),
         el("p", {}, "No saved words yet. In a chat with Sensei, click any Japanese word to look it up and save it."),
         el("div", { class: "btn-row" }, el("a", { class: "btn btn-primary", href: "#tutor" }, "Talk to Sensei"))));
       return;
@@ -4287,14 +4331,14 @@ async function renderNotebook() {
               if (!confirm(`Remove ${w.word} from your words? Its review history is deleted too.`)) return;
               await api.delete(`/api/vocab/${w.id}`);
               renderNotebook();
-            } }, "🗑"))))));
+            } }, icon("trash")))))));
   } else if (tab === "boards") {
     const { boards } = await api.get("/api/boards");
-    $("#notebook-hint").textContent = `${boards.length} saved · ☆ Save a board on Sensei's whiteboard to keep it here`;
+    $("#notebook-hint").textContent = `${boards.length} saved · Save a board on Sensei's whiteboard to keep it here`;
     if (!boards.length) {
       body.replaceChildren(el("div", { class: "empty" },
-        el("div", { class: "big" }, "🖍"),
-        el("p", {}, "No saved boards yet. When Sensei draws an answer on the whiteboard, ☆ Save keeps it here to play again."),
+        bigMark("board"),
+        el("p", {}, "No saved boards yet. When Sensei draws an answer on the whiteboard, Save keeps it here to play again."),
         el("div", { class: "btn-row" }, el("a", { class: "btn btn-primary", href: "#board" }, "Open the whiteboard"))));
       return;
     }
@@ -4309,13 +4353,13 @@ async function renderNotebook() {
             await api.delete(`/api/boards/${b.id}`);
             if (whiteboard.result?.savedId === b.id) delete whiteboard.result.savedId;
             renderNotebook();
-          } }, "🗑")))));
+          } }, icon("trash"))))));
   } else {
     const { mistakes } = await api.get("/api/mistakes");
     $("#notebook-hint").textContent = `${mistakes.length} logged · Sensei saves them when correcting you`;
     if (!mistakes.length) {
       body.replaceChildren(el("div", { class: "empty" },
-        el("div", { class: "big" }, "✍️"),
+        bigMark("pen"),
         el("p", {}, "No mistakes logged yet. Try writing Japanese to Sensei; corrections land here and in your reviews.")));
       return;
     }
@@ -4330,7 +4374,7 @@ async function renderNotebook() {
             if (!confirm("Remove this mistake? Its review history is deleted too.")) return;
             await api.delete(`/api/mistakes/${m.id}`);
             renderNotebook();
-          } }, "🗑")))));
+          } }, icon("trash"))))));
   }
 }
 
@@ -4409,7 +4453,7 @@ function messageEl(msg) {
       bubble,
       (msg.warnings || []).map(warningEl),
       jp && el("div", { class: "msg-actions" },
-        el("button", { type: "button", onclick: () => speak(jp), title: "Read the Japanese aloud" }, "🔊 Listen")),
+        el("button", { type: "button", onclick: () => speak(jp), title: "Read the Japanese aloud" }, icon("sound"), "Listen")),
     ),
   );
 }
@@ -4417,7 +4461,7 @@ function messageEl(msg) {
 // The app checked the tutor's kana against its romaji and they disagree.
 function warningEl(w) {
   return el("div", { class: "check-warning" },
-    el("strong", {}, "⚠ Kana and romaji don't match. "),
+    el("strong", {}, icon("warn"), " Kana and romaji don't match. "),
     el("span", { lang: "ja" }, w.kana), " reads as “", w.expected, "”, but Sensei wrote “", w.written, "”. ",
     el("button", {
       type: "button",
@@ -4630,7 +4674,7 @@ async function loadChatList() {
         $("#chat-list").classList.remove("open");
       },
     },
-      el("span", { title: c.title }, c.scenario ? `🎙 ${c.title}` : c.title),
+      el("span", { title: c.title }, c.scenario ? [icon("talk"), " ", c.title] : c.title),
       el("button", {
         type: "button", title: "Delete chat", "aria-label": "Delete chat",
         onclick: async e => {
@@ -4679,7 +4723,7 @@ function showChatEmpty() {
       el("button", { class: "starter", type: "button", onclick: () => sendMessage(prompt) },
         title, el("small", { lang: "ja" }, sub)))),
     el("a", { class: "talk-invite", href: "#talk" },
-      el("span", { class: "talk-invite-icon", "aria-hidden": "true" }, "🎙"),
+      el("span", { class: "talk-invite-icon" }, icon("talk")),
       el("span", {}, el("strong", {}, "Talk with Sensei"),
         el("small", {}, "Speak Japanese out loud: free talk or role-plays like ordering at a café"))),
   ));
@@ -4692,7 +4736,7 @@ function errorEl(message) {
       el("div", { class: "bubble" }, message),
       el("div", { class: "msg-actions" },
         el("button", { type: "button", onclick: e => { e.target.closest(".msg").remove(); sendMessage(null); } },
-          "↻ Try again"))));
+          icon("replay"), "Try again"))));
 }
 
 async function sendMessage(text) {
@@ -4757,7 +4801,7 @@ async function sendMessage(text) {
         const done = messageEl(event.message);
         if (event.mistakes_saved) {
           done.lastChild.append(el("a", { class: "mistake-chip", href: "#notebook" },
-            `📝 ${event.mistakes_saved} mistake${event.mistakes_saved > 1 ? "s" : ""} saved to your reviews`));
+            `${event.mistakes_saved} mistake${event.mistakes_saved > 1 ? "s" : ""} saved to your reviews`));
           refreshBadge();
         }
         pending.replaceWith(done);
@@ -4821,7 +4865,7 @@ async function renderTalk() {
       el("div", { class: "list" }, recent.map(c =>
         el("a", { class: "list-row talk-recent", href: `#talk/${c.id}` },
           el("div", { class: "list-main" },
-            el("div", { class: "list-title" }, `🎙 ${c.title}`),
+            el("div", { class: "list-title" }, icon("talk"), " ", c.title),
             el("div", { class: "list-sub" }, `${titles[c.scenario]?.jp || ""} · ${new Date(c.updated_at * 1000).toLocaleDateString()}`)),
           el("span", { class: "arrow muted" }, "Continue"))))) : "",
   );
@@ -4936,7 +4980,7 @@ function talkMessageEl(msg) {
     el("span", { class: "talk-say-label" }, "You could say"),
     richEl("div", { class: "jp-line", lang: "ja" }, t.say_segments),
     el("div", { class: "talk-romaji" }, t.say_romaji),
-    el("button", { class: "speak", type: "button", title: "Hear it", onclick: () => speak(t.say) }, "🔊"));
+    el("button", { class: "speak", type: "button", title: "Hear it", onclick: () => speak(t.say) }, icon("sound")));
   const node = el("div", { class: "msg msg-assistant talk-msg" },
     el("div", { class: "avatar", lang: "ja", title: msg.model || "" }, "先"),
     el("div", {},
@@ -4947,8 +4991,8 @@ function talkMessageEl(msg) {
       t.tip ? el("div", { class: "talk-tip" }, el("strong", {}, "Tip: "), t.tip) : "",
       t.say ? hint : "",
       el("div", { class: "msg-actions" },
-        el("button", { type: "button", onclick: () => speak(t.ja) }, "🔊 Again"),
-        t.say ? el("button", { type: "button", onclick: () => { hint.hidden = !hint.hidden; } }, "💡 Hint") : "")));
+        el("button", { type: "button", onclick: () => speak(t.ja) }, icon("sound"), "Again"),
+        t.say ? el("button", { type: "button", onclick: () => { hint.hidden = !hint.hidden; } }, icon("hint"), "Hint") : "")));
   node.talk = t;
   return node;
 }
@@ -4963,10 +5007,10 @@ async function renderTalkChat(body, id) {
 
   const log = el("div", { class: "messages talk-log" }, chat.messages.map(talkMessageEl));
   const status = el("div", { class: "talk-status", "aria-live": "polite" });
-  const mic = el("button", { class: "talk-mic", type: "button", "aria-label": "Speak" }, "🎤");
+  const mic = el("button", { class: "talk-mic", type: "button", "aria-label": "Speak" }, icon("mic"));
   const typed = el("input", { type: "text", class: "talk-type", placeholder: "Type in Japanese or English…", maxlength: 500, hidden: true });
-  const keyboard = el("button", { class: "btn btn-ghost", type: "button", title: "Type instead" }, "⌨ Type");
-  const hintBtn = el("button", { class: "btn btn-ghost", type: "button", title: "What could I say?" }, "💡 Hint");
+  const keyboard = el("button", { class: "btn btn-ghost", type: "button", title: "Type instead" }, icon("keyboard"), "Type");
+  const hintBtn = el("button", { class: "btn btn-ghost", type: "button", title: "What could I say?" }, icon("hint"), "Hint");
   const finish = el("button", { class: "btn btn-ghost", type: "button" }, "Finish");
   const toggle = (key, label, fallback, apply) => {
     const box = el("input", { type: "checkbox", checked: opt(key, fallback) });
@@ -4980,10 +5024,10 @@ async function renderTalkChat(body, id) {
   const say = text => { status.textContent = text; };
   const idle = () => {
     mic.className = "talk-mic";
-    mic.textContent = "🎤";
+    mic.replaceChildren(icon("mic"));
     if (allowanceUsedUp("sensei")) return say("Sensei has no more replies for you today.");
     say(talkHears() ? "Tap the mic and speak Japanese. Tap again when you're done."
-      : "Speech recognition isn't ready yet: type your answer with ⌨ Type.");
+      : "Speech recognition isn't ready yet: type your answer with Type.");
   };
   // the transcript grows with the page; the controls stay pinned at the bottom
   const scroll = () => window.scrollTo({ top: document.documentElement.scrollHeight });
@@ -5002,8 +5046,8 @@ async function renderTalkChat(body, id) {
       return;
     }
     mic.className = "talk-mic listening";
-    mic.textContent = "■";
-    say(handsFree.querySelector("input").checked ? "Listening… I'll stop when you pause." : "Listening… tap ■ when you're done.");
+    mic.replaceChildren(icon("stop"));
+    say(handsFree.querySelector("input").checked ? "Listening… I'll stop when you pause." : "Listening… tap the button again when you're done.");
     const { blob, heard } = await state.recording.finished;
     state.recording = null;
     if (state.gone) return;
@@ -5097,7 +5141,7 @@ async function renderTalkChat(body, id) {
             const done = talkMessageEl(ev.message);
             if (ev.mistakes_saved) {
               done.lastChild.append(el("a", { class: "mistake-chip", href: "#notebook" },
-                `📝 ${ev.mistakes_saved} mistake${ev.mistakes_saved > 1 ? "s" : ""} saved to your reviews`));
+                `${ev.mistakes_saved} mistake${ev.mistakes_saved > 1 ? "s" : ""} saved to your reviews`));
               refreshBadge();
             }
             pending.replaceWith(done);
@@ -5117,7 +5161,7 @@ async function renderTalkChat(body, id) {
           el("div", { class: "msg-actions" }, el("button", { type: "button", onclick: e => {
             e.target.closest(".msg").remove();
             turn(log.querySelector(".msg") ? { content: null } : { start: true });
-          } }, "↻ Try again")))));
+          } }, icon("replay"), "Try again")))));
       state.busy = false;
       state.speaking = false;
       idle();
@@ -5127,7 +5171,7 @@ async function renderTalkChat(body, id) {
     state.busy = false;
     state.speaking = true;
     mic.className = "talk-mic";
-    mic.textContent = "🎤";
+    mic.replaceChildren(icon("mic"));
     say("Sensei is speaking… tap the mic to answer right away.");
     refreshAllowance().then(() => showAllowance(allowanceSlot, "sensei"));
     await queue.finished();
@@ -5320,7 +5364,7 @@ function voiceSettingsRow() {
     row.replaceChildren(
       el("label", {}, "Voice", voiceSel),
       el("label", {}, "Speed", speedSel),
-      el("button", { class: "btn", type: "button", onclick: () => speak("こんにちは。日本語を勉強しましょう。") }, "🔊 Try it"),
+      el("button", { class: "btn", type: "button", onclick: () => speak("こんにちは。日本語を勉強しましょう。") }, icon("sound"), "Try it"),
       credit);
   })();
   return row;
@@ -5361,7 +5405,7 @@ function boardSampleChips(onPick, label = "Watch a sample board:") {
     el("button", { class: "chip", type: "button", lang: "en", "data-sample": s.id, onclick: () => {
       row.querySelectorAll(".chip").forEach(c => c.classList.toggle("active", c.dataset.sample === s.id));
       onPick(s);
-    } }, el("span", { "aria-hidden": "true" }, "▶"), s.question))), () => row.remove());
+    } }, icon("play"), s.question))), () => row.remove());
   return row;
 }
 
@@ -5487,7 +5531,7 @@ function charsBox(box, jp, start, end) {
 function fitLine(jp) {
   jp.style.fontSize = "";
   jp.style.whiteSpace = "nowrap";
-  const room = jp.parentElement.clientWidth - 48;  // the 🔊 beside it
+  const room = jp.parentElement.clientWidth - 48;  // the sound button beside it
   if (room <= 0 || jp.scrollWidth <= room) return;
   jp.style.fontSize = `${Math.max(15, parseFloat(getComputedStyle(jp).fontSize) * room / jp.scrollWidth)}px`;
   if (jp.scrollWidth > room) jp.style.whiteSpace = "";
@@ -5647,7 +5691,7 @@ function drawStep(surface, state, step, animate) {
     const readings = [["On", step.on], ["Kun", step.kun]].filter(([, r]) => r?.length);
     const box = el("div", { class: "board-kanji" },
       el("div", { class: "board-kanji-draw" }, diagram.node,
-        el("button", { class: "btn btn-ghost", type: "button", title: "Draw it again", onclick: () => diagram.play() }, "↻")),
+        el("button", { class: "btn btn-ghost", type: "button", title: "Draw it again", "aria-label": "Draw it again", onclick: () => diagram.play() }, icon("replay"))),
       el("div", { class: "board-kanji-facts" },
         el("div", { class: "board-kanji-char", lang: "ja" }, step.char),
         step.meanings?.length ? el("div", {}, step.meanings.join(", ")) : "",
@@ -5660,7 +5704,7 @@ function drawStep(surface, state, step, animate) {
     const chart = step.phrases ? el("div", { class: "pitch-chart" }, pitchChart(step.phrases)) : null;
     const box = el("div", { class: "board-pitch" },
       el("div", { class: "board-pitch-word" }, richEl("div", { lang: "ja" }, step.segments || [{ t: step.ja }]), speakButton(step.ja)),
-      chart || el("p", { class: "muted" }, "The pitch drawing needs the voice engine, which isn't running. Listen with 🔊."));
+      chart || el("p", { class: "muted" }, "The pitch drawing needs the voice engine, which isn't running. Listen with the sound button."));
     surface.append(box);
     return animate && chart ? drawPitchIn(chart) : Promise.resolve();
   }
@@ -5685,8 +5729,8 @@ function boardPlayer(board, { keys = true } = {}) {
   const caption = el("p", { class: "board-caption", "aria-live": "polite" });
   const count = el("span", { class: "board-count muted" });
   const playBtn = el("button", { class: "btn btn-primary board-play", type: "button" });
-  const backBtn = el("button", { class: "btn", type: "button", title: "Previous step (←)", "aria-label": "Previous step" }, "⏮");
-  const nextBtn = el("button", { class: "btn", type: "button", title: "Next step (→)", "aria-label": "Next step" }, "⏭");
+  const backBtn = el("button", { class: "btn", type: "button", title: "Previous step (←)", "aria-label": "Previous step" }, icon("prev"));
+  const nextBtn = el("button", { class: "btn", type: "button", title: "Next step (→)", "aria-label": "Next step" }, icon("next"));
   const dots = el("div", { class: "board-dots" }, steps.map((s, i) =>
     el("button", { type: "button", class: "board-dot", title: `Step ${i + 1}: ${s.do}`, "aria-label": `Go to step ${i + 1}`,
       onclick: () => go(i, p.playing) })));
@@ -5738,7 +5782,8 @@ function boardPlayer(board, { keys = true } = {}) {
 
   function update() {
     const current = p.busy ?? p.shown - 1;
-    playBtn.textContent = p.playing ? "⏸ Pause" : p.shown >= steps.length ? "↺ Play again" : p.shown ? "▶ Continue" : "▶ Play";
+    playBtn.replaceChildren(icon(p.playing ? "pause" : p.shown >= steps.length ? "replay" : "play"),
+      p.playing ? "Pause" : p.shown >= steps.length ? "Play again" : p.shown ? "Continue" : "Play");
     backBtn.disabled = current <= 0;
     nextBtn.disabled = current >= steps.length - 1;
     count.textContent = `${Math.max(1, current + 1)} / ${steps.length}`;
@@ -5889,10 +5934,10 @@ async function renderBoard() {
   // ☆ Save keeps the board in the notebook (Notebook → Boards), to play again later.
   function saveControl() {
     const r = whiteboard.result;
-    const saved = () => el("span", { class: "board-saved muted" }, "★ In your ",
+    const saved = () => el("span", { class: "board-saved muted" }, icon("star"), " In your ",
       el("a", { href: "#notebook", onclick: () => prefs.set("notebook.tab", "boards") }, "notebook"));
     if (r.savedId) return saved();
-    const button = el("button", { class: "btn btn-ghost board-save", type: "button", title: "Keep this board in your notebook" }, "☆ Save");
+    const button = el("button", { class: "btn btn-ghost board-save", type: "button", title: "Keep this board in your notebook" }, icon("star"), "Save");
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
@@ -6040,7 +6085,7 @@ async function renderAbout() {
     error,
     el("div", { class: "btn-row about-actions" }, saveBtn,
       firstTime ? el("button", { class: "btn btn-ghost", type: "button",
-        onclick: () => save({}, "Skipped. You can tell Sensei about yourself later from the 👤 button.") }, "Skip for now") : ""));
+        onclick: () => save({}, "Skipped. You can tell Sensei about yourself later from the About you button.") }, "Skip for now") : ""));
 
   body.replaceChildren(
     el("div", { class: "panel-head" },
@@ -6048,7 +6093,7 @@ async function renderAbout() {
         el("h2", {}, firstTime ? "Before you meet Sensei" : "About you"))),
     el("p", { class: "muted about-intro" },
       "A few quick questions so Sensei can teach at your level and pick examples you care about. ",
-      "Everything is optional, and you can change it any time from the 👤 button next to Sensei."),
+      "Everything is optional, and you can change it any time from the About you button next to Sensei."),
     form,
     el("p", { class: "hint" }, "Your answers are saved with your progress and sent to the AI along with your messages, ",
       "so that Sensei can use them."));
@@ -6093,9 +6138,9 @@ async function renderWelcome() {
     head("Sensei, when you want a teacher",
       `A patient AI teacher that knows your level. Free learners get ${plans.free.sensei} replies and one story every day.`),
     el("div", { class: "welcome-grid welcome-grid-3" },
-      card("💬", "Chat", "Ask anything about Japanese. Sensei answers at your level, explains why, and corrects the sentences you write.", false),
-      card("🎙", "Talk", `Speak Japanese out loud in ${n.scenes} everyday scenes, from ordering at a café to checking in at a hotel, and hear Sensei answer.`, false),
-      card("📖", "Stories", "A new short story each day, written with the words you already know, and questions to check you understood.", false)));
+      card(icon("chat"), "Chat", "Ask anything about Japanese. Sensei answers at your level, explains why, and corrects the sentences you write.", false),
+      card(icon("talk"), "Talk", `Speak Japanese out loud in ${n.scenes} everyday scenes, from ordering at a café to checking in at a hotel, and hear Sensei answer.`, false),
+      card(icon("book"), "Stories", "A new short story each day, written with the words you already know, and questions to check you understood.", false)));
 
   // Sensei's whiteboard (Plus): the sample boards play right here, without signing in.
   const stage = el("div", { class: "welcome-board-stage" });
