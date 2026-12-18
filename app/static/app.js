@@ -48,6 +48,9 @@ const ICONS = {
   half: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  mute: '<path d="M4 9.5h3l5-4v13l-5-4H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/>',
+  text: '<path d="M4 18l5-12 5 12M5.8 14h6.4"/><path d="M15.5 12.5c.6-1 1.6-1.5 2.8-1.5 1.7 0 2.7 1 2.7 2.7V18M21 15.2c-.8-.3-1.6-.4-2.5-.4-1.7 0-3 .8-3 2 0 1.1.9 1.7 2 1.7 1.6 0 3.5-1 3.5-3.3"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
   crescent: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16a4 8 0 0 0 0-16z" fill="currentColor" stroke="none"/>',
 };
 
@@ -3415,7 +3418,7 @@ function writingPad(paths, { mode = "trace", onDone } = {}) {
   const ctx = canvas.getContext("2d");
   let k, mistakes, missesHere, current, flash, hint, finished, usedHint, startedAt;
 
-  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const css = name => getComputedStyle(canvas.isConnected ? canvas : document.documentElement).getPropertyValue(name).trim();
 
   function polyline(points, color, width) {
     if (!points?.length) return;
@@ -3430,13 +3433,13 @@ function writingPad(paths, { mode = "trace", onDone } = {}) {
   function draw() {
     ctx.clearRect(0, 0, RES, RES);
     ctx.save();
-    ctx.setLineDash([6, 8]); ctx.strokeStyle = "rgba(255,255,255,.08)"; ctx.lineWidth = 2;
+    ctx.setLineDash([6, 8]); ctx.strokeStyle = css("--pad-guide") || "rgba(255,255,255,.08)"; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(RES / 2, 0); ctx.lineTo(RES / 2, RES); ctx.moveTo(0, RES / 2); ctx.lineTo(RES, RES / 2); ctx.stroke();
     ctx.restore();
     ctx.save();
     ctx.scale(SCALE, SCALE); ctx.lineCap = "round"; ctx.lineJoin = "round";
     if (mode === "trace") {
-      ctx.strokeStyle = "rgba(255,255,255,.13)"; ctx.lineWidth = 3.2;
+      ctx.strokeStyle = css("--pad-ghost") || "rgba(255,255,255,.13)"; ctx.lineWidth = 3.2;
       shapes.forEach(s => ctx.stroke(s));
     }
     ctx.strokeStyle = css("--text"); ctx.lineWidth = 3.4;
@@ -3518,6 +3521,7 @@ function writingPad(paths, { mode = "trace", onDone } = {}) {
 
   const showHint = () => { if (!finished) { hint = true; usedHint = true; draw(); say(`Stroke ${k + 1}: follow the dotted line from the dot.`); } };
   reset(mode);
+  requestAnimationFrame(draw);  // again once it's on the page, in the colours of where it sits
   return { canvas, status, reset, showHint, get mistakes() { return mistakes; }, get mode() { return mode; } };
 }
 
@@ -6049,25 +6053,22 @@ function prefetchRuns(runs) {
   }
 }
 
-function boardPlayer(board, { keys = true } = {}) {
+// The board as a whole: a cream board with its controls in the top corner (speed, voice, text
+// options, play and replay), what's drawn, Sensei's words as subtitles, and `footer` (the page's
+// ask bar) at the bottom. onEnd runs when the board has played to its last step.
+function boardPlayer(board, { keys = true, footer = null, extras = [], onEnd = null } = {}) {
   const steps = board.steps;
   const surface = el("div", { class: "board-surface" });
   const caption = el("p", { class: "board-caption", "aria-live": "polite" });
-  const count = el("span", { class: "board-count muted" });
-  const playBtn = el("button", { class: "btn btn-primary board-play", type: "button" });
-  const backBtn = el("button", { class: "btn", type: "button", title: "Previous step (←)", "aria-label": "Previous step" }, icon("prev"));
-  const nextBtn = el("button", { class: "btn", type: "button", title: "Next step (→)", "aria-label": "Next step" }, icon("next"));
-  const dots = el("div", { class: "board-dots" }, steps.map((s, i) =>
-    el("button", { type: "button", class: "board-dot", title: `Step ${i + 1}: ${s.do}`, "aria-label": `Go to step ${i + 1}`,
-      onclick: () => go(i, p.playing) })));
-  const toggle = (key, label, fallback, onChange) => {
-    const box = el("input", { type: "checkbox", checked: prefs.get(key, fallback) });
-    box.addEventListener("change", () => { prefs.set(key, box.checked); onChange?.(box.checked); });
-    return el("label", { class: "toggle" }, box, label);
-  };
+  const count = el("span", { class: "board-count" });
+  const round = (name, label, onclick) => el("button", { class: "board-round", type: "button", title: label, "aria-label": label, onclick }, icon(name));
+  const playBtn = el("button", { class: "board-play", type: "button" });
+  const backBtn = round("prev", "Previous step (←)", null);
+  const nextBtn = round("next", "Next step (→)", null);
+  const replayBtn = round("replay", "Write it again from the start", () => go(0, true));
   voiceRate = prefs.get("board.speed", 1);
   if (prefs.get("board.voice", true)) prefetchRuns(steps.slice(0, 2).flatMap(stepSpeech));  // ready before Play
-  const speeds = el("div", { class: "segmented board-speed", role: "group", "aria-label": "Speed" },
+  const speeds = el("div", { class: "board-speed", role: "group", "aria-label": "Speed" },
     [[0.75, "0.75×"], [1, "1×"], [1.5, "1.5×"]].map(([rate, label]) => {
       const b = el("button", { type: "button", class: rate === voiceRate ? "active" : null,
         "aria-pressed": String(rate === voiceRate) }, label);
@@ -6081,15 +6082,51 @@ function boardPlayer(board, { keys = true } = {}) {
       });
       return b;
     }));
-  const root = el("div", { class: "board" },
-    el("h3", { class: "board-title" }, board.title),
-    surface,
+  // Sensei's voice, on or off
+  const voiceBtn = round("sound", "", () => {
+    const on = !prefs.get("board.voice", true);
+    prefs.set("board.voice", on);
+    if (!on) stopVoice();
+    showVoice();
+  });
+  const showVoice = () => {
+    const on = prefs.get("board.voice", true);
+    const label = on ? "Sensei's voice is on" : "Sensei's voice is off";
+    voiceBtn.replaceChildren(icon(on ? "sound" : "mute"));
+    voiceBtn.title = label;
+    voiceBtn.setAttribute("aria-label", label);
+    voiceBtn.setAttribute("aria-pressed", String(on));
+  };
+  showVoice();
+  // Furigana and romaji, in a small menu
+  const toggle = (key, label, fallback, onChange) => {
+    const box = el("input", { type: "checkbox", checked: prefs.get(key, fallback) });
+    box.addEventListener("change", () => { prefs.set(key, box.checked); onChange?.(box.checked); });
+    return el("label", { class: "toggle" }, box, label);
+  };
+  const menu = el("div", { class: "board-menu", hidden: true },
+    toggle("furigana", "Furigana", true, on => { surface.classList.toggle("no-furigana", !on); redraw(); }),
+    toggle("board.romaji", "Romaji", true, on => { surface.classList.toggle("no-romaji", !on); redraw(); }));
+  const textBtn = round("text", "Furigana and romaji", () => {
+    menu.hidden = !menu.hidden;
+    textBtn.setAttribute("aria-expanded", String(!menu.hidden));
+  });
+  textBtn.setAttribute("aria-expanded", "false");
+  const closeMenu = e => { if (!menu.hidden && !e.target.closest(".board-menu-wrap")) { menu.hidden = true; textBtn.setAttribute("aria-expanded", "false"); } };
+  document.addEventListener("click", closeMenu);
+
+  const root = el("section", { class: "board", "aria-label": "Sensei's whiteboard" },
+    el("div", { class: "board-top" },
+      el("h3", { class: "board-title" }, board.title),
+      el("div", { class: "board-tools" },
+        ...extras,
+        el("span", { class: "board-steps" }, backBtn, count, nextBtn),
+        speeds, voiceBtn,
+        el("span", { class: "board-menu-wrap" }, textBtn, menu),
+        playBtn, replayBtn)),
+    el("div", { class: "board-stage" }, surface),
     caption,
-    el("div", { class: "board-controls" }, backBtn, playBtn, nextBtn, count, speeds, dots),
-    el("div", { class: "board-options" },
-      toggle("furigana", "Furigana", true, on => { surface.classList.toggle("no-furigana", !on); redraw(); }),
-      toggle("board.romaji", "Romaji", true, on => { surface.classList.toggle("no-romaji", !on); redraw(); }),
-      toggle("board.voice", "Sensei's voice", true, on => { if (!on) stopVoice(); })));
+    footer || "");
   surface.classList.toggle("no-furigana", !prefs.get("furigana", true));
   surface.classList.toggle("no-romaji", !prefs.get("board.romaji", true));
 
@@ -6124,17 +6161,15 @@ function boardPlayer(board, { keys = true } = {}) {
 
   function update() {
     const current = p.busy ?? p.shown - 1;
-    playBtn.replaceChildren(icon(p.playing ? "pause" : p.shown >= steps.length ? "replay" : "play"),
-      p.playing ? "Pause" : p.shown >= steps.length ? "Play again" : p.shown ? "Continue" : "Play");
+    const label = p.playing ? "Pause" : p.shown >= steps.length ? "Play again" : p.shown ? "Continue" : "Play";
+    playBtn.replaceChildren(icon(p.playing ? "pause" : p.shown >= steps.length ? "replay" : "play"), el("span", {}, label));
+    playBtn.classList.toggle("playing", p.playing);
+    playBtn.title = `${label} (Space)`;
     backBtn.disabled = current <= 0;
     nextBtn.disabled = current >= steps.length - 1;
     count.textContent = `${Math.max(1, current + 1)} / ${steps.length}`;
-    [...dots.children].forEach((d, i) => {
-      d.classList.toggle("done", i < p.shown);
-      d.classList.toggle("now", i === current);
-    });
     caption.textContent = current >= 0 ? steps[current].say || "" : "";
-    caption.hidden = !caption.textContent;
+    caption.classList.toggle("empty", !caption.textContent);
   }
 
   // Draws and says step i; resolves false if something else (pause, another step) took over.
@@ -6185,8 +6220,10 @@ function boardPlayer(board, { keys = true } = {}) {
       await pause(500);
       if (run !== p.run) return;
     }
+    const played = p.playing;
     p.playing = false;
     update();
+    if (played && p.shown >= steps.length) onEnd?.();
   }
 
   function pauseBoard() {
@@ -6203,12 +6240,15 @@ function boardPlayer(board, { keys = true } = {}) {
   backBtn.addEventListener("click", () => go(Math.max(0, current() - 1), p.playing));
   nextBtn.addEventListener("click", () => go(current() + 1, p.playing));
   if (keys) addKeyHandler(e => {
-    if (!root.isConnected || e.target.closest("input, textarea, select, button")) return;
+    if (!root.isConnected || e.target.closest("input, textarea, select, button, canvas")) return;
     if (e.key === " ") { e.preventDefault(); playBtn.click(); }
     else if (e.key === "ArrowLeft" && !backBtn.disabled) backBtn.click();
     else if (e.key === "ArrowRight" && !nextBtn.disabled) nextBtn.click();
   });
-  const dispose = () => { p.run++; stopVoice(); resize.disconnect(); voiceRate = 1; };
+  const dispose = () => {
+    p.run++; stopVoice(); resize.disconnect(); voiceRate = 1;
+    document.removeEventListener("click", closeMenu);
+  };
   onCleanup(dispose);
 
   render(0);
@@ -6216,9 +6256,65 @@ function boardPlayer(board, { keys = true } = {}) {
   return {
     node: root,
     dispose,
+    stop: pauseBoard,
     play: () => go(0, true),
     showAll: () => { stop(); p.playing = false; p.shown = steps.length; render(p.shown); update(); },
   };
+}
+
+// The kana and kanji a board writes, in order, for the learner's pen.
+function boardChars(board) {
+  const text = board.steps.map(s => s.do === "kanji" ? s.char : s.do === "write" || s.do === "pitch" ? s.ja : "").join("");
+  return [...new Set([...text].filter(c => /[ぁ-ゖァ-ヺ一-鿿々]/.test(c)))];
+}
+
+// The learner's pen: write a character from the board (or any one typed in), stroke by stroke,
+// traced or from memory; each stroke is checked against its real stroke order. Practice only:
+// it doesn't change the review schedule.
+function boardPen({ chars = [], start = null, onClose }) {
+  const wrap = el("div", { class: "board-pen", role: "region", "aria-label": "Your turn: write it" });
+  const picks = el("div", { class: "pen-chars", role: "group", "aria-label": "Character to write" });
+  const own = el("input", { type: "text", class: "pen-own", maxlength: 2, placeholder: "字", lang: "ja",
+    "aria-label": "Or type any kana or kanji to write", title: "Or type any kana or kanji" });
+  const area = el("div", { class: "pen-area" });
+  let current = null;
+
+  async function pick(ch) {
+    current = ch;
+    picks.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.textContent === ch));
+    area.replaceChildren(el("p", { class: "pen-wait" }, "…"));
+    const paths = (await boardStrokes(ch)).get(ch);
+    if (current !== ch || !wrap.isConnected) return;
+    if (!paths) { area.replaceChildren(el("p", { class: "pen-wait" }, `There's no stroke order for ${ch} to check against.`)); return; }
+    const index = chars.indexOf(ch);
+    const next = index !== -1 && index < chars.length - 1 ? chars[index + 1] : null;
+    area.replaceChildren(
+      el("div", { class: "pen-model" },
+        el("span", { class: "pen-char", lang: "ja" }, ch),
+        el("span", { class: "pen-strokes" }, `${paths.length} stroke${paths.length === 1 ? "" : "s"}`),
+        speakButton(ch),
+        next ? el("button", { class: "btn btn-ghost", type: "button", onclick: () => pick(next) },
+          "Next: ", el("span", { lang: "ja" }, next)) : ""),
+      kanaPracticePad(paths));
+  }
+
+  own.addEventListener("input", () => {
+    const ch = [...own.value.trim()].find(c => /[ぁ-ゖァ-ヺ一-鿿々]/.test(c));
+    if (ch) { pick(ch); own.select(); }
+  });
+  picks.append(...chars.slice(0, 24).map(ch => el("button", { type: "button", lang: "ja", onclick: () => pick(ch) }, ch)));
+  wrap.append(
+    el("div", { class: "pen-head" },
+      el("h4", {}, "Your turn"),
+      el("p", {}, chars.length ? "Write a character from the board. Each stroke is checked as you draw."
+        : "Type a kana or kanji, then write it. Each stroke is checked as you draw."),
+      el("button", { class: "board-round small", type: "button", title: "Put the pen down", "aria-label": "Put the pen down", onclick: onClose }, icon("close"))),
+    el("div", { class: "pen-pick" }, picks, own),
+    area);
+  const first = start || chars.find(c => /[一-鿿々]/.test(c)) || chars[0];
+  if (first) pick(first);
+  else requestAnimationFrame(() => own.focus());
+  return wrap;
 }
 
 /* ---------- the page ---------- */
@@ -6230,29 +6326,71 @@ async function renderBoard() {
   // On the website, asking for boards is part of Plus; free learners can play the sample boards.
   await refreshAllowance();
   const locked = Boolean(allowance.now && !allowance.now.board?.limit);
-  const input = el("textarea", { rows: 2, maxlength: 500, placeholder: "Ask about a word, a kanji, a grammar point…" });
+  const input = el("input", { type: "text", maxlength: 500, placeholder: "Ask about a word, a kanji or a grammar point…",
+    "aria-label": "Ask Sensei", enterkeyhint: "send" });
   input.value = whiteboard.result && !whiteboard.result.asked ? "" : whiteboard.question;
-  const send = el("button", { class: "btn btn-primary", type: "submit" }, "Draw it");
-  const allowanceLine = el("p", { class: "allowance", hidden: true });
-  const result = el("div", { class: "board-result" });
-  const form = el("form", { class: "board-ask" }, input, send);
+  const send = el("button", { class: "composer-send", type: "submit", title: "Draw it", "aria-label": "Draw it" }, icon("arrow"));
+  const penBtn = el("button", { class: "composer-icon", type: "button", title: "Write on the board yourself",
+    "aria-label": "Write on the board yourself", "aria-pressed": "false" }, icon("pen"));
+  const mic = micButton({ title: "Ask out loud", onText: text => { input.value = text; input.focus(); }, onError: msg => toast(msg) });
+  mic.classList.add("composer-mic");
+  const allowanceLine = el("p", { class: "allowance board-allowance", hidden: true });
+  const form = el("form", { class: "board-composer" },
+    el("div", { class: "composer-bar" }, input, penBtn, send), mic);
+  const footer = el("div", { class: "board-foot" },
+    locked
+      ? el("div", { class: "board-locked" },
+        upgradeCard("Sensei's whiteboard is part of Plus: ask anything, and Sensei answers on the board, step by step, out loud. Until then, play the sample boards, and write on the board with your own pen."),
+        el("div", { class: "board-composer" }, el("div", { class: "composer-bar pen-only" },
+          el("span", { class: "pen-only-label" }, "Write on the board yourself"), penBtn)))
+      : form,
+    allowanceLine);
+  const frame = el("div", { class: "board-holder" });
+  const below = el("div", { class: "board-below" });
+  const savedLink = el("a", { class: "board-yours", href: "#notebook", onclick: () => prefs.set("notebook.tab", "boards") }, "Your boards");
+  api.get("/api/boards").then(({ boards }) => { if (boards.length) savedLink.textContent = `Your boards · ${boards.length}`; }).catch(() => {});
 
-  const waiting = text => result.replaceChildren(el("div", { class: "board-waiting" },
-    el("span", { class: "spinner", "aria-hidden": "true" }), text));
+  // The pen sits on the board, under what Sensei drew.
+  let pen = null;
+  const putPenDown = () => { pen?.remove(); pen = null; penBtn.setAttribute("aria-pressed", "false"); penBtn.classList.remove("active"); };
+  function takePen(start = null) {
+    putPenDown();
+    const chars = whiteboard.player && whiteboard.result?.board ? boardChars(whiteboard.result.board) : [];
+    pen = boardPen({ chars, start, onClose: putPenDown });
+    penBtn.setAttribute("aria-pressed", "true");
+    penBtn.classList.add("active");
+    frame.querySelector(".board-caption, .board-foot")?.before(pen);
+    pen.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  penBtn.addEventListener("click", () => (pen ? putPenDown() : takePen()));
+
+  // An empty board until there's something on it: the stage shows `content`.
+  const emptyBoard = content => {
+    putPenDown();
+    whiteboard.player?.dispose();
+    whiteboard.player = null;
+    frame.replaceChildren(el("section", { class: "board board-empty", "aria-label": "Sensei's whiteboard" },
+      el("div", { class: "board-stage" }, content), footer));
+  };
+  const waiting = text => emptyBoard(el("div", { class: "board-waiting" }, el("span", { class: "spinner", "aria-hidden": "true" }), text));
+  const welcome = () => emptyBoard(el("div", { class: "board-welcome" },
+    el("p", { class: "board-hello" }, locked ? "Watch a sample board, or take the pen." : "Ask me anything, and I'll answer on the board."),
+    locked ? "" : el("div", { class: "board-examples" }, BOARD_EXAMPLES.map(q =>
+      el("button", { class: "chip", type: "button", lang: "en", onclick: () => ask(q) }, q)))));
 
   // The request outlives the page: a learner who looks elsewhere meanwhile finds the board on return.
   async function shown(text) {
     waiting(text);
     send.disabled = true;
     await whiteboard.pending;
-    if (!result.isConnected) return;
+    if (!frame.isConnected) return;
     send.disabled = false;
     showAllowance(allowanceLine, "sensei");
     const err = whiteboard.error;
     if (!err) return showResult(true);
-    if (err.signedOut) return result.replaceChildren();
-    result.replaceChildren(err.upgrade ? upgradeCard(err.message)
-      : el("div", { class: "feedback bad" }, err.message, " ", el("a", { href: "#tutor" }, "Ask in the chat instead")));
+    if (err.signedOut) return welcome();
+    emptyBoard(err.upgrade ? upgradeCard(err.message)
+      : el("div", { class: "board-waiting" }, el("p", {}, err.message, " ", el("a", { href: "#tutor" }, "Ask in the chat instead"))));
   }
 
   const ask = question => {
@@ -6274,13 +6412,13 @@ async function renderBoard() {
     showResult(play);
   };
 
-  // ☆ Save keeps the board in the notebook (Notebook → Boards), to play again later.
+  // The star keeps the board in the notebook (Notebook → Boards), to play again later.
   function saveControl() {
     const r = whiteboard.result;
-    const saved = () => el("span", { class: "board-saved muted" }, icon("star"), " In your ",
-      el("a", { href: "#notebook", onclick: () => prefs.set("notebook.tab", "boards") }, "notebook"));
+    const saved = () => el("a", { class: "board-round saved", href: "#notebook", title: "In your notebook", "aria-label": "In your notebook",
+      onclick: () => prefs.set("notebook.tab", "boards") }, icon("star"));
     if (r.savedId) return saved();
-    const button = el("button", { class: "btn btn-ghost board-save", type: "button", title: "Keep this board in your notebook" }, icon("star"), "Save");
+    const button = el("button", { class: "board-round", type: "button", title: "Keep this board in your notebook", "aria-label": "Save this board" }, icon("star"));
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
@@ -6295,16 +6433,21 @@ async function renderBoard() {
   }
 
   // play: straight away after asking; a board seen before comes back finished, to play again.
+  // Played to the end, Sensei hands over the pen: "your turn".
   function showResult(play) {
     const { board, left_off: leftOff, sample } = whiteboard.result;
+    putPenDown();
     whiteboard.player?.dispose();
-    const player = whiteboard.player = boardPlayer(board);
-    result.replaceChildren(
-      el("div", { class: "board-question-row" },
-        el("p", { class: "board-question muted" }, sample ? "Sample board: " : "You asked: ",
-          el("span", { class: "board-question-text" }, whiteboard.question)),
-        saveControl()),
-      player.node,
+    const chars = boardChars(board);
+    const player = whiteboard.player = boardPlayer(board, { footer, extras: [saveControl()], onEnd: () => {
+      if (!chars.length || !frame.isConnected) return;
+      takePen();
+      if (prefs.get("board.voice", true)) sayEnglish("Your turn. Take the pen and write it yourself.");
+    } });
+    frame.replaceChildren(player.node);
+    below.replaceChildren(
+      el("p", { class: "board-question muted" }, sample ? "Sample board: " : "You asked: ",
+        el("span", { class: "board-question-text" }, whiteboard.question)),
       leftOff?.length ? el("p", { class: "muted board-left-off" },
         `Sensei left ${leftOff.length === 1 ? "one step" : `${leftOff.length} steps`} off this board: the app couldn't check ${leftOff.length === 1 ? "it" : "them"}.`) : "",
       el("p", { class: "muted board-note-ai" },
@@ -6313,39 +6456,34 @@ async function renderBoard() {
   }
 
   form.addEventListener("submit", e => { e.preventDefault(); ask(input.value); });
-  input.addEventListener("keydown", e => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
-  });
 
   const samples = boardSampleChips(s => {
     if (whiteboard.pending) return;  // the board being asked for comes first
     showBoard(s.question, { board: s.board, left_off: [], sample: true }, true);
   });
   body.replaceChildren(
-    el("div", { class: "panel-head" },
-      el("div", {}, el("a", { class: "back", href: "#tutor" }, "← Sensei"), el("h2", {}, "Sensei's whiteboard")),
-      el("span", { class: "muted" }, "Sensei answers by drawing, step by step, and talks you through it")),
-    ...(locked
-      ? [upgradeCard("Sensei's whiteboard is part of Plus: ask anything, and Sensei answers on the board, step by step, out loud. Until then, play the sample boards.")]
-      : [form,
-        el("div", { class: "board-examples" }, BOARD_EXAMPLES.map(q =>
-          el("button", { class: "chip", type: "button", lang: "en", onclick: () => ask(q) }, q))),
-        allowanceLine]),
-    samples,
-    result);
+    el("div", { class: "board-page-head" },
+      el("div", { class: "board-page-title" }, el("a", { class: "back", href: "#tutor" }, "← Sensei"), el("h2", {}, "Whiteboard")),
+      savedLink),
+    frame,
+    below,
+    samples);
 
   if (!locked) showAllowance(allowanceLine, "sensei");
   if (savedId) {  // opened from the notebook (a board still being asked for waits on #board)
     waiting("Opening the board…");
     try {
       const saved = await api.get(`/api/boards/${savedId}`);
-      if (result.isConnected) showBoard(saved.question, { board: saved.board, left_off: [], savedId: saved.id }, false);
+      if (frame.isConnected) showBoard(saved.question, { board: saved.board, left_off: [], savedId: saved.id }, false);
     } catch (err) {
-      if (!err.signedOut) result.replaceChildren(el("p", { class: "feedback bad" }, err.message));
+      if (!err.signedOut) emptyBoard(el("p", { class: "board-waiting" }, err.message));
     }
   } else if (whiteboard.pending) shown("Sensei is still preparing your board…");
   else if (whiteboard.result) showResult(false);
-  else if (!locked) input.focus();
+  else {
+    welcome();
+    if (!locked) input.focus();
+  }
 }
 
 /* ================= about you (what Sensei knows) ================= */

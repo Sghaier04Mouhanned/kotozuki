@@ -1192,35 +1192,68 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .pitch-notes .verdict-match .mark { color: var(--ok); }
 .pitch-notes .verdict-close .mark { color: #e3c08a; }
 .pitch-notes .verdict-off .mark { color: var(--bad); }
-/* Sensei's whiteboard: a dark board, written on in chalk colours (circles pink, arrows blue);
-   both read at 9:1 or more on --deep */
-.board-ask { display: flex; gap: .5rem; margin: 1rem 0 .75rem; }
-.board-ask textarea {
-  flex: 1; font: inherit; resize: vertical; border-radius: 10px; border: 1px solid var(--border-strong);
-  background: var(--deep); color: var(--text); padding: .65rem .85rem; outline: none; min-height: 44px;
-  font-family: var(--ui), var(--jp);
-}
-.board-ask textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.board-ask .btn { align-self: flex-start; }
-.board-examples { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .75rem; }
-.board-examples .chip { font-family: var(--ui), var(--jp); text-align: left; }
-.board-ask + .board-examples + .allowance { text-align: left; padding: 0 0 .5rem; }
-.board-waiting { display: flex; align-items: center; gap: .6rem; color: var(--muted); padding: 2rem 0; }
-.board-question { margin: 1rem 0 .5rem; }
-.board-question-text { color: var(--text); font-family: var(--ui), var(--jp); }
-/* A real whiteboard: off-white with a dotted grid, ink, a teacher's red and blue markers; the page's
-   colour names are set again inside it, so everything drawn on it takes the board's colours. */
-.board { --chalk-circle: #c2432c; --chalk-arrow: #2f5aa8; }
-.board-title { margin: 0 0 .6rem; }
-.board-surface {
+/* Sensei's whiteboard: a real board, off-white with a dotted grid, written on in ink, a teacher's
+   red and blue markers. Its controls sit in its top corner as small dark buttons, what Sensei says
+   runs as subtitles under the drawing, and the ask bar floats at its bottom. The page's colour
+   names are set again inside it, so everything drawn on it takes the board's colours. */
+#board-body.panel { background: none; border: 0; box-shadow: none; padding: 0; }
+.container:has(> #view-board:not([hidden])) { max-width: 1320px; }  /* the board takes the room it has */
+.board-page-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 0 1rem; }
+.board-page-title { display: flex; align-items: center; gap: 1.1rem; }
+.board-page-title .back { margin: 0; }
+.board-page-title h2 { margin: 0; font-family: var(--serif); font-size: 1.4rem; }
+.board-yours { font-size: .9rem; color: var(--accent); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+.board-yours:hover { text-decoration: underline; }
+
+.board {
   --text: #24203a; --muted: #625c6e; --deep: #f7f4ec; --surface-2: #eee8da; --border: #e2dacb; --border-strong: #cfc4ae;
   --accent: #5f4aa8; --accent-soft: rgba(95, 74, 168, .1); --ok: #2e7351; --bad: #c2432c;
-  color: var(--text); color-scheme: light;
+  --chalk-circle: #c2432c; --chalk-arrow: #2f5aa8; --ink-dark: #24203a; --on-dark: #f7f4ec;
+  --pad-guide: rgba(36, 32, 58, .14); --pad-ghost: rgba(36, 32, 58, .13);
+  position: relative; display: flex; flex-direction: column;
+  min-height: min(78vh, 52rem); color: var(--text); color-scheme: light;
   background-color: #f7f4ec; background-image: radial-gradient(#d8d0bf 1.1px, transparent 1.3px); background-size: 26px 26px;
-  border: 1px solid #e2dacb; border-radius: 20px; box-shadow: 0 24px 60px rgba(0, 0, 0, .35);
-  padding: 2rem 2.25rem; min-height: 22rem;
-  display: flex; flex-direction: column; gap: 1.4rem; overflow: hidden;
+  border-radius: 20px; box-shadow: 0 24px 60px rgba(0, 0, 0, .35);
 }
+.board-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem 1rem; flex-wrap: wrap; padding: 1.1rem 1.25rem 0 2rem; }
+.board-title { margin: .35rem 0 0; font-family: "Caveat", var(--ui), cursive; font-weight: 600; font-size: 1.9rem; line-height: 1.1; color: var(--accent); }
+.board-tools { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; margin-left: auto; }
+.board-round {
+  width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; padding: 0; cursor: pointer;
+  display: inline-grid; place-items: center; background: var(--ink-dark); color: var(--on-dark); text-decoration: none;
+  transition: transform .12s, opacity .15s;
+}
+.board-round .icon { width: 20px; height: 20px; }
+.board-round:hover { transform: translateY(-1px); }
+.board-round:disabled { opacity: .35; cursor: default; transform: none; }
+.board-round.small { width: 36px; height: 36px; }
+.board-round.saved, .board-round[aria-pressed="false"] { background: transparent; color: var(--ink-dark); box-shadow: inset 0 0 0 1.5px var(--ink-dark); }
+.board-round.saved .icon { fill: currentColor; }
+.board-steps { display: inline-flex; align-items: center; gap: .35rem; }
+.board-steps .board-round { width: 36px; height: 36px; background: transparent; color: var(--ink-dark); box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.board-count { font-size: .85rem; font-variant-numeric: tabular-nums; color: var(--muted); min-width: 2.6rem; text-align: center; }
+.board-speed { display: inline-flex; padding: 3px; border-radius: 99px; background: var(--ink-dark); }
+.board-speed button {
+  min-width: 52px; min-height: 38px; border: 0; border-radius: 99px; background: transparent; color: var(--on-dark);
+  font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer;
+}
+.board-speed button.active { background: var(--deep); color: var(--ink-dark); }
+.board-play {
+  display: inline-flex; align-items: center; gap: .45rem; min-height: 44px; padding: 0 1.15rem 0 .95rem; border: 0; border-radius: 99px;
+  background: var(--ink-dark); color: var(--on-dark); font: inherit; font-size: .92rem; font-weight: 700; cursor: pointer;
+}
+.board-play .icon { width: 18px; height: 18px; }
+.board-play.playing { background: var(--accent); }
+.board-menu-wrap { position: relative; }
+.board-menu {
+  position: absolute; right: 0; top: calc(100% + .4rem); z-index: 5; display: flex; flex-direction: column; gap: .6rem;
+  padding: .8rem 1rem; border-radius: 14px; background: #fffdf8; border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(36, 32, 58, .18);
+  white-space: nowrap;
+}
+.board-menu[hidden] { display: none; }
+.board-menu .toggle { color: var(--text); }
+.board-stage { flex: 1; min-height: 0; padding: 1rem 2rem .5rem; }
+.board-surface { display: flex; flex-direction: column; gap: 1.4rem; min-height: 16rem; }
 /* the pen: the line's strokes in KanjiVG's stroke order, then the font takes over */
 .board-ink { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .board-ink path { fill: none; stroke: var(--text); stroke-width: 6.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -1264,32 +1297,105 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .board-pitch-word .speak { width: 2rem; height: 2rem; font-size: .85rem; }
 .board-pitch rt { font-size: .5em; color: var(--muted); }
 .board-pitch .pitch-chart { margin: 0; }
-/* what Sensei is saying, as subtitles under the board */
-.board-caption { margin: 1rem auto 0; max-width: 46rem; text-align: center; color: var(--muted-page); font-family: var(--ui), var(--jp); min-height: 2.6rem; }
-.board-speed button { min-width: 3.4rem; }
-.board-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
-.board-play { min-width: 8.5rem; }
-.board-count { font-family: var(--mono); font-size: .8rem; }
-.board-dots { display: flex; flex-wrap: wrap; gap: .3rem; margin-left: auto; }
-.board-dot { width: .8rem; height: .8rem; padding: 0; border-radius: 50%; border: 1px solid var(--border-strong); background: transparent; cursor: pointer; }
-.board-dot.done { background: var(--muted); border-color: var(--muted); }
-.board-dot.now { background: var(--accent); border-color: var(--accent); }
-.board-options { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: .6rem; }
-.board-left-off, .board-note-ai { margin: .6rem 0 0; font-size: .82rem; }
-.board-samples { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0 0 .75rem; }
+/* what Sensei is saying, as subtitles at the bottom of the board */
+.board-caption {
+  margin: 0 auto; padding: .5rem 1.5rem 0; max-width: 46rem; text-align: center; color: #4a4558;
+  font-family: var(--ui), var(--jp); font-size: .98rem; min-height: 2.6rem;
+}
+.board-caption.empty { visibility: hidden; }
+
+/* the ask bar: dark, floating on the board's bottom edge */
+.board-foot { padding: .75rem 1.25rem 1.4rem; display: flex; flex-direction: column; align-items: center; gap: .4rem; }
+.board-composer, .board-locked {
+  --text: #ecebf4; --muted: #a4a3bf; --surface: #181a2d; --surface-2: #21243a; --deep: #0d0e1b;
+  --border: rgba(255, 255, 255, .08); --border-strong: rgba(255, 255, 255, .14);
+  --accent: #bcaaf0; --accent-soft: rgba(188, 170, 240, .12); --bad: #e0664c; color-scheme: dark;
+}
+.board-composer { width: 100%; max-width: 44rem; display: flex; align-items: center; gap: .6rem; }
+.composer-bar {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: .3rem; min-height: 56px; padding: 0 .4rem 0 1.4rem;
+  border-radius: 99px; background: var(--surface); color: var(--text); box-shadow: 0 10px 28px rgba(36, 32, 58, .22);
+}
+.composer-bar input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: .95rem; }
+.composer-bar input::placeholder { color: var(--muted); }
+.composer-bar:focus-within { box-shadow: 0 0 0 3px var(--accent-soft), 0 10px 28px rgba(36, 32, 58, .22); }
+.composer-icon, .composer-send {
+  width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; padding: 0; cursor: pointer;
+  display: inline-grid; place-items: center; background: transparent; color: var(--muted);
+}
+.composer-icon:hover, .composer-icon.active { color: var(--text); background: var(--surface-2); }
+.composer-icon.active { color: var(--accent); }
+.composer-send { background: var(--accent); color: var(--accent-ink, #17132b); }
+.composer-send:disabled { opacity: .5; cursor: progress; }
+.composer-icon .icon, .composer-send .icon { width: 20px; height: 20px; }
+.board .composer-mic {
+  width: 56px; height: 56px; border: 0; background: var(--surface); color: var(--text);
+  box-shadow: 0 10px 28px rgba(36, 32, 58, .22);
+}
+.board .composer-mic .icon { width: 22px; height: 22px; }
+.composer-bar.pen-only { justify-content: space-between; }
+.pen-only-label { color: var(--muted); font-size: .92rem; }
+.board-locked { width: 100%; display: flex; flex-direction: column; align-items: center; gap: .6rem; }
+.board-locked .upgrade-card { background: var(--surface); color: var(--text); margin: 0; }
+.board-allowance { margin: 0; font-size: .82rem; color: var(--muted); }
+
+/* an empty board: a hello in Sensei's hand, and questions to start with */
+.board-empty .board-stage { display: flex; align-items: center; justify-content: center; padding-top: 2.5rem; }
+.board-welcome { max-width: 40rem; text-align: center; }
+.board-hello { margin: 0 0 1.25rem; font-family: "Caveat", var(--ui), cursive; font-weight: 600; font-size: 2.3rem; line-height: 1.15; color: var(--text); }
+.board .board-examples { display: flex; flex-wrap: wrap; justify-content: center; gap: .45rem; }
+.board .chip { background: rgba(255, 255, 255, .65); font-family: var(--ui), var(--jp); text-align: left; }
+.board .chip:hover { border-color: var(--accent); }
+.board-waiting { display: flex; align-items: center; justify-content: center; gap: .7rem; color: var(--muted);
+  font-family: "Caveat", var(--ui), cursive; font-size: 1.6rem; }
+.board-waiting p { font-family: var(--ui); font-size: 1rem; color: var(--text); }
+
+/* the learner's pen: practice paper on the board, a character at a time */
+.board-pen {
+  margin: .5rem 2rem .25rem; padding: 1rem 1.25rem 1.25rem; border-radius: 16px;
+  background: rgba(255, 255, 255, .55); border: 1.5px dashed var(--border-strong);
+}
+.pen-head { display: flex; align-items: flex-start; gap: .25rem 1rem; flex-wrap: wrap; }
+.pen-head h4 { margin: 0; font-family: "Caveat", var(--ui), cursive; font-weight: 600; font-size: 2rem; line-height: 1; color: var(--bad); }
+.pen-head p { flex: 1; margin: .35rem 0 0; color: var(--muted); font-size: .9rem; min-width: 14rem; }
+.pen-pick { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; margin: .8rem 0; }
+.pen-chars { display: flex; flex-wrap: wrap; gap: .35rem; }
+.pen-chars button {
+  min-width: 2.6rem; height: 2.6rem; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--deep);
+  color: var(--text); font-family: var(--jp); font-size: 1.25rem; cursor: pointer;
+}
+.pen-chars button.active { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
+.pen-own {
+  width: 3.4rem; height: 2.6rem; border-radius: 10px; border: 1.5px dashed var(--border-strong); background: transparent;
+  color: var(--text); font-family: var(--jp); font-size: 1.2rem; text-align: center;
+}
+.pen-own:focus { outline: 0; border-color: var(--accent); }
+.pen-area { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 1rem 2rem; }
+.pen-model { display: flex; flex-direction: column; align-items: center; gap: .35rem; min-width: 7rem; }
+.pen-char { font-family: var(--jp); font-weight: 600; font-size: 4.5rem; line-height: 1.1; }
+.pen-strokes { font-size: .85rem; color: var(--muted); }
+.pen-wait { color: var(--muted); margin: 1rem 0; }
+.board-pen .write-canvas { background: #fffdf8; }
+
+.board-below { margin-top: .9rem; }
+.board-below p { margin: .25rem 0 0; }
+.board-question { font-size: .9rem; }
+.board-question-text { color: var(--text); font-family: var(--ui), var(--jp); }
+.board-left-off, .board-note-ai { font-size: .82rem; }
+.board-samples { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .9rem 0 .75rem; }
 .board-samples > .muted { font-size: .85rem; margin-right: .2rem; }
 .board-samples .chip { font-family: var(--ui), var(--jp); text-align: left; }
-.board-question-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; margin: 1rem 0 .5rem; }
-.board-question-row .board-question { margin: 0; }
-.board-saved { font-size: .85rem; }
 .welcome-board { max-width: 52rem; margin: 0 auto; }
+.welcome-board .board { min-height: 0; }
 .welcome-board .board-samples { justify-content: center; margin-bottom: 1rem; }
 .welcome-board .welcome-small { margin-top: .8rem; }
 @media (max-width: 640px) {
-  .board-surface { padding: 1rem; }
-  .board-ask { flex-direction: column; }
-  .board-ask .btn { align-self: stretch; }
-  .board-dots { margin-left: 0; width: 100%; }
+  .board-top { padding: .9rem .9rem 0 1.1rem; }
+  .board-stage { padding: .75rem 1.1rem .5rem; }
+  .board-pen { margin: .5rem .75rem .25rem; }
+  .board-foot { padding: .6rem .6rem 1rem; }
+  .composer-bar { padding-left: 1rem; }
+  .board .composer-mic { width: 48px; height: 48px; }
 }
 
 .h3-tools { display: inline-flex; align-items: center; gap: .5rem; font-family: var(--ui); font-weight: 400; letter-spacing: 0; }
