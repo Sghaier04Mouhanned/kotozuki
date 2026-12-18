@@ -48,6 +48,7 @@ The app's cleaned JLPT word list (app/jlpt_words.tsv) combines the lists below w
 Served by Google Fonts.
 
 - [Klee One](https://fonts.google.com/specimen/Klee+One) by Fontworks: the Japanese you learn. Licence: SIL Open Font License 1.1.
+- [Caveat](https://fonts.google.com/specimen/Caveat) by Impallari Type: handwriting on Sensei's whiteboard. Licence: SIL Open Font License 1.1.
 - [Zen Kaku Gothic New](https://fonts.google.com/specimen/Zen+Kaku+Gothic+New) by Yoshimichi Ohira: the interface. Licence: SIL Open Font License 1.1.
 - [Shippori Mincho](https://fonts.google.com/specimen/Shippori+Mincho) by FONTDASU: headings. Licence: SIL Open Font License 1.1.
 

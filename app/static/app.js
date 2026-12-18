@@ -5467,8 +5467,10 @@ if ("speechSynthesis" in window) {
 }
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// The whiteboard's speed (0.75×, 1×, 1.5×): its voice and its pen.
+let voiceRate = 1;
 // About how long reading `text` takes, for when there is no voice to wait for.
-const readingTime = text => Math.max(1600, (text || "").length * 55);
+const readingTime = text => Math.max(1600, (text || "").length * 55) / voiceRate;
 
 // Resolves when the browser has said `text` (or gave up: some browsers never fire "end").
 function utter(text, voice, lang, rate) {
@@ -5484,10 +5486,11 @@ function utter(text, voice, lang, rate) {
 }
 
 function sayJapanese(text) {
-  const browser = () => jaVoice ? utter(text, jaVoice, "ja-JP", 0.8) : pause(readingTime(text));
+  const browser = () => jaVoice ? utter(text, jaVoice, "ja-JP", 0.8 * voiceRate) : pause(readingTime(text));
   if (!serverVoice() || text.length > 300) return browser();
   return new Promise(resolve => {
     const audio = new Audio(`/api/tts?text=${encodeURIComponent(text)}`);
+    audio.playbackRate = voiceRate;
     currentAudio = audio;
     let done = false;
     const finish = fallBack => {
@@ -5503,7 +5506,7 @@ function sayJapanese(text) {
 }
 
 function sayEnglish(text) {
-  return enVoice ? utter(text, enVoice, enVoice.lang, 1) : pause(readingTime(text));
+  return enVoice ? utter(text, enVoice, enVoice.lang, voiceRate) : pause(readingTime(text));
 }
 
 function stopVoice() {
@@ -5652,6 +5655,54 @@ async function drawPitchIn(chart) {
   }
 }
 
+// Stroke order (KanjiVG) of the kana and kanji in a text, asked for once per character.
+const strokeCache = new Map();
+async function boardStrokes(text) {
+  const wanted = [...new Set(text)].filter(c => /[ぁ-ヿ一-鿿々]/.test(c) && !strokeCache.has(c)).join("").slice(0, 300);
+  if (wanted) {
+    try {
+      const { strokes } = await api.get(`/api/kana/strokes?kanji=1&text=${encodeURIComponent(wanted)}`);
+      for (const c of wanted) strokeCache.set(c, strokes[c] || null);
+    } catch { /* the line is written on without strokes */ }
+  }
+  return strokeCache;
+}
+
+// Writes a Japanese line on the board as a hand would: each character stroke by stroke, in its
+// real stroke order; the font's characters take over once the line is written.
+async function handwrite(box, jp, ms) {
+  const chars = [...jp.querySelectorAll(".c")];
+  await boardStrokes(chars.map(c => c.textContent).join(""));
+  if (!box.isConnected) return;
+  if (reducedMotion() || !chars.some(c => strokeCache.get(c.textContent))) return writeOn(jp, ms);
+  const ink = svg("svg", { class: "board-ink", "aria-hidden": "true" });
+  box.append(ink);
+  jp.classList.add("writing");
+  const origin = box.getBoundingClientRect();
+  const em = parseFloat(getComputedStyle(jp).fontSize), scale = em / 109;  // KanjiVG draws on a 109×109 square
+  const total = chars.reduce((n, c) => n + (strokeCache.get(c.textContent)?.length || 1), 0);
+  const per = Math.max(35, Math.min(150, ms / total));
+  for (const c of chars) {
+    if (!box.isConnected) return;  // paused or moved on: the board is drawn again without the pen
+    const paths = strokeCache.get(c.textContent);
+    if (!paths) { c.classList.add("written"); await pause(per); continue; }
+    // one em square, centred on the character (its box can be wider, under furigana)
+    const r = c.getBoundingClientRect();
+    const x = r.left - origin.left + (r.width - em) / 2, y = r.top - origin.top + (r.height - em) / 2;
+    const g = svg("g", { transform: `translate(${x} ${y}) scale(${scale})` });
+    ink.append(g);
+    for (const d of paths) {
+      const stroke = svg("path", { d });
+      g.append(stroke);
+      await inkIn(stroke, per);
+      if (!box.isConnected) return;
+    }
+  }
+  jp.classList.remove("writing");
+  await ink.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250 }).finished.catch(() => {});
+  ink.remove();
+}
+
 // What one step adds to the board. Returns a promise that resolves when its drawing has finished.
 function drawStep(surface, state, step, animate) {
   if (step.do === "write") {
@@ -5672,7 +5723,7 @@ function drawStep(surface, state, step, animate) {
     if (!animate) return Promise.resolve();
     const rest = [...box.children].filter(n => n.classList.contains("board-romaji") || n.classList.contains("board-en"));
     rest.forEach(n => { n.style.opacity = 0; });
-    return writeOn(jp, Math.min(2400, 280 + [...step.ja].length * 110)).then(() => {
+    return handwrite(box, jp, Math.min(6500, 400 + [...step.ja].length * 300) / voiceRate).then(() => {
       rest.forEach(n => { n.style.opacity = ""; });
       return Promise.all(rest.map(n => fadeIn(n)));
     });
@@ -5686,7 +5737,7 @@ function drawStep(surface, state, step, animate) {
   if (step.do === "note") {
     const note = richEl("div", { class: "board-note" }, step.segments || [{ t: step.text }]);
     surface.append(note);
-    return animate ? writeOn(note, Math.min(2200, 300 + step.text.length * 28)) : Promise.resolve();
+    return animate ? writeOn(note, Math.min(2200, 300 + step.text.length * 28) / voiceRate) : Promise.resolve();
   }
   if (step.do === "table") {
     const body = el("tbody");
@@ -5758,11 +5809,26 @@ function boardPlayer(board, { keys = true } = {}) {
     box.addEventListener("change", () => { prefs.set(key, box.checked); onChange?.(box.checked); });
     return el("label", { class: "toggle" }, box, label);
   };
+  voiceRate = prefs.get("board.speed", 1);
+  const speeds = el("div", { class: "segmented board-speed", role: "group", "aria-label": "Speed" },
+    [[0.75, "0.75×"], [1, "1×"], [1.5, "1.5×"]].map(([rate, label]) => {
+      const b = el("button", { type: "button", class: rate === voiceRate ? "active" : null,
+        "aria-pressed": String(rate === voiceRate) }, label);
+      b.addEventListener("click", () => {
+        voiceRate = rate;
+        prefs.set("board.speed", rate);
+        for (const other of speeds.children) {
+          other.classList.toggle("active", other === b);
+          other.setAttribute("aria-pressed", String(other === b));
+        }
+      });
+      return b;
+    }));
   const root = el("div", { class: "board" },
     el("h3", { class: "board-title" }, board.title),
     surface,
     caption,
-    el("div", { class: "board-controls" }, backBtn, playBtn, nextBtn, count, dots),
+    el("div", { class: "board-controls" }, backBtn, playBtn, nextBtn, count, speeds, dots),
     el("div", { class: "board-options" },
       toggle("furigana", "Furigana", true, on => { surface.classList.toggle("no-furigana", !on); redraw(); }),
       toggle("board.romaji", "Romaji", true, on => { surface.classList.toggle("no-romaji", !on); redraw(); }),
@@ -5820,8 +5886,9 @@ function boardPlayer(board, { keys = true } = {}) {
     update();
     const step = steps[i];
     const runs = stepSpeech(step);
-    // the next steps' Japanese, made ready while this one plays
+    // the next steps' Japanese and its strokes, made ready while this one plays
     prefetchSpeech(steps.slice(i + 1, i + 3).flatMap(stepSpeech).filter(r => r.lang === "ja").map(r => r.text));
+    boardStrokes(steps.slice(i + 1, i + 3).filter(s => s.do === "write").map(s => s.ja).join(""));
     const speech = (async () => {
       if (!prefs.get("board.voice", true)) return pause(readingTime(step.say));
       for (const r of runs) {
@@ -5884,7 +5951,7 @@ function boardPlayer(board, { keys = true } = {}) {
     else if (e.key === "ArrowLeft" && !backBtn.disabled) backBtn.click();
     else if (e.key === "ArrowRight" && !nextBtn.disabled) nextBtn.click();
   });
-  const dispose = () => { p.run++; stopVoice(); resize.disconnect(); };
+  const dispose = () => { p.run++; stopVoice(); resize.disconnect(); voiceRate = 1; };
   onCleanup(dispose);
 
   render(0);

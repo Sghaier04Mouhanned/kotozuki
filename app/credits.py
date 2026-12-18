@@ -80,6 +80,8 @@ SECTIONS: list[dict] = [
      "items": [
          _item("Klee One", "Fontworks", "the Japanese you learn", "SIL Open Font License 1.1",
                "https://fonts.google.com/specimen/Klee+One"),
+         _item("Caveat", "Impallari Type", "handwriting on Sensei's whiteboard", "SIL Open Font License 1.1",
+               "https://fonts.google.com/specimen/Caveat"),
          _item("Zen Kaku Gothic New", "Yoshimichi Ohira", "the interface", "SIL Open Font License 1.1",
                "https://fonts.google.com/specimen/Zen+Kaku+Gothic+New"),
          _item("Shippori Mincho", "FONTDASU", "headings", "SIL Open Font License 1.1",

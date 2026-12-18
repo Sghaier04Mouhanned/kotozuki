@@ -1118,31 +1118,41 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .board-waiting { display: flex; align-items: center; gap: .6rem; color: var(--muted); padding: 2rem 0; }
 .board-question { margin: 1rem 0 .5rem; }
 .board-question-text { color: var(--text); font-family: var(--ui), var(--jp); }
-.board { --chalk-circle: #f0b3c6; --chalk-arrow: #9ec5ff; }
+/* A real whiteboard: off-white with a dotted grid, ink, a teacher's red and blue markers; the page's
+   colour names are set again inside it, so everything drawn on it takes the board's colours. */
+.board { --chalk-circle: #c2432c; --chalk-arrow: #2f5aa8; }
 .board-title { margin: 0 0 .6rem; }
 .board-surface {
-  background: var(--deep); border: 1px solid var(--border-strong); border-radius: 14px;
-  box-shadow: inset 0 0 40px rgba(0, 0, 0, .45); padding: 1.25rem 1.5rem; min-height: 14rem;
-  display: flex; flex-direction: column; gap: 1rem; overflow: hidden;
+  --text: #24203a; --muted: #625c6e; --deep: #f7f4ec; --surface-2: #eee8da; --border: #e2dacb; --border-strong: #cfc4ae;
+  --accent: #5f4aa8; --accent-soft: rgba(95, 74, 168, .1); --ok: #2e7351; --bad: #c2432c;
+  color: var(--text); color-scheme: light;
+  background-color: #f7f4ec; background-image: radial-gradient(#d8d0bf 1.1px, transparent 1.3px); background-size: 26px 26px;
+  border: 1px solid #e2dacb; border-radius: 20px; box-shadow: 0 24px 60px rgba(0, 0, 0, .35);
+  padding: 2rem 2.25rem; min-height: 22rem;
+  display: flex; flex-direction: column; gap: 1.4rem; overflow: hidden;
 }
+/* the pen: the line's strokes in KanjiVG's stroke order, then the font takes over */
+.board-ink { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.board-ink path { fill: none; stroke: var(--text); stroke-width: 6.5; stroke-linecap: round; stroke-linejoin: round; }
+.board-jp.writing .c:not(.written), .board-jp.writing rt { color: transparent; }
 .board-line { position: relative; }
 .board-line.has-arrows { padding-top: 2.4rem; }
 .board-line.has-labels .board-jp-row { padding-bottom: 1.5rem; }
 .board-jp-row { display: flex; align-items: center; gap: .75rem; }
 .board-jp-row .speak { flex: none; width: 2rem; height: 2rem; font-size: .85rem; }
-.board-jp { min-width: 0; font-family: var(--jp); font-size: clamp(1.35rem, 4.6vw, 1.9rem); line-height: 2.1; letter-spacing: .02em; }
+.board-jp { min-width: 0; font-family: var(--jp); font-weight: 600; font-size: clamp(1.5rem, 4.6vw, 2.3rem); line-height: 2.1; letter-spacing: .02em; }
 .board-jp rt { font-size: max(.45em, 9px); color: var(--muted); letter-spacing: 0; }
 .board-surface.no-furigana rt { visibility: hidden; }
-.board-romaji { font-family: var(--mono); font-size: .85rem; color: var(--muted); }
+.board-romaji { font-family: "Caveat", var(--ui), cursive; font-size: 1.4rem; line-height: 1.2; color: var(--muted); }
 .board-surface.no-romaji .board-romaji { display: none; }
-.board-en { color: var(--muted); font-size: .95rem; }
+.board-en { font-family: "Caveat", var(--ui), cursive; font-weight: 600; font-size: 1.6rem; line-height: 1.2; }
 .board-overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .board-circle { fill: none; stroke: var(--chalk-circle); stroke-width: 2.5; stroke-linecap: round; }
 .board-arrow { fill: none; stroke: var(--chalk-arrow); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.board-label { font-family: var(--ui), var(--jp); font-size: 13px; paint-order: stroke; stroke: var(--deep); stroke-width: 4px; }
+.board-label { font-family: "Caveat", var(--jp), cursive; font-weight: 600; font-size: 19px; paint-order: stroke; stroke: var(--deep); stroke-width: 4px; }
 .board-label.circle-label { fill: var(--chalk-circle); }
 .board-label.arrow-label { fill: var(--chalk-arrow); }
-.board-note { font-size: 1.02rem; border-left: 3px solid var(--accent); padding: .15rem 0 .15rem .8rem; }
+.board-note { font-family: "Caveat", var(--jp), cursive; font-weight: 600; font-size: 1.6rem; line-height: 1.35; color: var(--accent); }
 .board-note p { margin: 0; }
 .board-note rt { font-size: .55em; color: var(--muted); }
 .board-table-wrap { overflow-x: auto; }
@@ -1155,14 +1165,18 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .board-surface.no-furigana .board-table rt, .board-surface.no-furigana .board-note rt { visibility: hidden; }
 .board-kanji { display: flex; gap: 1.25rem; align-items: center; flex-wrap: wrap; }
 .board-kanji-draw { display: flex; align-items: flex-end; gap: .25rem; }
-.board-kanji-draw svg { background: rgba(255, 255, 255, .02); border-radius: 10px; }
+.board-kanji-draw svg { background: rgba(255, 255, 255, .55); border-radius: 10px; }
+.board-surface .stroke-grid { stroke: rgba(36, 32, 58, .14); }
+.board-surface .stroke-ghost path { stroke: rgba(36, 32, 58, .1); }
 .board-kanji-facts { display: flex; flex-direction: column; gap: .2rem; }
 .board-kanji-char { font-size: 2.2rem; line-height: 1.2; }
 .board-pitch-word { display: flex; align-items: center; gap: .6rem; font-family: var(--jp); font-size: 1.4rem; line-height: 2; }
 .board-pitch-word .speak { width: 2rem; height: 2rem; font-size: .85rem; }
 .board-pitch rt { font-size: .5em; color: var(--muted); }
 .board-pitch .pitch-chart { margin: 0; }
-.board-caption { margin: .75rem 0 0; padding: .6rem .9rem; border-radius: 10px; background: var(--surface-2); font-family: var(--ui), var(--jp); min-height: 2.6rem; }
+/* what Sensei is saying, as subtitles under the board */
+.board-caption { margin: 1rem auto 0; max-width: 46rem; text-align: center; color: var(--muted-page); font-family: var(--ui), var(--jp); min-height: 2.6rem; }
+.board-speed button { min-width: 3.4rem; }
 .board-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
 .board-play { min-width: 8.5rem; }
 .board-count { font-family: var(--mono); font-size: .8rem; }

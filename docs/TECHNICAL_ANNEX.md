@@ -1454,7 +1454,7 @@ The following tables list all 110 API routes, grouped by domain. "Website" gives
 | GET | `/api/kana/review?limit=50` | `get_review` | Due kana, most overdue first | Session |
 | POST | `/api/kana/review` | `post_review` | Answer a kana card `{card_id, answer, elapsed_ms}` | Session |
 | GET | `/api/kana/stats` | `get_stats` | Per-script counts, due counts, streak, today's accuracy | Session |
-| GET | `/api/kana/strokes?text=` | `get_strokes` | Stroke paths (KanjiVG, 109×109) for each kana in `text` (at most 300 characters; other characters ignored); empty without KanjiVG | Session |
+| GET | `/api/kana/strokes?text=[&kanji=1]` | `get_strokes` | Stroke paths (KanjiVG, 109×109) for each kana in `text`, and each kanji with `kanji=1` (the whiteboard writes its lines stroke by stroke) (at most 300 characters; other characters ignored); empty without KanjiVG | Session |
 | GET | `/api/kanji` | `list_kanji` | Kanji by group with status | Session |
 | GET | `/api/kanji/review?limit=50` | `kanji_review` | Due kanji with readings, examples, stroke paths | Session |
 | POST | `/api/kanji/review` | `kanji_answer` | Rate a kanji card | Session |

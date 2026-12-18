@@ -36,6 +36,11 @@ class KanaStrokes(unittest.TestCase):
         self.assertEqual(r.json()["strokes"], {"あ": FAKE["あ"], "き": FAKE["き"], "ゃ": FAKE["ゃ"]})
         self.assertEqual(asked, ["あ", "き", "ゃ"])  # kana only (no kanji, no letters), each once
 
+    def test_kanji_too_for_the_whiteboard(self):
+        with mock.patch.object(kanji, "strokes", lambda ch: FAKE.get(ch, ["M1,1"])):
+            r = client().get("/api/kana/strokes", params={"text": "漢あa", "kanji": 1})
+        self.assertEqual(set(r.json()["strokes"]), {"漢", "あ"})
+
     def test_empty_without_kanjivg(self):
         with mock.patch.object(kanji, "strokes", lambda ch: []):
             self.assertEqual(client().get("/api/kana/strokes", params={"text": "あ"}).json(), {"strokes": {}})

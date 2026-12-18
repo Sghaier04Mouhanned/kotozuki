@@ -149,10 +149,12 @@ def post_review(ans: ReviewAnswer):
 
 
 @router.get("/strokes")
-def get_strokes(text: str = Query(max_length=300)):
-    """Stroke order of each kana in `text`, from KanjiVG (the same files as the kanji): SVG path
-    data per stroke on a 109×109 canvas. Empty when KanjiVG isn't installed."""
-    chars = dict.fromkeys(c for c in text if "\u3041" <= c <= "\u30ff")
+def get_strokes(text: str = Query(max_length=300), with_kanji: bool = Query(False, alias="kanji")):
+    """Stroke order of each kana in `text` (and each kanji with kanji=1: the whiteboard writes its
+    lines by hand), from KanjiVG: SVG path data per stroke on a 109×109 canvas. Empty when KanjiVG
+    isn't installed."""
+    chars = dict.fromkeys(c for c in text if "\u3041" <= c <= "\u30ff"
+                          or (with_kanji and ("\u4e00" <= c <= "\u9fff" or c == "々")))
     strokes = {c: kanji.strokes(c) for c in chars}
     return {"strokes": {c: paths for c, paths in strokes.items() if paths}}
 
