@@ -1871,9 +1871,53 @@ async function renderPractice() {
   }
 }
 
+// Which kana comes next in free practice. Every kana in the session comes up once before any comes
+// back; after that each is drawn by its weight: a right answer halves it, a wrong one doubles it, and
+// the longer a kana hasn't come up the likelier it gets, so none is left out. The weights stay in the
+// browser, so the next session starts where this one ended; a kana not practised yet starts from its
+// review history (one you often miss starts higher).
+const PRACTICE_WEIGHT = { right: 0.5, wrong: 2, min: 0.2, max: 8 };
+
+function practiceDeck(pool, saved = {}, random = Math.random) {
+  const weights = { ...saved };
+  const key = item => `${item.script}:${item.kana}`;
+  const limit = w => Math.min(PRACTICE_WEIGHT.max, Math.max(PRACTICE_WEIGHT.min, w));
+  pool.forEach(item => {
+    if (weights[key(item)] != null) return;
+    weights[key(item)] = item.reviews >= 2 ? limit(1 + 2 * (1 - item.right / item.reviews)) : 1;
+  });
+  const lastTurn = new Map();
+  let turn = 0, prev = null;
+
+  function take(item) {
+    lastTurn.set(item, ++turn);
+    prev = item;
+    return item;
+  }
+
+  return {
+    take,
+    next() {
+      const unseen = pool.filter(item => !lastTurn.has(item));
+      const choices = unseen.length ? unseen : pool.filter(item => item !== prev);
+      const odds = choices.map(item => weights[key(item)] *
+        (lastTurn.has(item) ? 1 + (turn - lastTurn.get(item)) / pool.length : 1));
+      let r = random() * odds.reduce((a, b) => a + b, 0);
+      const i = odds.findIndex(w => (r -= w) < 0);
+      return take(choices[i === -1 ? choices.length - 1 : i]);
+    },
+    record(item, correct) {
+      weights[key(item)] = limit(weights[key(item)] * (correct ? PRACTICE_WEIGHT.right : PRACTICE_WEIGHT.wrong));
+    },
+    get seen() { return lastTurn.size; },
+    weights: () => weights,
+  };
+}
+
 function runPractice(body, pool, mode) {
   const score = { right: 0, total: 0, streak: 0 };
   const retry = []; // missed items, each with a countdown until it comes back
+  const deck = practiceDeck(pool, prefs.get("practice.weights", {}));
   let last = null;
 
   const scoreLabel = el("span");
@@ -1887,24 +1931,28 @@ function runPractice(body, pool, mode) {
     stage,
   );
 
+  // A missed kana comes back for another try a few questions later, but never two such tries in a
+  // row, so a run of misses can't keep the others out.
+  let retried = false;
   function pickItem() {
     retry.forEach(r => r.wait--);
-    const ready = retry.findIndex(r => r.wait <= 0);
-    if (ready !== -1) return retry.splice(ready, 1)[0].item;
-    let item;
-    do { item = pool[Math.floor(Math.random() * pool.length)]; } while (item === last && pool.length > 1);
-    return item;
+    const ready = retried ? -1 : retry.findIndex(r => r.wait <= 0);
+    retried = ready !== -1;
+    if (retried) return deck.take(retry.splice(ready, 1)[0].item);
+    return deck.next();
   }
 
   function record(item, correct) {
     score.total++;
     if (correct) { score.right++; score.streak++; }
     else { score.streak = 0; retry.push({ item, wait: 3 }); }
+    deck.record(item, correct);
+    prefs.set("practice.weights", deck.weights());
   }
 
   function updateScore() {
     scoreLabel.textContent = score.total
-      ? `${score.right} / ${score.total} correct · streak ${score.streak}`
+      ? `${score.right} / ${score.total} correct · streak ${score.streak} · ${deck.seen} of ${pool.length} seen`
       : "Let's go!";
   }
 

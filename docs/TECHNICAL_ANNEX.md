@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.34 |
+| **Document version** | 1.35 |
 | **Document date** | 18 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -55,6 +55,7 @@
 | 1.32 | 2026-12-18 | Project maintainer | Talk says the English too: after the Japanese, Sensei says the translation (shown as it's said) and the tip in the English voice, a Japanese sentence in them in VOICEVOX's (`speechQueue().addMixed`); a "Say the English" switch turns it off. |
 | 1.33 | 2026-12-18 | Project maintainer | Sensei's whiteboard (Article 4.14), redrawn as a real board and with the learner's pen: one cream board with its controls in its top corner (step back and forward, speed, voice on or off, furigana and romaji in a small menu, play and replay, ☆ save), Sensei's words as subtitles at its bottom and the ask bar floating on it (type, or ask out loud with the microphone; the pen); an empty board greets in Sensei's hand with questions to start with. The pen (`boardPen` in `app.js`): any kana or kanji on the board, or one typed in, written on practice paper stroke by stroke, traced or from memory, each stroke checked against KanjiVG's stroke order by the same pad as kana and kanji writing; when a board has played to its end Sensei hands it over ("Your turn"). Practice only: it doesn't change the review schedule. |
 | 1.34 | 2026-12-18 | Project maintainer | Daylight: a light theme beside the night one, switched at the bottom of the sidebar (in the top bar on phones) and kept in the browser (`theme` in local storage, applied by a line in `index.html` before the page is drawn, so it never flashes); washi paper, ink, a deeper wisteria and seal red, the moon in gold; the colours that were written in place are now tokens both themes set. The whiteboard stays a cream board in both. |
+| 1.35 | 2026-12-18 | Project maintainer | Free kana practice asks by weight instead of at random: every kana in the session comes up once before any comes back, then a right answer halves a kana's weight and a wrong one doubles it (from 0.2 to 8), and the longer one hasn't come up the likelier it gets, so none is left out; a kana not practised yet starts from its review history. The weights stay in the browser (`practice.weights`), so the next session starts where this one ended. A missed kana still comes back a few questions later, but never two such tries in a row, so a run of misses can't keep the others out (before, three missed kana could fill every question). The score line says how many of the session's kana have been seen. Practice only: the review schedule doesn't change. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -220,7 +221,7 @@ The intended commercial model is freemium: all study features free, Sensei (chat
 
 | Capability | Description | Main modules | Status |
 |---|---|---|---|
-| Kana trainer | Hiragana and katakana in 18 groups each (104 characters per script), learned in any order (the chart suggests the next one) and reviewed with FSRS; a chart of every kana under Learn with each one's status, answers, accuracy, next review, stroke order and a few words that use it; stroke-order animation on each study card, a writing pad (trace or from memory) and a "Write it" practice mode, graded stroke by stroke like kanji | `app/kana.py`, `app/kana_api.py` | Implemented (stroke order needs KanjiVG) |
+| Kana trainer | Hiragana and katakana in 18 groups each (104 characters per script), learned in any order (the chart suggests the next one) and reviewed with FSRS; a chart of every kana under Learn with each one's status, answers, accuracy, next review, stroke order and a few words that use it; stroke-order animation on each study card, a writing pad (trace or from memory) and a "Write it" practice mode, graded stroke by stroke like kanji; free practice shows every kana once, then asks more of what you miss and less of what you know | `app/kana.py`, `app/kana_api.py` | Implemented (stroke order needs KanjiVG) |
 | Lessons | 150 hand-written grammar lessons (30 per level N5–N1) with 596 examples and 776 vocabulary items | `app/lessons.py`, `app/lessons_api.py` | Implemented |
 | Reviews (SRS) | Spaced repetition for kana, saved words, Sensei's corrections and kanji (FSRS, desired retention 0.9) | `app/srs.py`, `app/deck_api.py`, `app/kanji_api.py` | Implemented |
 | Dictionary | Click any Japanese word to look it up in JMdict and save it | `app/dictionary.py`, `app/deck_api.py` | Implemented (needs JMdict download) |
@@ -2120,9 +2121,9 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** 26 test files under `tests/` (274 tests, all passing at v1.34), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
+**Automated tests.** 26 test files under `tests/` (277 tests, all passing at v1.35), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (274 in 26 files, all passing at v1.34).*
+*Table 48 — Automated tests (277 in 26 files, all passing at v1.35).*
 
 | File | Tests | Verifies |
 |---|---|---|
@@ -2149,7 +2150,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 | `tests/test_english_voice.py` | 4 | Sensei's English voice with a stand-in model: made once and cached, the learner's voice and speed, Japanese words in romaji, the browser's voice without the files |
 | `tests/test_kana_chart.py` | 3 | The kana chart: sets learned in any order, each kana's record, words with a kana |
 | `tests/test_board.py` | 40 | Whiteboards: the twenty recorded boards pass untouched, the checks, readings from the app (romaji at a small っ), the fix-up round, the route; part of Plus on the website; the sample boards (public, default voice); saved boards (checked again, each learner their own) |
-| `tests/test_page.py` | 7 | The page: every view has its section, `app.js` parses, the whiteboard's voice split between English and Japanese (Node.js; skipped without it) |
+| `tests/test_page.py` | 10 | The page: every view has its section, `app.js` parses, the whiteboard's voice split between English and Japanese, free practice's picker (every kana once, more of what you miss) (Node.js; skipped without it) |
 | `tests/test_evals.py` | 28 | Measuring Sensei: corrections graded by sound from the mistake log as the learner sees the reply, boards drawn, sent back once and judged step by step, the review page (every answered case, escaped, tidied) and its marks read back and compared, only for a saved run, the app's checks on every reply (English, romaji told from glosses), the judge's verdict read safely, a run with stand-in models, the scratch learner, stopping after repeated failures, saving, comparing and regrading runs |
 | `tests/test_annex.py` | 4 | This annex against the code: every API route, page route and file it names, one version |
 

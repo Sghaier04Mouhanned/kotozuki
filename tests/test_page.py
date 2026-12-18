@@ -79,6 +79,46 @@ class Script(unittest.TestCase):
                          [["ja", "たことがある"], ["en", "means 'have done'."]])
         self.assertEqual(self.runs("「」 …"), [])
 
+    def practice(self, steps: str) -> dict:
+        """Run free practice's picker over ten kana (a, i, … ko) with a fixed random sequence."""
+        start, end = SCRIPT.index("const PRACTICE_WEIGHT"), SCRIPT.index("function runPractice")
+        code = SCRIPT[start:end] + """
+let seed = 7;
+const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const pool = "あいうえおかきくけこ".split("").map(kana => ({ script: "hiragana", kana }));
+const deck = practiceDeck(pool, {}, random);
+const picks = [];
+""" + steps + "\nconsole.log(JSON.stringify({ picks, weights: deck.weights() }));"
+        return json.loads(node(code))
+
+    def test_practice_shows_every_kana_once_before_any_comes_back(self):
+        picks = self.practice("for (let i = 0; i < 10; i++) picks.push(deck.next().kana);")["picks"]
+        self.assertEqual(sorted(picks), sorted("あいうえおかきくけこ"))
+
+    def test_practice_asks_more_what_you_miss_and_less_what_you_know(self):
+        done = self.practice("""
+for (let i = 0; i < 3000; i++) {
+  const item = deck.next();
+  picks.push(item.kana);
+  deck.record(item, !"あい".includes(item.kana));  // あ and い always missed
+}""")
+        picks = done["picks"]
+        count = {k: picks.count(k) for k in "あいうえおかきくけこ"}
+        self.assertGreater(count["あ"], 3 * count["う"])
+        self.assertGreater(count["い"], 3 * count["こ"])
+        self.assertTrue(all(n >= 20 for n in count.values()), count)  # a known kana still comes up
+        self.assertFalse(any(a == b for a, b in zip(picks, picks[1:])))  # never twice in a row
+        self.assertEqual(done["weights"]["hiragana:あ"], 8)
+        self.assertEqual(done["weights"]["hiragana:う"], 0.2)
+
+    def test_practice_starts_a_kana_you_often_miss_higher(self):
+        code = SCRIPT[SCRIPT.index("const PRACTICE_WEIGHT"):SCRIPT.index("function runPractice")] + """
+const pool = [{ script: "katakana", kana: "シ", reviews: 4, right: 1 }, { script: "katakana", kana: "ツ", reviews: 4, right: 4 },
+              { script: "katakana", kana: "ソ" }, { script: "katakana", kana: "ン" }];
+console.log(JSON.stringify(practiceDeck(pool, { "katakana:ン": 0.5 }).weights()));"""
+        self.assertEqual(json.loads(node(code)),
+                         {"katakana:シ": 2.5, "katakana:ツ": 1, "katakana:ソ": 1, "katakana:ン": 0.5})
+
 
 if __name__ == "__main__":
     unittest.main()
