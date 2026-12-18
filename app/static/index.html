@@ -16,88 +16,87 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="booting">
-  <header class="topbar">
-    <a class="brand" href="#home"><img class="brand-logo" src="/static/logo.svg" alt="" width="28" height="28"><span>Kotozuki <span class="brand-jp" lang="ja">言月</span></span></a>
-    <nav class="nav" aria-label="Main">
-      <a href="#home" data-view="home">Home</a>
-      <a href="#tutor" data-view="tutor">Sensei</a>
-      <a href="#lessons" data-view="lessons">Lessons</a>
-      <a href="#quiz" data-view="quiz">Quiz</a>
-      <a href="#review" data-view="review">Review <span class="badge" id="due-badge" hidden></span></a>
+  <aside class="sidebar">
+    <a class="brand" href="#home"><img class="brand-logo" src="/static/logo.svg" alt="" width="34" height="34"><span>Kotozuki</span></a>
+    <nav class="side-nav" aria-label="Main">
+      <a href="#home" data-section="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><span class="side-label">Today</span><span class="side-jp" lang="ja">今日</span></a>
+      <a href="#lessons" data-section="learn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5c2.5-1 5.5-1 9 1 3.5-2 6.5-2 9-1V19c-2.5-1-5.5-1-9 1-3.5-2-6.5-2-9-1z"/><path d="M12 6.5V20"/></svg><span class="side-label">Learn</span><span class="side-jp" lang="ja">学ぶ</span></a>
+      <a href="#review" data-section="practice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="12" height="14" rx="2"/><path d="M8 3.5h10a2 2 0 0 1 2 2V17"/></svg><span class="side-label">Practice</span><span class="badge" id="due-badge" hidden></span><span class="side-jp" lang="ja">練習</span></a>
+      <a href="#tutor" data-section="tutor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg><span class="side-label">Sensei</span><span class="side-jp" lang="ja">先生</span></a>
+      <a href="#notebook" data-section="notebook"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v18M12.5 8h3.5M12.5 12h3.5"/></svg><span class="side-label">Notebook</span><span class="side-jp" lang="ja">ノート</span></a>
     </nav>
-    <div class="topbar-side">
-      <nav class="topbar-end" aria-label="More">
-        <a href="#words" data-view="words">Words</a>
-        <a href="#kanji" data-view="kanji">Kanji</a>
-        <a href="#reading" data-view="reading">Read &amp; listen</a>
-        <a href="#learn" data-view="learn">Kana</a>
-        <a href="#notebook" data-view="notebook">Notebook</a>
-      </nav>
+    <div class="side-foot">
+      <!-- The level's moon: it fills as the level's lessons are finished (app.js) -->
+      <a class="side-level" href="#progress" id="side-level" hidden>
+        <svg class="moon" viewBox="0 0 48 48" aria-hidden="true"><circle class="moon-dark" cx="24" cy="24" r="20"/><path class="moon-lit" id="side-moon"/></svg>
+        <span><strong id="side-level-name"></strong><small id="side-level-sub"></small></span>
+      </a>
       <!-- Website only: the signed-in learner's menu, or a sign-in button (app.js) -->
       <div class="account" id="account" hidden></div>
     </div>
-  </header>
+  </aside>
 
   <main class="container">
+    <!-- The pages of a section (Learn, Practice), filled by app.js -->
+    <nav class="subnav" id="subnav" aria-label="Section" hidden></nav>
 
-    <!-- HOME -->
+    <!-- TODAY (home): what's waiting, the level's moon, today's plan, this week -->
     <section class="view" id="view-home">
-      <div class="hero">
-        <!-- Painted night sky: stars and cloud layers are added by app.js (decorative) -->
-        <div class="sky-box">
-          <div class="sky" aria-hidden="true">
-            <div class="stars" id="sky-stars"></div>
-            <div class="cloud-layer layer-back" data-layer="back"></div>
-            <div class="cloud-layer layer-mid" data-layer="mid"></div>
-            <div class="cloud-layer layer-front" data-layer="front"></div>
-          </div>
-          <div class="hero-copy">
-            <p class="hero-title">Your quiet path to JLPT&nbsp;<span id="hero-level">N5</span></p>
-            <p class="hero-text">Lessons, reviews and a <span class="underline">patient</span> sensei, all running on your own computer.</p>
-            <div class="hero-actions">
-              <a class="btn btn-primary" href="#review" id="hero-primary"><span class="arrow" id="hero-primary-label">Start review</span></a>
-              <a class="btn" href="#tutor">Ask Sensei</a>
-            </div>
-          </div>
+      <header class="today-head">
+        <div>
+          <p class="today-date" id="today-date"></p>
+          <h1 class="today-greeting"><span lang="ja" id="today-hello">こんにちは。</span> <span class="today-en" id="today-hello-en">Hello.</span></h1>
         </div>
+        <p class="streak-chip" id="streak-chip" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c3 3.5 5.5 6.5 5.5 10a5.5 5.5 0 0 1-11 0c0-2 1-3.8 2.3-5.3.4 1.6 1.3 2.7 2.4 3.1C11 8.2 11.2 5.5 12 3z"/></svg>
+          <span id="streak-text"></span>
+        </p>
+      </header>
 
-        <!-- The "product canvas": today's live study state -->
-        <div class="canvas" role="region" aria-label="Today's study">
-          <div class="canvas-bar">
-            <span class="canvas-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <div class="canvas-tabs">
-              <button type="button" class="active" data-scroll="plan-panel">Today</button>
-              <button type="button" data-scroll="progress-panel">Progress</button>
-              <button type="button" data-scroll="kana-panel">Kana chart</button>
-            </div>
-            <span class="canvas-label">study-session · today</span>
-          </div>
-          <div class="canvas-board">
-            <div class="stats">
-              <div class="stat stat-primary">
-                <div class="stat-head"><span class="stat-label">Due now</span><span class="state syncing" id="state-due">syncing…</span></div>
-                <div class="stat-value" id="stat-due">–</div>
-                <a class="btn btn-primary" href="#review" id="stat-due-btn" hidden><span class="arrow">Start review</span></a>
-                <div class="stat-sub" id="stat-next"></div>
-              </div>
-              <div class="stat">
-                <div class="stat-head"><span class="stat-label">Streak</span><span class="state syncing" id="state-streak">syncing…</span></div>
-                <div class="stat-value" id="stat-streak">–</div>
-                <div class="stat-sub">days in a row</div>
-              </div>
-              <div class="stat">
-                <div class="stat-head"><span class="stat-label">Today</span><span class="state syncing" id="state-today">syncing…</span></div>
-                <div class="stat-value" id="stat-today">–</div>
-                <div class="stat-sub" id="stat-accuracy">reviews</div>
-              </div>
-            </div>
+      <section class="panel today-hero" aria-labelledby="today-kicker">
+        <div class="today-main">
+          <p class="today-kicker" id="today-kicker">Waiting for you</p>
+          <p class="today-count"><span class="today-num" id="stat-due">–</span> <span id="today-unit">reviews</span></p>
+          <p class="muted" id="stat-next"></p>
+          <div class="today-actions">
+            <a class="btn btn-primary btn-lg" href="#review" id="hero-primary"><span id="hero-primary-label">Start review</span>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+            <a class="btn btn-lg" href="#tutor">Ask Sensei</a>
           </div>
         </div>
+        <a class="today-moon" href="#progress">
+          <svg class="moon-big" viewBox="0 0 200 200" aria-hidden="true">
+            <circle class="ring" cx="100" cy="100" r="96"/><circle class="ring dashed" cx="100" cy="100" r="84"/>
+            <circle class="moon-dark" cx="100" cy="100" r="62"/><path class="moon-lit" id="moon-lit"/>
+          </svg>
+          <span class="moon-caption" id="moon-caption"></span>
+        </a>
+      </section>
+
+      <div class="panel plan" id="plan-panel" aria-live="polite"></div>
+
+      <div class="today-grid">
+        <section class="panel" aria-labelledby="week-h">
+          <div class="panel-head"><h2 id="week-h">This week</h2><a class="link" href="#progress">All progress</a></div>
+          <div class="week-bars" id="week-bars"></div>
+          <p class="muted week-sum" id="week-sum"></p>
+        </section>
+        <section class="panel" aria-labelledby="sofar-h">
+          <div class="panel-head"><h2 id="sofar-h">Today so far</h2></div>
+          <div class="sofar">
+            <div><strong id="stat-today">–</strong><span id="stat-accuracy">reviews</span></div>
+            <div><strong id="sofar-words">–</strong><span id="sofar-words-label">words known</span></div>
+            <div><strong id="sofar-kanji">–</strong><span id="sofar-kanji-label">kanji known</span></div>
+          </div>
+        </section>
       </div>
 
-      <div class="panel fade-up plan" id="plan-panel" aria-live="polite"></div>
+      <div class="panel" id="backup-panel"></div>
+    </section>
 
-      <div class="panel fade-up" id="progress-panel">
+    <!-- PROGRESS: the building blocks of each level, quiz skills, the last 30 days, the kana chart -->
+    <section class="view" id="view-progress" hidden>
+      <div class="panel" id="progress-panel">
         <div class="panel-head">
           <h2>Your progress</h2>
           <span class="muted" id="progress-totals"></span>
@@ -137,7 +136,7 @@
         </div>
       </div>
 
-      <div class="panel fade-up" id="kana-panel">
+      <div class="panel" id="kana-panel">
         <div class="panel-head">
           <h2>Kana chart</h2>
           <div class="segmented" data-script-toggle="home">
@@ -158,8 +157,6 @@
         <div id="kana-chart" class="chart"></div>
         <p class="hint">Tap any kana to hear it.</p>
       </div>
-
-      <div class="panel fade-up" id="backup-panel"></div>
     </section>
 
     <!-- TUTOR -->

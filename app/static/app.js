@@ -328,6 +328,7 @@ function later(fn, ms) {
 
 const views = {
   home: renderHome,
+  progress: renderProgressPage,
   tutor: renderTutor,
   learn: renderLearn,
   review: renderReview,
@@ -356,6 +357,30 @@ const views = {
 
 let lastHash = null;
 
+// The sidebar's five sections, and the pages under each.
+const SECTIONS = {
+  home: "home", progress: "home",
+  lessons: "learn", learn: "learn", practice: "learn", words: "learn", kanji: "learn",
+  reading: "learn", listening: "learn", missed: "learn", story: "learn", pitch: "learn",
+  review: "practice", quiz: "practice", mock: "practice",
+  tutor: "tutor", talk: "tutor", board: "tutor", about: "tutor",
+  notebook: "notebook",
+};
+const SUBNAV = {
+  learn: [["lessons", "Lessons"], ["learn", "Kana"], ["words", "Words"], ["kanji", "Kanji"], ["reading", "Read & listen"]],
+  practice: [["review", "Review"], ["quiz", "Quiz"]],
+};
+// Kana practice sits with Kana; listening, stories, shadowing and mistakes with Read & listen; mock tests with Quiz.
+const SUB_ACTIVE = { practice: "learn", listening: "reading", missed: "reading", story: "reading", pitch: "reading", mock: "quiz" };
+
+function renderSubnav(section, current) {
+  const nav = $("#subnav");
+  const items = SUBNAV[section];
+  nav.hidden = !items;
+  nav.replaceChildren(...(items || []).map(([view, label]) => el("a", { href: `#${view}`,
+    class: view === current ? "active" : null, "aria-current": view === current ? "page" : null }, label)));
+}
+
 function route() {
   cleanups.forEach(fn => fn());
   cleanups = [];
@@ -381,11 +406,14 @@ function route() {
   for (const section of document.querySelectorAll(".view")) {
     section.hidden = section.id !== `view-${name}`;
   }
-  // Practice lives under Kana, Listening, Stories and Mistakes under Reading, mock tests under Quiz.
-  const navName = { practice: "learn", listening: "reading", missed: "reading", story: "reading", pitch: "reading", talk: "tutor", board: "tutor", about: "tutor", mock: "quiz" }[name] || name;
-  for (const link of document.querySelectorAll(".nav a, .topbar-end a")) {
-    link.classList.toggle("active", link.dataset.view === navName);
+  const section = SECTIONS[name];
+  for (const link of document.querySelectorAll(".side-nav a")) {
+    const here = link.dataset.section === section;
+    link.classList.toggle("active", here);
+    if (here) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   }
+  renderSubnav(section, SUB_ACTIVE[name] || name);
+  if (!signedOut && !levelShown) refreshLevel().catch(() => {});
   closeWordPopup();
   views[name]().catch(showError);
   if (name !== "home" && !signedOut) refreshBadge();
@@ -430,7 +458,7 @@ document.addEventListener("click", e => {
   route();
 });
 
-/* ================= night sky (decorative) ================= */
+/* ================= night sky (decorative, the website's landing page) ================= */
 
 // Small seeded random so the sky looks the same on every visit.
 function seeded(seed) {
@@ -465,7 +493,7 @@ function cloudBand(name, seed, { base, light, puffs, top }, id = `paint-${name}`
   </svg>`;
 }
 
-// Paints every night sky on the page (home, and the website's landing page) once.
+// Paints the night sky of the website's landing page once.
 function paintSky() {
   const layers = {
     back: { base: "#4e5d8c", light: "#6f7fb3", puffs: 16, top: 40 },   // slate blue
@@ -490,16 +518,6 @@ function paintSky() {
   });
 }
 
-// Canvas tabs jump to sections of the home page (they're not routes).
-document.addEventListener("click", e => {
-  const tab = e.target.closest(".canvas-tabs button");
-  if (!tab) return;
-  document.querySelectorAll(".canvas-tabs button").forEach(b => b.classList.toggle("active", b === tab));
-  const target = tab.dataset.scroll === "top" ? null : document.getElementById(tab.dataset.scroll);
-  if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-  else window.scrollTo({ top: 0, behavior: "smooth" });
-});
-
 // Fade sections up as they scroll into view (skipped for reduced motion).
 const revealObserver = "IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches
   ? new IntersectionObserver(entries => entries.forEach(entry => {
@@ -521,38 +539,112 @@ function setState(id, text, kind) {
 
 /* ================= home ================= */
 
+// A moon that fills with the fraction `f` (a waxing moon: lit from the right), as an SVG path.
+function moonPath(cx, cy, r, f) {
+  if (!(f > 0)) return "";
+  if (f >= 1) return `M${cx} ${cy - r}A${r} ${r} 0 1 1 ${cx} ${cy + r}A${r} ${r} 0 1 1 ${cx} ${cy - r}Z`;
+  f = Math.max(f, 0.06);  // a sliver stays visible
+  const rx = (r * Math.abs(1 - 2 * f)).toFixed(2);
+  return `M${cx} ${cy - r}A${r} ${r} 0 0 1 ${cx} ${cy + r}A${rx} ${r} 0 0 ${f < 0.5 ? 0 : 1} ${cx} ${cy - r}Z`;
+}
+
+// The level being studied: the first with unfinished lessons.
+function currentLevel(progress) {
+  const levels = Object.keys(progress.lessons);
+  return levels.find(l => progress.lessons[l].done < progress.lessons[l].total) || levels.at(-1);
+}
+
+let levelShown = false;
+
+// The level's moon in the sidebar (and on Today): it fills as the level's lessons are finished.
+function showLevel(progress) {
+  const level = currentLevel(progress);
+  const { done, total } = progress.lessons[level];
+  const f = total ? done / total : 0;
+  levelShown = true;
+  $("#side-level").hidden = false;
+  $("#side-moon").setAttribute("d", moonPath(24, 24, 20, f));
+  $("#side-level-name").textContent = `JLPT ${level}`;
+  $("#side-level-sub").textContent = `${done} of ${total} lessons`;
+  $("#moon-lit").setAttribute("d", moonPath(100, 100, 62, f));
+  $("#moon-caption").textContent = f >= 1 ? `Your ${level} moon is full: every lesson done`
+    : `Your ${level} moon · ${Math.round(f * 100)}% full. It grows with every lesson you finish.`;
+  return level;
+}
+
+async function refreshLevel() { showLevel(await api.get("/api/progress")); }
+
+const WEEKDAYS_JA = "日月火水木金土";
+
+function greet() {
+  const now = new Date(), h = now.getHours();
+  const [ja, en] = h >= 5 && h < 11 ? ["おはよう。", "Good morning."]
+    : h >= 18 || h < 5 ? ["こんばんは。", "Good evening."] : ["こんにちは。", "Hello."];
+  $("#today-hello").textContent = ja;
+  $("#today-hello-en").textContent = en;
+  $("#today-date").textContent = `${WEEKDAYS_JA[now.getDay()]}曜日 · ${now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}`;
+}
+
+// The last seven days of the activity chart, as small bars.
+function drawWeek(days) {
+  const week = days.slice(-7);
+  const totals = week.map(d => d.kana + d.deck + d.quiz);
+  const max = Math.max(1, ...totals);
+  $("#week-bars").replaceChildren(...week.map((d, i) => {
+    const day = new Date(`${d.date}T12:00:00`);
+    const label = `${day.toLocaleDateString(undefined, { weekday: "long" })}: ${totals[i]}`;
+    return el("div", { class: `week-day${i === week.length - 1 ? " today" : ""}`, title: label, "aria-label": label, role: "img" },
+      el("div", { class: `week-bar${totals[i] ? "" : " empty"}`, style: totals[i] ? `height:${Math.max(8, totals[i] / max * 100)}%` : null }),
+      el("span", { "aria-hidden": "true", lang: "ja" }, WEEKDAYS_JA[day.getDay()]));
+  }));
+  const sum = totals.reduce((x, y) => x + y, 0);
+  $("#week-sum").textContent = sum ? `${sum} reviews and answers this week` : "Nothing studied yet this week";
+}
+
 async function renderHome() {
-  paintSky();
-  observeReveals();
-  for (const id of ["state-due", "state-streak", "state-today"]) setState(id, "syncing…", "syncing");
+  greet();
+  const [stats, progress] = await Promise.all([api.get("/api/kana/stats"), api.get("/api/progress")]);
+
+  // The main button leads to whatever is most useful right now (refined by the plan below).
+  const due = stats.due_count;
+  $("#hero-primary").href = due ? "#review" : "#lessons";
+  $("#hero-primary-label").textContent = due ? "Start review" : "Continue learning";
+  renderPlan().catch(showError);
+  renderBackups().catch(showError);
+
+  updateBadge(due);
+  $("#stat-due").textContent = due;
+  $("#today-unit").textContent = due === 1 ? "review" : "reviews";
+  $("#today-kicker").textContent = due ? "Waiting for you" : "All caught up";
+  $("#stat-next").textContent = due
+    ? `About ${Math.max(1, Math.round(due / 5))} minute${due < 8 ? "" : "s"}`
+    : stats.next_due ? `Next review ${timeUntil(stats.next_due)}` : "Learn your first kana to start";
+  $("#streak-chip").hidden = !stats.streak_days;
+  $("#streak-text").textContent = `${stats.streak_days} day${stats.streak_days === 1 ? "" : "s"} in a row`;
+  $("#stat-today").textContent = stats.reviews_today;
+  $("#stat-accuracy").textContent = stats.accuracy_today === null
+    ? `review${stats.reviews_today === 1 ? "" : "s"} today`
+    : `reviews · ${Math.round(stats.accuracy_today * 100)}% right`;
+
+  const level = showLevel(progress);
+  const known = c => c ? c.known + c.mastered : 0;
+  const words = progress.words?.[level], kanji = progress.kanji?.[level];
+  $("#sofar-words").textContent = known(words);
+  $("#sofar-words-label").textContent = words ? `of ${words.total} ${level} words known` : "words known";
+  $("#sofar-kanji").textContent = known(kanji);
+  $("#sofar-kanji-label").textContent = kanji ? `of ${kanji.total} ${level} kanji known` : "kanji known";
+  drawWeek(progress.activity);
+}
+
+/* ================= progress ================= */
+
+async function renderProgressPage() {
   const script = getScript("home");
   const [stats, data] = await Promise.all([
     api.get("/api/kana/stats"),
     api.get(`/api/kana/groups?script=${script}`),
   ]);
-
-  // Hero button leads to whatever is most useful right now (refined by the plan below).
-  const due = stats.due_count;
-  $("#hero-primary").href = due ? "#review" : "#lessons";
-  $("#hero-primary-label").textContent = due ? `Start review (${due})` : "Continue learning";
-  renderPlan().catch(showError);
-  renderBackups().catch(showError);
-  setState("state-due", due ? `${due} due` : "all clear", due ? "todo" : "ok");
-  setState("state-streak", stats.streak_days ? "on track" : "start today", stats.streak_days ? "ok" : "todo");
-  setState("state-today", stats.reviews_today ? "studied" : "not yet", stats.reviews_today ? "ok" : "todo");
-
   updateBadge(stats.due_count);
-  $("#stat-due").textContent = stats.due_count;
-  $("#stat-due-btn").hidden = stats.due_count === 0;
-  $("#stat-next").textContent = stats.due_count
-    ? ""
-    : stats.next_due ? `Next review ${timeUntil(stats.next_due)}` : "Learn your first kana to start";
-  $("#stat-streak").textContent = stats.streak_days;
-  $("#stat-today").textContent = stats.reviews_today;
-  $("#stat-accuracy").textContent = stats.accuracy_today === null
-    ? "reviews"
-    : `reviews · ${Math.round(stats.accuracy_today * 100)}% correct`;
-
   const s = stats.scripts[script];
   const known = s.known + s.mastered;
   $("#chart-progress").style.width = `${(known / s.total) * 100}%`;
@@ -596,7 +688,6 @@ async function renderPlan() {
   const done = steps.filter(s => s.done).length;
   const next = steps.find(s => !s.done);
 
-  $("#hero-level").textContent = plan.level;
   if (next) {
     $("#hero-primary").href = next.href;
     $("#hero-primary").onclick = () => PLAN_PREFS[next.id]?.(next);
