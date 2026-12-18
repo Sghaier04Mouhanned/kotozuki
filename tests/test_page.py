@@ -60,6 +60,20 @@ class Script(unittest.TestCase):
                          [["ja", "わ"], ["en", "marks the topic,"], ["ja", "え"], ["en", "the direction."]])
         self.assertEqual(self.runs("はな is a flower."), [["ja", "はな"], ["en", "is a flower."]])
 
+    def voiced(self, say: str) -> list[list[str]]:
+        start, end = SCRIPT.index("const JA_RUN"), SCRIPT.index("let enVoice")
+        code = SCRIPT[start:end] + f"console.log(JSON.stringify(voiceRuns(speechRuns({json.dumps(say)}))));"
+        return [[r["lang"], r["text"]] for r in json.loads(node(code))]
+
+    def test_a_word_stays_in_the_english_sentence_and_a_sentence_switches_voice(self):
+        self.assertEqual(self.voiced("Here, は is written with the kana ha, but said 'wa'."),
+                         [["en", "Here, わ is written with the kana ha, but said 'wa'."]])
+        self.assertEqual(self.voiced("Let's look at your sentence: 私は学生です (watashi wa gakusei desu). It's polite."),
+                         [["en", "Let's look at your sentence:"], ["ja", "私は学生です"], ["en", "It's polite."]])
+        self.assertEqual(self.voiced("Say 行きます。 when you're going."),
+                         [["en", "Say"], ["ja", "行きます。"], ["en", "when you're going."]])
+        self.assertEqual(self.voiced("私は学生です。"), [["ja", "私は学生です。"]])  # Japanese only
+
     def test_marks_without_words_are_not_said(self):
         self.assertEqual(self.runs("～たことがある means 'have done'."),
                          [["ja", "たことがある"], ["en", "means 'have done'."]])

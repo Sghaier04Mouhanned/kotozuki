@@ -5625,7 +5625,8 @@ const SAID_ROMAJI = /([぀-ヿ㐀-鿿々ー])\s*[（(][A-Za-zāīūēōâîûê�
 
 function speechRuns(text) {
   const runs = [];
-  const english = t => { if (/[A-Za-z0-9]/.test(t)) runs.push({ lang: "en", text: t.trim() }); };
+  // (a full stop left over after the Japanese isn't said at the start of the English)
+  const english = t => { if (/[A-Za-z0-9]/.test(t)) runs.push({ lang: "en", text: t.trim().replace(/^[.,;:]\s*/, "") }); };
   text = text.replace(SAID_ROMAJI, "$1");
   let last = 0;
   for (const m of text.matchAll(JA_RUN)) {
@@ -5639,6 +5640,23 @@ function speechRuns(text) {
   }
   english(text.slice(last));
   return runs;
+}
+
+// With the app's English voice, a Japanese word or particle inside an English sentence stays in that
+// sentence (the server says it in romaji): switching voices for one word sounds odd. Only whole
+// Japanese sentences (ending in 。！？, or six characters or more) go to the Japanese voice.
+const isJapaneseSentence = ja => /[。！？!?]$/.test(ja) || ja.replace(/[^぀-ヿ㐀-鿿々]/g, "").length >= 6;
+
+function voiceRuns(runs) {
+  if (!runs.some(r => r.lang === "en")) return runs;  // nothing but Japanese: the Japanese voice
+  const out = [];
+  for (const r of runs) {
+    const lang = r.lang === "ja" && isJapaneseSentence(r.text) ? "ja" : "en";
+    const prev = out[out.length - 1];
+    if (lang === "en" && prev?.lang === "en") prev.text += ` ${r.text}`;
+    else out.push({ lang, text: r.text });
+  }
+  return out;
 }
 
 let enVoice = null;
@@ -5989,7 +6007,8 @@ function drawStep(surface, state, step, animate) {
 // What Sensei says during a step, as runs of English and Japanese. A line without a "say" is read
 // out; after a pitch step's words, the word itself is said, to hear the pattern drawn.
 function stepSpeech(step) {
-  const runs = step.say ? speechRuns(step.say) : [];
+  let runs = step.say ? speechRuns(step.say) : [];
+  if (serverEnglish()) runs = voiceRuns(runs);  // the browser's English voice can't say Japanese words
   if (step.do === "write" && !runs.length) runs.push({ lang: "ja", text: step.ja });
   if (step.do === "pitch") runs.push({ lang: "ja", text: step.ja });
   return runs;

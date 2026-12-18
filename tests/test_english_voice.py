@@ -63,6 +63,17 @@ class EnglishVoice(unittest.TestCase):
         self.assertEqual(c.get("/api/tts/en", params={"text": " "}).status_code, 400)
         self.assertEqual(c.get("/api/tts/en", params={"text": "a" * 301}).status_code, 400)
 
+    def test_japanese_words_in_english_are_said_in_romaji(self):
+        say = english_voice.speakable
+        self.assertEqual(say("Here, は is the topic marker."), "Here, wa is the topic marker.")
+        self.assertEqual(say("食べます is polite; 食べる is plain."), "tabemasu is polite; taberu is plain.")
+        self.assertEqual(say("Think of 私は as a headline."), "Think of watashi wa as a headline.")
+        self.assertEqual(say("学校で and 読んで differ."), "gakkou de and yonde differ.")
+        self.assertEqual(say("先生、こんにちは!"), "sensei, konnichiwa!")
+        self.assertEqual(say("No Japanese here."), "No Japanese here.")
+        client().get("/api/tts/en", params={"text": "Use 行って here."})
+        self.assertEqual(self.fake.calls[-1][0], "Use itte here.")
+
     def test_without_the_voice_files_the_page_uses_the_browser(self):
         with mock.patch.object(english_voice, "installed", lambda: False):
             c = client()
