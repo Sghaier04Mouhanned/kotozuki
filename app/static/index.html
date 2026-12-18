@@ -13,6 +13,8 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="Kotozuki">
+  <!-- daylight or night, set before anything is drawn (app.js has the switch) -->
+  <script>try { if (JSON.parse(localStorage.getItem("theme")) === "daylight") document.documentElement.dataset.theme = "daylight"; } catch { /* night */ }</script>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="booting">
@@ -33,6 +35,7 @@
       </a>
       <!-- Website only: the signed-in learner's menu, or a sign-in button (app.js) -->
       <div class="account" id="account" hidden></div>
+      <button class="theme-toggle" id="theme-toggle" type="button"></button>
     </div>
   </aside>
 

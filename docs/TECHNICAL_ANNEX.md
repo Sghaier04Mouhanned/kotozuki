@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.33 |
+| **Document version** | 1.34 |
 | **Document date** | 18 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -54,6 +54,7 @@
 | 1.31 | 2026-12-18 | Project maintainer | One voice per sentence on the whiteboard: with the app's English voice, a Japanese word or particle inside an English sentence stays in that sentence and is said in romaji (`english_voice.speakable`, from the app's readings), and only whole Japanese sentences (ending in 。！？ or six characters or more) switch to VOICEVOX (`voiceRuns` in `app.js`); with the browser's English voice the split is unchanged. |
 | 1.32 | 2026-12-18 | Project maintainer | Talk says the English too: after the Japanese, Sensei says the translation (shown as it's said) and the tip in the English voice, a Japanese sentence in them in VOICEVOX's (`speechQueue().addMixed`); a "Say the English" switch turns it off. |
 | 1.33 | 2026-12-18 | Project maintainer | Sensei's whiteboard (Article 4.14), redrawn as a real board and with the learner's pen: one cream board with its controls in its top corner (step back and forward, speed, voice on or off, furigana and romaji in a small menu, play and replay, ☆ save), Sensei's words as subtitles at its bottom and the ask bar floating on it (type, or ask out loud with the microphone; the pen); an empty board greets in Sensei's hand with questions to start with. The pen (`boardPen` in `app.js`): any kana or kanji on the board, or one typed in, written on practice paper stroke by stroke, traced or from memory, each stroke checked against KanjiVG's stroke order by the same pad as kana and kanji writing; when a board has played to its end Sensei hands it over ("Your turn"). Practice only: it doesn't change the review schedule. |
+| 1.34 | 2026-12-18 | Project maintainer | Daylight: a light theme beside the night one, switched at the bottom of the sidebar (in the top bar on phones) and kept in the browser (`theme` in local storage, applied by a line in `index.html` before the page is drawn, so it never flashes); washi paper, ink, a deeper wisteria and seal red, the moon in gold; the colours that were written in place are now tokens both themes set. The whiteboard stays a cream board in both. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -647,7 +648,7 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 |---|---|---|
 | `app/static/index.html` | 376 | Shell: top bar (with the website's account slot), 25 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
 | `app/static/app.js` | 6,651 | All behaviour: 183 top-level functions in 33 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
-| `app/static/style.css` | 1,345 | "Quiet study room" dark theme (night, wisteria, seal red, moonlight) with colour tokens on `:root`; contrast ratios documented in comments |
+| `app/static/style.css` | 1,766 | "Quiet study room" theme, night (night, wisteria, seal red, moonlight) and daylight (washi paper, ink, deeper wisteria and seal red, gold moon, `:root[data-theme="daylight"]`), colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 | `app/static/manifest.webmanifest` | 27 | Installing as an app (v1.21): name, colours, icons, shortcuts |
 | `app/static/sw.js` | 37 | Service worker (v1.21): the offline page for page loads that fail; nothing else |
@@ -2119,9 +2120,9 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** 26 test files under `tests/` (274 tests, all passing at v1.33), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
+**Automated tests.** 26 test files under `tests/` (274 tests, all passing at v1.34), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (274 in 26 files, all passing at v1.33).*
+*Table 48 — Automated tests (274 in 26 files, all passing at v1.34).*
 
 | File | Tests | Verifies |
 |---|---|---|

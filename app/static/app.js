@@ -51,6 +51,8 @@ const ICONS = {
   mute: '<path d="M4 9.5h3l5-4v13l-5-4H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/>',
   text: '<path d="M4 18l5-12 5 12M5.8 14h6.4"/><path d="M15.5 12.5c.6-1 1.6-1.5 2.8-1.5 1.7 0 2.7 1 2.7 2.7V18M21 15.2c-.8-.3-1.6-.4-2.5-.4-1.7 0-3 .8-3 2 0 1.1.9 1.7 2 1.7 1.6 0 3.5-1 3.5-3.3"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   crescent: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16a4 8 0 0 0 0-16z" fill="currentColor" stroke="none"/>',
 };
 
@@ -486,6 +488,29 @@ function updateBadge(count) {
 async function refreshBadge() {
   try { updateBadge((await api.get("/api/kana/stats")).due_count); } catch { /* ignore */ }
 }
+
+/* night or daylight: the sidebar's switch (index.html sets the saved one before the page is drawn) */
+
+const THEME_COLOR = { night: "#111221", daylight: "#f3eee3" };
+
+function showTheme() {
+  const day = document.documentElement.dataset.theme === "daylight";
+  const button = $("#theme-toggle");
+  const label = day ? "Switch to night" : "Switch to daylight";
+  button.replaceChildren(icon(day ? "moon" : "sun"), el("span", {}, day ? "Night" : "Daylight"));
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  $('meta[name="theme-color"]').content = THEME_COLOR[day ? "daylight" : "night"];
+}
+
+$("#theme-toggle").addEventListener("click", () => {
+  const day = document.documentElement.dataset.theme !== "daylight";
+  if (day) document.documentElement.dataset.theme = "daylight";
+  else delete document.documentElement.dataset.theme;
+  prefs.set("theme", day ? "daylight" : "night");
+  showTheme();
+});
+showTheme();
 
 /* script toggles (ひらがな / カタカナ) */
 
