@@ -195,14 +195,15 @@ function speak(text) {
 }
 
 // Generate audio ahead of time (one sentence at a time, the engine is single-file),
-// so 🔊 plays instantly from the server's cache when pressed.
+// so 🔊 plays instantly from the server's cache when pressed. `url` and `ready` default to
+// VOICEVOX's Japanese; the whiteboard passes the English voice's too.
 let prefetchQueue = Promise.resolve();
-function prefetchSpeech(texts) {
+function prefetchSpeech(texts, url = text => `/api/tts?text=${encodeURIComponent(text)}`, ready = serverVoice) {
   for (const text of texts) {
     if (!text || text.length > 300) continue;
     prefetchQueue = prefetchQueue
       .then(() => ttsChecked)  // pages can open before we know whether the engine is up
-      .then(() => serverVoice() && apiFetch(`/api/tts?text=${encodeURIComponent(text)}`))
+      .then(() => ready() && apiFetch(url(text)))
       .catch(() => {});
   }
 }
@@ -5507,10 +5508,38 @@ async function toggleLlmSettings() {
   loadModels();
 }
 
+// Sensei's English voice (Kokoro): a choice and a sample, when the app has it.
+function englishVoiceRow(status) {
+  const english = status.english;
+  if (!english?.available) {
+    return el("div", { class: "voice-settings" }, el("span", { class: "muted" },
+      "English uses the browser's voice. Add the Kokoro voice files to data/kokoro for a natural English voice."));
+  }
+  const sel = el("select", {}, english.voices.map(v => el("option", { value: v.id, selected: v.id === english.voice }, v.name)));
+  sel.addEventListener("change", async () => {
+    await api.put("/api/tts/english", { voice: sel.value });
+    await refreshTts();
+  });
+  return el("div", { class: "voice-settings" },
+    el("label", {}, "English voice", sel),
+    el("button", { class: "btn", type: "button", onclick: () => {
+      stopVoice();
+      playSpeech(`/api/tts/en?text=${encodeURIComponent("Let's look at the particle wa. It marks the topic of the sentence.")}&voice=${sel.value}`,
+        () => Promise.resolve());
+    } }, icon("sound"), "Try it"));
+}
+
+// VOICEVOX voices that sound like a calm teacher or narrator, offered first (the default stays 四国めたん,
+// the voice the fixed content is recorded in).
+const CALM_VOICES = [["No.7", "読み聞かせ"], ["No.7", "アナウンス"], ["冥鳴ひまり", "ノーマル"],
+  ["青山龍星", "しっとり"], ["雀松朱司", "ノーマル"], ["四国めたん", "ノーマル"]];
+
 function voiceSettingsRow() {
   const row = el("div", { class: "voice-settings" }, el("span", { class: "muted" }, "Checking the voice engine…"));
+  const wrap = el("div", {}, row);
   (async () => {
     const status = await refreshTts();
+    wrap.append(englishVoiceRow(status));
     if (!status.running) {
       row.replaceChildren(el("span", { class: "muted" }, status.installed
         ? "VOICEVOX is starting up… natural voices will be ready in a moment. Using the browser voice for now."
@@ -5519,8 +5548,11 @@ function voiceSettingsRow() {
     }
     let voices = [];
     try { ({ speakers: voices } = await api.get("/api/tts/speakers")); } catch { /* shown below */ }
-    const voiceSel = el("select", {}, voices.map(v =>
-      el("option", { value: v.id, selected: v.id === status.speaker }, `${v.name} (${v.style})`)));
+    const option = v => el("option", { value: v.id, selected: v.id === status.speaker }, `${v.name} (${v.style})`);
+    const calm = CALM_VOICES.map(([name, style]) => voices.find(v => v.name === name && v.style === style)).filter(Boolean);
+    const voiceSel = el("select", {},
+      calm.length ? el("optgroup", { label: "Calm and clear, for study" }, calm.map(option)) : "",
+      el("optgroup", { label: "All voices" }, voices.filter(v => !calm.includes(v)).map(option)));
     const speedSel = el("select", {}, [[0.8, "Slow"], [0.9, "A bit slow"], [1.0, "Normal"]].map(([v, label]) =>
       el("option", { value: v, selected: Math.abs(v - status.speed) < 0.01 }, label)));
     const credit = el("div", { class: "status muted" });
@@ -5537,12 +5569,12 @@ function voiceSettingsRow() {
     speedSel.addEventListener("change", saveVoice);
     showCredit();
     row.replaceChildren(
-      el("label", {}, "Voice", voiceSel),
+      el("label", {}, "Japanese voice", voiceSel),
       el("label", {}, "Speed", speedSel),
       el("button", { class: "btn", type: "button", onclick: () => speak("こんにちは。日本語を勉強しましょう。") }, icon("sound"), "Try it"),
       credit);
   })();
-  return row;
+  return wrap;
 }
 
 /* ================= Sensei's whiteboard (app/board.py) ================= */
@@ -5550,8 +5582,8 @@ function voiceSettingsRow() {
 // A board is a list of checked steps (write a line, circle part of it, an arrow, a note, a table
 // filled a row at a time, a kanji drawn stroke by stroke, a pitch accent). The player draws one
 // step at a time while Sensei says its "say" line: Japanese in VOICEVOX's voice (the browser's
-// Japanese voice without it), English in the browser's English voice. A step ends when both its
-// drawing and its words have finished.
+// Japanese voice without it), English in the app's English voice (Kokoro; the browser's without it).
+// A step ends when both its drawing and its words have finished.
 
 const BOARD_EXAMPLES = [
   "What's the difference between に and で for places?",
@@ -5641,18 +5673,17 @@ function utter(text, voice, lang, rate) {
   });
 }
 
-function sayJapanese(text) {
-  const browser = () => jaVoice ? utter(text, jaVoice, "ja-JP", 0.8 * voiceRate) : pause(readingTime(text));
-  if (!serverVoice() || text.length > 300) return browser();
+// Resolves when `url` has played to the end or was stopped; says `fallback()` instead when it can't play.
+function playSpeech(url, fallback, rate = 1) {
   return new Promise(resolve => {
-    const audio = new Audio(`/api/tts?text=${encodeURIComponent(text)}`);
-    audio.playbackRate = voiceRate;
+    const audio = new Audio(url);
+    audio.playbackRate = rate;
     currentAudio = audio;
     let done = false;
     const finish = fallBack => {
       if (done) return;
       done = true;
-      if (fallBack && currentAudio === audio) browser().then(resolve); else resolve();
+      if (fallBack && currentAudio === audio) fallback().then(resolve); else resolve();
     };
     audio.addEventListener("ended", () => finish(false));
     audio.addEventListener("pause", () => finish(false));  // stopped by the player
@@ -5661,8 +5692,26 @@ function sayJapanese(text) {
   });
 }
 
+// The board's speed is said by the voices themselves (slower speech, not a stretched recording):
+// VOICEVOX at the learner's speed × the board's, the English voice at the board's.
+const boardSpeed = () => Math.min(1.5, Math.max(0.5, Math.round((tts.speed || 1) * voiceRate * 100) / 100));
+const japaneseUrl = text => `/api/tts?text=${encodeURIComponent(text)}${voiceRate === 1 ? "" : `&speed=${boardSpeed()}`}`;
+const englishUrl = text => `/api/tts/en?text=${encodeURIComponent(text)}${voiceRate === 1 ? "" : `&speed=${voiceRate}`}`;
+// Sensei's English made by the app (Kokoro, the same in every browser) rather than the browser's voice.
+const serverEnglish = () => !!tts.english?.available;
+
+function sayJapanese(text) {
+  const browser = () => jaVoice ? utter(text, jaVoice, "ja-JP", 0.8 * voiceRate) : pause(readingTime(text));
+  if (!serverVoice() || text.length > 300) return browser();
+  // Without the engine only 1× recordings exist: play one of those faster or slower instead.
+  const recorded = () => playSpeech(`/api/tts?text=${encodeURIComponent(text)}`, browser, voiceRate);
+  return playSpeech(japaneseUrl(text), voiceRate === 1 ? browser : recorded);
+}
+
 function sayEnglish(text) {
-  return enVoice ? utter(text, enVoice, enVoice.lang, voiceRate) : pause(readingTime(text));
+  const browser = () => enVoice ? utter(text, enVoice, enVoice.lang, voiceRate) : pause(readingTime(text));
+  if (!serverEnglish() || text.length > 300) return browser();
+  return playSpeech(englishUrl(text), browser);
 }
 
 function stopVoice() {
@@ -5949,6 +5998,14 @@ function stepSpeech(step) {
 /* ---------- the player ---------- */
 
 // keys: Space and the arrow keys drive it (not on the landing page, where they scroll).
+// The board's words made ready ahead, in the order they'll be said, each in its own voice.
+function prefetchRuns(runs) {
+  for (const r of runs) {
+    if (r.lang === "ja") prefetchSpeech([r.text], japaneseUrl);
+    else prefetchSpeech([r.text], englishUrl, serverEnglish);
+  }
+}
+
 function boardPlayer(board, { keys = true } = {}) {
   const steps = board.steps;
   const surface = el("div", { class: "board-surface" });
@@ -5966,6 +6023,7 @@ function boardPlayer(board, { keys = true } = {}) {
     return el("label", { class: "toggle" }, box, label);
   };
   voiceRate = prefs.get("board.speed", 1);
+  if (prefs.get("board.voice", true)) prefetchRuns(steps.slice(0, 2).flatMap(stepSpeech));  // ready before Play
   const speeds = el("div", { class: "segmented board-speed", role: "group", "aria-label": "Speed" },
     [[0.75, "0.75×"], [1, "1×"], [1.5, "1.5×"]].map(([rate, label]) => {
       const b = el("button", { type: "button", class: rate === voiceRate ? "active" : null,
@@ -6042,8 +6100,8 @@ function boardPlayer(board, { keys = true } = {}) {
     update();
     const step = steps[i];
     const runs = stepSpeech(step);
-    // the next steps' Japanese and its strokes, made ready while this one plays
-    prefetchSpeech(steps.slice(i + 1, i + 3).flatMap(stepSpeech).filter(r => r.lang === "ja").map(r => r.text));
+    // the rest of this step's words, the next steps' words and strokes, made ready while this one plays
+    prefetchRuns([...runs.slice(1), ...steps.slice(i + 1, i + 3).flatMap(stepSpeech)]);
     boardStrokes(steps.slice(i + 1, i + 3).filter(s => s.do === "write").map(s => s.ja).join(""));
     const speech = (async () => {
       if (!prefs.get("board.voice", true)) return pause(readingTime(step.say));

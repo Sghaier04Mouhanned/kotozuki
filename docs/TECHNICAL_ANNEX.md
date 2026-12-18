@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.29 |
+| **Document version** | 1.30 |
 | **Document date** | 18 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -50,6 +50,7 @@
 | 1.27 | 2026-12-17 | Project maintainer | Sensei's quality, second step (Article 10.5): whiteboards in the evaluation (the same 14 questions answered on a board, written as the website writes them with `board.draft`, graded by the board's checks, the spoken lines and the same judge reading the board step by step); Sensei's instructions changed where the first measurement showed weaknesses (English even when the learner writes Japanese, no romaji after particles or examples, no readings in word lists, every verb form checked, every correction logged); measured again: the instructions alone changed little on Flash-Lite, so chat replies are now tidied by the app before they are saved (`tutor.tidy`: kana readings in brackets after kanji for everyone, romaji in brackets for a learner who reads both kana, English glosses kept); the evaluation grades what the learner sees; `--regrade` compares with the run before, never a later one; Articles 1, 3, 10, 13 and 17 updated. |
 | 1.28 | 2026-12-18 | Project maintainer | The native-speaker review page (Article 10.5, roadmap Day 27): `app/review.py` makes one offline page of a measurement (`python -m app.evals --review`): every answered case with Sensei's reply as the learner saw it (boards step by step, tables drawn), a mark (right, something wrong, not sure) and a comment each, kept in the reviewer's browser, what the app and the judge thought folded away until after marking; the marks download as a file that `--marks` reads back into its run and compares with the app's grades and the judge (agreement, too kind, too harsh); everything the model wrote is escaped; a file of marks left among the runs is never taken for one (`evals.saved_runs`); Articles 1, 3, 10, 13 and 17 updated. |
 | 1.29 | 2026-12-18 | Project maintainer | The kana chart: kana sets can be learned in any order (`POST /api/kana/unlock` no longer answers `409`; `next_group` is a suggestion), `GET /api/kana/groups` gives each studied kana's answers, right answers and next review, and `GET /api/kana/examples` a few JLPT words with a kana; Learn → Kana shows every kana with its progress, and the Progress page a line per script. |
+| 1.30 | 2026-12-18 | Project maintainer | Sensei's English voice: `app/english_voice.py` makes the whiteboard's English with Kokoro-82M on the computer (`GET /api/tts/en`, the voice chosen with `PUT /api/tts/english` in Sensei's settings), so it no longer depends on the browser's English voice (robotic in Brave); the board's speed buttons now make VOICEVOX and Kokoro speak slower or faster instead of stretching the recording, and the board prepares the rest of a step and the next two steps in both languages while it speaks. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -536,7 +537,8 @@ Two environments: the maintainer's PC, for development and as the local edition'
 | `plan_api.py` / `progress_api.py` (181 / 138) | — | Today's plan; progress dashboard data | many | Learner DB (read) |
 | `pitch.py` / `pitch_api.py` (444 / 132) | NumPy, PyAV | Model melody, pitch tracking, DTW alignment, scoring | `tts`, `speech._decode` | Learner DB; LRU cache |
 | `speech.py` / `speech_api.py` (153 / 60) | faster-whisper, PyAV | Transcription and pronunciation comparison | `furigana` | Model in memory |
-| `tts.py` / `tts_api.py` (176 / 68) | httpx, subprocess | VOICEVOX process control and cached synthesis | VOICEVOX | Disk cache, child process |
+| `tts.py` / `tts_api.py` (176 / 116) | httpx, subprocess | VOICEVOX process control and cached synthesis; the English voice's routes | VOICEVOX, `english_voice` | Disk cache, child process |
+| `english_voice.py` (110) | kokoro-onnx, onnxruntime, numpy | Sensei's English on the whiteboard, made on the computer with Kokoro-82M (`data/kokoro/kokoro-v1.0.onnx`, `voices-v1.0.bin`), loaded on first use, one sentence at a time | — | WAV cache `data/tts_cache/en-<sha256>.wav` |
 | `backup_api.py` (171) | sqlite3 backup API | Daily copies, download, restore | `db` | `data/backups` |
 | `credits.py` / `credits_api.py` (121 / 22) | — | Credits page data and `CREDITS.md` generation | `tts`, `listening` | Static |
 | `legal_api.py` (35) | — | Privacy policy and terms (`app/legal/*.md`) with a `draft` flag | — | Reads the files on each request |
@@ -1385,7 +1387,7 @@ sequenceDiagram
 
 ### 6.3 Endpoint summary
 
-The following tables list all 111 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
+The following tables list all 113 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
 
 *Table 28 — Platform, credits and Sensei (`app/edition.py`, `app/credits_api.py`, `app/chat_api.py`, `app/board_api.py`).*
 
@@ -1519,9 +1521,11 @@ The following tables list all 111 API routes, grouped by domain. "Website" gives
 | POST | `/api/speech/hear` | `hear` | Talk recording → text and segments, written down by Gemini (website only; `404` locally; needs Sensei replies left) | Session |
 | POST | `/api/speech/compare` | `compare` | Target vs heard text by reading, score 0–100 | Session |
 | GET | `/api/speech/sentences` | `sentences` | All lesson examples for shadowing | Session |
-| GET | `/api/tts/status` | `status` | Engine installed/running, `prerendered` (fixed content recorded), voice and speed | Session |
+| GET | `/api/tts/status` | `status` | Engine installed/running, `prerendered` (fixed content recorded), voice and speed; `english` `{available, voice, voices}` for the English voice | Session |
 | GET | `/api/tts/speakers` | `speakers` | VOICEVOX speaking styles | Session |
 | PUT | `/api/tts/settings` | `save_settings` | `{speaker, speed 0.5–1.5}` | Session |
+| PUT | `/api/tts/english` | `save_english_voice` | `{voice}`, one of the English voices (`400` otherwise) | Session |
+| GET | `/api/tts/en?text=&voice=&speed=` | `speak_english` | WAV of 1–300 characters of English said by Kokoro (speed 0.5–1.5), cached on disk and 1 day by the browser; new audio counts toward the voice limit; `503` without the voice files (the page uses the browser's English voice) | Session |
 | GET | `/api/tts?text=&speaker=&speed=` | `speak` | MP3 (pre-rendered) or WAV for 1–300 characters (cached 1 day by the browser) | Session |
 | GET | `/api/backup` | `list_backups` | Local: copies and folder; website: `{website: true, size}` | Session |
 | GET | `/api/backup/download` | `download` | Consistent copy of the learner's database | Session |
@@ -2112,9 +2116,9 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** 25 test files under `tests/` (269 tests, all passing at v1.29), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
+**Automated tests.** 26 test files under `tests/` (272 tests, all passing at v1.30), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (269 in 25 files, all passing at v1.29).*
+*Table 48 — Automated tests (272 in 26 files, all passing at v1.30).*
 
 | File | Tests | Verifies |
 |---|---|---|
@@ -2138,6 +2142,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 | `tests/test_pages.py` | 19 | Public kanji, word and grammar pages, sitemap and robots.txt |
 | `tests/test_install.py` | 5 | Manifest, icons, service worker, offline page |
 | `tests/test_kana_writing.py` | 5 | Kana stroke order from KanjiVG, and kanji too for the whiteboard |
+| `tests/test_english_voice.py` | 3 | Sensei's English voice with a stand-in model: made once and cached, the learner's voice and speed, the browser's voice without the files |
 | `tests/test_kana_chart.py` | 3 | The kana chart: sets learned in any order, each kana's record, words with a kana |
 | `tests/test_board.py` | 40 | Whiteboards: the twenty recorded boards pass untouched, the checks, readings from the app (romaji at a small っ), the fix-up round, the route; part of Plus on the website; the sample boards (public, default voice); saved boards (checked again, each learner their own) |
 | `tests/test_page.py` | 6 | The page: every view has its section, `app.js` parses, the whiteboard's voice split between English and Japanese (Node.js; skipped without it) |

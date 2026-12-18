@@ -9,6 +9,10 @@ Each VOICEVOX character's voice has its own terms, and they ask to be credited l
 VOICEVOX:四国めたん、VOICEVOX:九州そら、VOICEVOX:春日部つむぎ、VOICEVOX:玄野武宏、VOICEVOX:青山龍星, and VOICEVOX:(character name) for the voice picked in Sensei's ⚙ settings.
 
 - [VOICEVOX](https://voicevox.hiroshiba.jp/) by Hiroshiba and the VOICEVOX contributors: reads lessons, listening items and Sensei's replies aloud. Licence: engine LGPL-3.0; voices under each character's terms.
+- [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad: Sensei's English on the whiteboard. Licence: Apache-2.0.
+- [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) by thewh1teagle: runs Kokoro on your own computer. Licence: MIT.
+- [eSpeak NG](https://github.com/espeak-ng/espeak-ng) by the eSpeak NG contributors: turns English text into sounds for Kokoro. Licence: GPL-3.0.
+- [phonemizer](https://github.com/bootphon/phonemizer) by Mathieu Bernard and contributors: connects eSpeak NG to Kokoro. Licence: GPL-3.0.
 
 ## Dictionary and study data
 

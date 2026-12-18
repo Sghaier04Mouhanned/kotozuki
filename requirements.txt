@@ -9,3 +9,5 @@ python-multipart==0.0.34
 # Speech recognition. Pinned: newer resolutions tried to build PyAV from source on Windows.
 faster-whisper==1.2.1
 av==19.0.2
+# Sensei's English voice (Kokoro). The model files go in data/kokoro (app/english_voice.py).
+kokoro-onnx==0.6.1
