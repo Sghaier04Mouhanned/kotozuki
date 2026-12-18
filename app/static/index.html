@@ -94,7 +94,7 @@
       <div class="panel" id="backup-panel"></div>
     </section>
 
-    <!-- PROGRESS: the building blocks of each level, quiz skills, the last 30 days, the kana chart -->
+    <!-- PROGRESS: the building blocks of each level, quiz skills, the last 30 days, the kana (the chart is under Learn) -->
     <section class="view" id="view-progress" hidden>
       <div class="panel" id="progress-panel">
         <div class="panel-head">
@@ -138,24 +138,10 @@
 
       <div class="panel" id="kana-panel">
         <div class="panel-head">
-          <h2>Kana chart</h2>
-          <div class="segmented" data-script-toggle="home">
-            <button data-script="hiragana" class="active" lang="ja">ひらがな</button>
-            <button data-script="katakana" lang="ja">カタカナ</button>
-          </div>
+          <h2>Kana</h2>
+          <a class="btn" href="#learn">Open the kana chart</a>
         </div>
-        <div class="progress-line">
-          <div class="progress"><div class="progress-fill" id="chart-progress"></div></div>
-          <span id="chart-progress-label"></span>
-        </div>
-        <div class="legend">
-          <span><i class="dot locked"></i>Not learned</span>
-          <span><i class="dot learning"></i>Learning</span>
-          <span><i class="dot known"></i>Known</span>
-          <span><i class="dot mastered"></i>Mastered</span>
-        </div>
-        <div id="kana-chart" class="chart"></div>
-        <p class="hint">Tap any kana to hear it.</p>
+        <div id="kana-summary"></div>
       </div>
     </section>
 
@@ -203,7 +189,7 @@
       <div class="panel">
         <div class="panel-head">
           <div class="segmented">
-            <a class="active" href="#learn">Learn</a>
+            <a class="active" href="#learn">Chart</a>
             <a href="#practice">Practice</a>
           </div>
           <div class="segmented" data-script-toggle="learn">
@@ -237,7 +223,7 @@
       <div class="panel">
         <div class="panel-head">
           <div class="segmented">
-            <a href="#learn">Learn</a>
+            <a href="#learn">Chart</a>
             <a class="active" href="#practice">Practice</a>
           </div>
           <span class="muted">Doesn't affect your review schedule</span>

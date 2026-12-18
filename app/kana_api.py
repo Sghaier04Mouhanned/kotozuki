@@ -1,10 +1,11 @@
+import re
 import time
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from . import kana, kanji, srs
+from . import kana, kanji, srs, words
 from .db import connect
 
 router = APIRouter(prefix="/api/kana", tags=["kana"])
@@ -29,19 +30,27 @@ def _start_of_today() -> float:
 
 @router.get("/groups")
 def get_groups(script: str = "hiragana"):
-    """Every group with its kana and how far along you are with each one."""
+    """Every group with its kana and how far along you are with each one: its status, and for
+    kana in your reviews how many times you answered it, how many were right and when it's due.
+    next_group is the first set not learned yet, the suggested next one (any set can be learned)."""
     _check_script(script)
     with connect() as conn:
         rows = conn.execute(
-            "SELECT kana, state, stability FROM kana_cards WHERE script = ?", (script,)
+            """SELECT c.kana, c.state, c.stability, c.due_ts,
+                      COUNT(r.id) AS reviews, COALESCE(SUM(r.correct), 0) AS right
+               FROM kana_cards c LEFT JOIN kana_reviews r ON r.card_id = c.id
+               WHERE c.script = ? GROUP BY c.id""", (script,)
         ).fetchall()
-    card_status = {r["kana"]: srs.status(r["state"], r["stability"]) for r in rows}
+    cards = {r["kana"]: r for r in rows}
 
     groups = kana.groups(script)
     next_group = None
     for g in groups:
         for item in g["items"]:
-            item["status"] = card_status.get(item["kana"], "locked")
+            card = cards.get(item["kana"])
+            item["status"] = srs.status(card["state"], card["stability"]) if card else "locked"
+            if card:
+                item.update(reviews=card["reviews"], right=card["right"], due=card["due_ts"])
         g["unlocked"] = any(i["status"] != "locked" for i in g["items"])
         if not g["unlocked"] and next_group is None:
             next_group = g["id"]
@@ -55,19 +64,14 @@ class UnlockRequest(BaseModel):
 
 @router.post("/unlock")
 def unlock(req: UnlockRequest):
-    """Add a group's kana to your reviews. Groups unlock in order."""
+    """Add a group's kana to your reviews. Any group, in any order: the chart suggests one."""
     _check_script(req.script)
-    order = kana.group_ids()
-    if req.group not in order:
+    if req.group not in kana.group_ids():
         raise HTTPException(404, "unknown group")
 
     with connect() as conn:
-        unlocked = _unlocked_groups(conn, req.script)
-        if req.group in unlocked:
+        if req.group in _unlocked_groups(conn, req.script):
             return {"added": 0}
-        first_locked = next(g for g in order if g not in unlocked)
-        if req.group != first_locked:
-            raise HTTPException(409, f"learn '{first_locked}' first")
 
         group = next(g for g in kana.groups(req.script) if g["id"] == req.group)
         now = time.time()
@@ -81,6 +85,26 @@ def unlock(req: UnlockRequest):
                  row["due_ts"], row["fsrs"], now),
             )
     return {"added": len(group["items"])}
+
+
+@router.get("/examples")
+def get_examples(script: str, kana_text: str = Query(alias="kana", max_length=2), limit: int = Query(3, ge=1, le=6)):
+    """A few JLPT words with this kana, lowest level first: words that start with it, then words
+    that have it. Hiragana is matched in the reading; katakana in the written word (loanwords)."""
+    _check_script(script)
+    if kana_text not in kana.lookup(script):
+        raise HTTPException(404, "unknown kana")
+    hira = lambda t: "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in t)
+    katakana = lambda t: any("ァ" <= c <= "ヶ" for c in t)
+    # all_words() runs N5 to N1; a hiragana kana isn't shown with a loanword written in katakana
+    pool = [(w, w["word"] if script == "katakana" else hira(w["reading"])) for w in words.all_words()
+            if "～" not in w["word"] and (script == "katakana" or not katakana(w["word"]))]
+    # き on its own, not the き of きょう (a combo is its own sound)
+    sound = re.compile(re.escape(kana_text) + "(?![ゃゅょャュョァィゥェォ])")
+    found = [w for w, text in pool if sound.match(text)][:limit]
+    found += [w for w, text in pool if not sound.match(text) and sound.search(text, 1)]
+    return {"words": [{"id": w["id"], "word": w["word"], "reading": w["reading"], "meaning": w["meaning"],
+                       "level": w["level"]} for w in found[:limit]]}
 
 
 @router.get("/review")

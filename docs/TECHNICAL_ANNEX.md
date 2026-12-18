@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.28 |
+| **Document version** | 1.29 |
 | **Document date** | 18 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -49,6 +49,7 @@
 | 1.26 | 2026-12-16 | Project maintainer | Sensei's quality, measured (Article 10.5, roadmap Week 6): `app/evals.py` asks a model 24 sentences to correct (14 with one known mistake, 10 correct) and 14 grammar questions as a fixed N5 learner in a scratch database, grades corrections from the hidden mistake log (by sound), explanations with a judge model against reference points, and every reply against Sensei's instructions (English, no romaji for a learner who reads kana, no readings in brackets, real kanji, length); runs saved and compared, `--regrade` without asking again; first measurement of Gemini Flash-Lite; found: the free tier now allows 20 Flash requests a day; `tests/test_evals.py`; Articles 1, 3, 10, 13 and 17 updated. |
 | 1.27 | 2026-12-17 | Project maintainer | Sensei's quality, second step (Article 10.5): whiteboards in the evaluation (the same 14 questions answered on a board, written as the website writes them with `board.draft`, graded by the board's checks, the spoken lines and the same judge reading the board step by step); Sensei's instructions changed where the first measurement showed weaknesses (English even when the learner writes Japanese, no romaji after particles or examples, no readings in word lists, every verb form checked, every correction logged); measured again: the instructions alone changed little on Flash-Lite, so chat replies are now tidied by the app before they are saved (`tutor.tidy`: kana readings in brackets after kanji for everyone, romaji in brackets for a learner who reads both kana, English glosses kept); the evaluation grades what the learner sees; `--regrade` compares with the run before, never a later one; Articles 1, 3, 10, 13 and 17 updated. |
 | 1.28 | 2026-12-18 | Project maintainer | The native-speaker review page (Article 10.5, roadmap Day 27): `app/review.py` makes one offline page of a measurement (`python -m app.evals --review`): every answered case with Sensei's reply as the learner saw it (boards step by step, tables drawn), a mark (right, something wrong, not sure) and a comment each, kept in the reviewer's browser, what the app and the judge thought folded away until after marking; the marks download as a file that `--marks` reads back into its run and compares with the app's grades and the judge (agreement, too kind, too harsh); everything the model wrote is escaped; a file of marks left among the runs is never taken for one (`evals.saved_runs`); Articles 1, 3, 10, 13 and 17 updated. |
+| 1.29 | 2026-12-18 | Project maintainer | The kana chart: kana sets can be learned in any order (`POST /api/kana/unlock` no longer answers `409`; `next_group` is a suggestion), `GET /api/kana/groups` gives each studied kana's answers, right answers and next review, and `GET /api/kana/examples` a few JLPT words with a kana; Learn → Kana shows every kana with its progress, and the Progress page a line per script. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -214,7 +215,7 @@ The intended commercial model is freemium: all study features free, Sensei (chat
 
 | Capability | Description | Main modules | Status |
 |---|---|---|---|
-| Kana trainer | Hiragana and katakana in 18 ordered groups each (104 characters per script), unlocked in order and reviewed with FSRS; stroke-order animation on each study card, a writing pad (trace or from memory) and a "Write it" practice mode, graded stroke by stroke like kanji | `app/kana.py`, `app/kana_api.py` | Implemented (stroke order needs KanjiVG) |
+| Kana trainer | Hiragana and katakana in 18 groups each (104 characters per script), learned in any order (the chart suggests the next one) and reviewed with FSRS; a chart of every kana under Learn with each one's status, answers, accuracy, next review, stroke order and a few words that use it; stroke-order animation on each study card, a writing pad (trace or from memory) and a "Write it" practice mode, graded stroke by stroke like kanji | `app/kana.py`, `app/kana_api.py` | Implemented (stroke order needs KanjiVG) |
 | Lessons | 150 hand-written grammar lessons (30 per level N5–N1) with 596 examples and 776 vocabulary items | `app/lessons.py`, `app/lessons_api.py` | Implemented |
 | Reviews (SRS) | Spaced repetition for kana, saved words, Sensei's corrections and kanji (FSRS, desired retention 0.9) | `app/srs.py`, `app/deck_api.py`, `app/kanji_api.py` | Implemented |
 | Dictionary | Click any Japanese word to look it up in JMdict and save it | `app/dictionary.py`, `app/deck_api.py` | Implemented (needs JMdict download) |
@@ -570,7 +571,7 @@ Each router follows the same pattern: Pydantic request models with explicit limi
 
 | Router | Prefix | Main responsibilities | Key rules |
 |---|---|---|---|
-| `kana_api` | `/api/kana` | Groups with per-kana status, ordered unlock, auto-graded reviews, statistics and streak | Groups unlock strictly in order (`409 learn '<group>' first`); answers graded by `kana.is_correct` with accepted alternatives. |
+| `kana_api` | `/api/kana` | Groups with per-kana status and record, unlock in any order, example words, auto-graded reviews, statistics and streak | Answers graded by `kana.is_correct` with accepted alternatives. |
 | `lessons_api` | `/api/lessons` | Lesson list and detail, practice chat creation, completion | Practice marks a lesson `started`; completion marks it `done` and adds its vocabulary to the review deck. |
 | `deck_api` | `/api` | Dictionary lookup with longest-match over following words, saved words, mistakes, review queue and answers | Ratings `again/hard/good/easy`; reading answers compared by sound (`checks.same_reading`). |
 | `kanji_api` | `/api/kanji` | Kanji groups, details with stroke paths, reviews, handwriting grades, learn-next, writing sets | A from-memory drawing grades the card (0 mistakes → Good, 1–2 → Hard, ≥3 or hint → Again); not re-graded within 12 h unless due. |
@@ -729,7 +730,7 @@ stateDiagram-v2
 
 ### 4.3 Kana unlock
 
-`POST /api/kana/unlock` adds one group's characters as new cards. Groups unlock strictly in the order of `kana.group_ids()` (vowels, k-, s-, … then voiced and combined groups); asking for a later group returns `409` with the group to learn first, and asking for an unlocked group returns `{"added": 0}`, which makes the call idempotent. Hiragana and katakana are unlocked independently. The kana a learner has unlocked also drives Sensei's romaji rule (Article 10.3).
+`POST /api/kana/unlock` adds one group's characters as new cards. Any group can be learned at any time; `GET /api/kana/groups` suggests the first group not learned yet in the order of `kana.group_ids()` (vowels, k-, s-, … then voiced and combined groups) as `next_group`. An unknown group returns `404`, and asking for an unlocked group returns `{"added": 0}`, which makes the call idempotent. Hiragana and katakana are unlocked independently. The kana a learner has unlocked also drives Sensei's romaji rule (Article 10.3).
 
 ### 4.4 Lessons
 
@@ -906,7 +907,6 @@ A phrase **matches** if the mean distance from the model is ≤ 1.5 semitones, o
 
 | Rule | Where | Response when violated |
 |---|---|---|
-| Kana groups unlock in order | `kana_api.unlock` | `409` |
 | Unknown kana script, group, lesson, passage, item, story, chat or card | each router's `_..._or_404` helper | `404` |
 | A reading answer list must match the number of questions | `reading_api.check_answers` | `400` |
 | A mock test can be submitted once; only answer-key ids are scored | `mock_api.submit` | `409` |
@@ -1385,7 +1385,7 @@ sequenceDiagram
 
 ### 6.3 Endpoint summary
 
-The following tables list all 110 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
+The following tables list all 111 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
 
 *Table 28 — Platform, credits and Sensei (`app/edition.py`, `app/credits_api.py`, `app/chat_api.py`, `app/board_api.py`).*
 
@@ -1449,8 +1449,9 @@ The following tables list all 110 API routes, grouped by domain. "Website" gives
 
 | Method | Path | Handler | Purpose | Website |
 |---|---|---|---|---|
-| GET | `/api/kana/groups?script=hiragana` | `get_groups` | Groups with per-kana status and next group | Session |
-| POST | `/api/kana/unlock` | `unlock` | Unlock the next group `{script, group}` | Session |
+| GET | `/api/kana/groups?script=hiragana` | `get_groups` | Groups with per-kana status (and for kana in the reviews: `reviews`, `right`, `due`) and the suggested next group | Session |
+| POST | `/api/kana/unlock` | `unlock` | Add a group to the reviews, any group in any order `{script, group}` | Session |
+| GET | `/api/kana/examples?script=&kana=[&limit=3]` | `get_examples` | JLPT words with this kana, lowest level first (start of the word first; a lone き skips きょ); hiragana matched in readings, katakana in written loanwords | Session |
 | GET | `/api/kana/review?limit=50` | `get_review` | Due kana, most overdue first | Session |
 | POST | `/api/kana/review` | `post_review` | Answer a kana card `{card_id, answer, elapsed_ms}` | Session |
 | GET | `/api/kana/stats` | `get_stats` | Per-script counts, due counts, streak, today's accuracy | Session |
@@ -2111,9 +2112,9 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** 24 test files under `tests/` (264 tests, all passing at v1.28), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
+**Automated tests.** 25 test files under `tests/` (269 tests, all passing at v1.29), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (264 in 24 files, all passing at v1.28).*
+*Table 48 — Automated tests (269 in 25 files, all passing at v1.29).*
 
 | File | Tests | Verifies |
 |---|---|---|
@@ -2121,7 +2122,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 | `tests/test_security.py` | 6 | Other websites can't make the app change anything (Origin, Sec-Fetch-Site, host names); the website keeps its API docs and the speech-model download to itself |
 | `tests/test_auth.py` | 11 | Sign-in by emailed link or 6-digit code: single use, expiry, stored hashed, guessing limited per network, no sign-in in the local app |
 | `tests/test_account.py` | 6 | The account page: signing out other devices, deleting the account (address typed first), expired sessions tidied up |
-| `tests/test_profile.py` | 10 | The "About you" answers and Sensei's instructions built from them; free text can't break out of them; replies tidied of readings and of romaji for a kana reader, glosses kept, in the chat too |
+| `tests/test_profile.py` | 11 | The "About you" answers and Sensei's instructions built from them; free text can't break out of them; replies tidied of readings and of romaji for a kana reader, glosses kept, in the chat too |
 | `tests/test_limits.py` | 8 | Rate limits per learner and per address; blocked requests not counted; only new voice audio counts |
 | `tests/test_usage.py` | 13 | AI usage records, daily caps, replies cut off by the provider, the cost report |
 | `tests/test_membership.py` | 10 | Free and Plus plans, allowances, the upgrade header |
@@ -2136,7 +2137,8 @@ Quality assurance has three layers: automated API tests for the two editions, co
 | `tests/test_logs.py` | 10 | JSON logs and error tracking: grouping, daily alerts, 30-day retention |
 | `tests/test_pages.py` | 19 | Public kanji, word and grammar pages, sitemap and robots.txt |
 | `tests/test_install.py` | 5 | Manifest, icons, service worker, offline page |
-| `tests/test_kana_writing.py` | 4 | Kana stroke order from KanjiVG |
+| `tests/test_kana_writing.py` | 5 | Kana stroke order from KanjiVG, and kanji too for the whiteboard |
+| `tests/test_kana_chart.py` | 3 | The kana chart: sets learned in any order, each kana's record, words with a kana |
 | `tests/test_board.py` | 40 | Whiteboards: the twenty recorded boards pass untouched, the checks, readings from the app (romaji at a small っ), the fix-up round, the route; part of Plus on the website; the sample boards (public, default voice); saved boards (checked again, each learner their own) |
 | `tests/test_page.py` | 6 | The page: every view has its section, `app.js` parses, the whiteboard's voice split between English and Japanese (Node.js; skipped without it) |
 | `tests/test_evals.py` | 28 | Measuring Sensei: corrections graded by sound from the mistake log as the learner sees the reply, boards drawn, sent back once and judged step by step, the review page (every answered case, escaped, tidied) and its marks read back and compared, only for a saved run, the app's checks on every reply (English, romaji told from glosses), the judge's verdict read safely, a run with stand-in models, the scratch learner, stopping after repeated failures, saving, comparing and regrading runs |

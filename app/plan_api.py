@@ -90,7 +90,8 @@ def plan(conn) -> dict:
             "id": "kana", "title": "Learn a new kana set",
             "detail": (f"{learned_today} new kana today" if learned_today
                        else f"{script.capitalize()}: {group['label']}"),
-            "href": "#learn", "script": script, "done": learned_today > 0, "minutes": 5})
+            "href": f"#learn/{script}/{group['id']}" if group else "#learn", "script": script,
+            "done": learned_today > 0, "minutes": 5})
 
     # 3. The next lesson.
     progress = {r["lesson_id"]: (r["status"], r["updated_at"])
