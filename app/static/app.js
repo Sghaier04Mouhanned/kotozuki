@@ -46,6 +46,8 @@ const ICONS = {
   tea: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16M8.5 3.5c0 1.5 1.5 1.5 1.5 3M12 3.5c0 1.5 1.5 1.5 1.5 3"/>',
   full: '<circle cx="12" cy="12" r="8" fill="currentColor"/>',
   half: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   crescent: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16a4 8 0 0 0 0-16z" fill="currentColor" stroke="none"/>',
 };
 
@@ -4466,6 +4468,16 @@ function messageEl(msg) {
   );
 }
 
+// What Sensei corrected, the way the reviews will ask it: the old version struck out, the new one beside it.
+function correctionCard(mistakes, saved) {
+  return el("div", { class: "correction-card" },
+    mistakes.map(m => el("div", { class: "correction" },
+      el("div", { class: "fix", lang: "ja" }, el("span", { class: "old" }, m.wrong), icon("arrow"), el("span", { class: "new" }, m.correct)),
+      m.note && el("div", { class: "correction-note" }, m.note))),
+    el("a", { class: "mistake-chip", href: "#notebook" }, icon("check"),
+      saved === 1 ? "Saved to your reviews" : `${saved} saved to your reviews`));
+}
+
 // The app checked the tutor's kana against its romaji and they disagree.
 function warningEl(w) {
   return el("div", { class: "check-warning" },
@@ -4808,8 +4820,7 @@ async function sendMessage(text) {
       } else if (event.type === "done") {
         const done = messageEl(event.message);
         if (event.mistakes_saved) {
-          done.lastChild.append(el("a", { class: "mistake-chip", href: "#notebook" },
-            `${event.mistakes_saved} mistake${event.mistakes_saved > 1 ? "s" : ""} saved to your reviews`));
+          done.lastChild.append(correctionCard(event.mistakes || [], event.mistakes_saved));
           refreshBadge();
         }
         pending.replaceWith(done);

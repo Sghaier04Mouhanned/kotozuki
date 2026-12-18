@@ -4,6 +4,7 @@
     python -m unittest
 """
 
+import json
 import unittest
 from unittest import mock
 
@@ -120,6 +121,23 @@ class TidyReplies(unittest.TestCase):
         with mock.patch("app.chat_api._current_llm", model), mock.patch.object(llm, "stream_chat", stream):
             client.post(f"/api/chats/{chat['id']}/messages", json={"content": "昨日は寒いでした。"})
         return client.get(f"/api/chats/{chat['id']}").json()["messages"][-1]["content"]
+
+    def test_the_chat_sends_back_what_it_corrected(self):
+        async def model():
+            return llm.PROVIDERS["gemini"], "test-model"
+
+        async def stream(provider, model, messages, feature="chat", json_only=False):
+            yield ('Since it was yesterday: **きのう、映画を見ました。**\n<corrections>[{"wrong": "見ます", "correct": '
+                   '"見ました", "note": "past tense"}, {"wrong": "食べます", "correct": "食べました"}]</corrections>')
+
+        client = local()
+        chat = client.post("/api/chats").json()
+        with mock.patch("app.chat_api._current_llm", model), mock.patch.object(llm, "stream_chat", stream):
+            reply = client.post(f"/api/chats/{chat['id']}/messages", json={"content": "きのう、映画を見ます。"}).text
+        done = next(json.loads(line[6:]) for line in reply.splitlines() if '"type": "done"' in line)
+        self.assertEqual(done["mistakes_saved"], 1)  # 食べます isn't in what the learner wrote
+        self.assertEqual(done["mistakes"], [{"wrong": "見ます", "correct": "見ました", "note": "past tense"}])
+        self.assertNotIn("corrections", done["message"]["content"])
 
     def test_the_chat_saves_and_shows_the_tidied_reply(self):
         reply = "Close: **昨日は寒かったです** (kinou wa samukatta desu)。昨日(きのう) was cold."

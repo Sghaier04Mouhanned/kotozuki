@@ -106,16 +106,23 @@ def delete_vocab(vocab_id: int):
 
 # ---------- mistakes ----------
 
+def clean_mistakes(mistakes: list[dict]) -> list[dict]:
+    """The corrections worth keeping: something wrong and a different right version, trimmed."""
+    out = []
+    for m in mistakes:
+        wrong, correct = str(m.get("wrong", "")).strip()[:300], str(m.get("correct", "")).strip()[:300]
+        if wrong and correct and wrong != correct:
+            out.append({"wrong": wrong, "correct": correct, "note": str(m.get("note", "")).strip()[:300]})
+    return out
+
+
 def save_mistakes(conn, chat_id: int, mistakes: list[dict]) -> int:
     """Called by the chat when Sensei corrects the learner."""
     saved = 0
-    for m in mistakes:
-        wrong, correct = str(m.get("wrong", "")).strip(), str(m.get("correct", "")).strip()
-        if not wrong or not correct or wrong == correct:
-            continue
+    for m in clean_mistakes(mistakes):
         cur = conn.execute(
             "INSERT INTO mistakes (chat_id, wrong, correct, note, created_at) VALUES (?, ?, ?, ?, ?)",
-            (chat_id, wrong[:300], correct[:300], str(m.get("note", "")).strip()[:300], time.time()),
+            (chat_id, m["wrong"], m["correct"], m["note"], time.time()),
         )
         add_card(conn, "mistake", cur.lastrowid)
         saved += 1

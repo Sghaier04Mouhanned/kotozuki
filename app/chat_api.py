@@ -278,9 +278,12 @@ async def post_message(chat_id: int, body: NewMessage):
             # Only keep corrections of things the learner really wrote.
             learner_text = history[-1]["content"] if history else ""
             corrections = [c for c in corrections if checks.appears_in(str(c.get("wrong", "")), learner_text)]
+            corrections = deck_api.clean_mistakes(corrections)
             mistakes_saved = deck_api.save_mistakes(conn, chat_id, corrections)
             row = conn.execute("SELECT * FROM chat_messages WHERE id = ?", (cur.lastrowid,)).fetchone()
-        yield _sse({"type": "done", "message": _message_out(row, spoken), "mistakes_saved": mistakes_saved})
+        # The corrections go back too, for the page to show them under the reply as the reviews will ask them.
+        yield _sse({"type": "done", "message": _message_out(row, spoken), "mistakes_saved": mistakes_saved,
+                    "mistakes": corrections})
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache"})

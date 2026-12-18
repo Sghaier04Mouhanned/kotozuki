@@ -814,7 +814,7 @@ sequenceDiagram
   end
   C->>C: split_corrections(reply)
   C->>D: INSERT assistant message, keep corrections found in the learner's text, INSERT mistakes + review cards
-  C-->>B: SSE {"type":"done", message, mistakes_saved}
+  C-->>B: SSE {"type":"done", message, mistakes_saved, mistakes}
 ```
 
 Key rules in `post_message`:
@@ -1546,7 +1546,7 @@ The following tables list all 110 API routes, grouped by domain. "Website" gives
 | `user` | `message` (id, role, content, segments, model, warnings) | First, when a new learner message was stored |
 | `delta` | `text` | Each visible piece of the reply; the hidden mistake log is never sent |
 | `notice` | `message` | The main model was busy and the fallback model answers |
-| `done` | `message` (with `talk` parts in Talk chats), `mistakes_saved` | Reply saved |
+| `done` | `message` (with `talk` parts in Talk chats), `mistakes_saved`, `mistakes` (the corrections saved: `wrong`, `correct`, `note`, shown under the reply) | Reply saved |
 | `error` | `message` | Model error, empty reply or configuration problem |
 
 Representative stream (captured with a stub model):
@@ -1558,7 +1558,7 @@ data: {"type": "delta", "text": "いいですね！"}
 
 data: {"type": "delta", "text": "**行きます** is correct."}
 
-data: {"type": "done", "message": {"id": 2, "role": "assistant", "content": "いいですね！**行きます** is correct.", "segments": [...], "model": "<model id>", "warnings": []}, "mistakes_saved": 1}
+data: {"type": "done", "message": {"id": 2, "role": "assistant", "content": "いいですね！**行きます** is correct.", "segments": [...], "model": "<model id>", "warnings": []}, "mistakes_saved": 1, "mistakes": [{"wrong": "行きます", "correct": "行きました", "note": "past tense"}]}
 ```
 
 The stub's reply ended with `<corrections>[{"wrong": "行きますです", …}]</corrections>`; it appears in no event, and one mistake was saved because its `wrong` text occurs in the learner's message.

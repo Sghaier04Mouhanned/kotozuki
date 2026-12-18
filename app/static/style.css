@@ -492,7 +492,7 @@ kbd {
   /* viewport minus the top bar and the container's padding, so only the messages scroll */
   height: calc(100dvh - 5.5rem); min-height: 420px;
 }
-.container:has(> .view-tutor:not([hidden])) { padding-bottom: 1rem; }
+.container:has(> .view-tutor:not([hidden])) { padding-bottom: 1rem; max-width: 1320px; }
 .chat-list { display: flex; flex-direction: column; gap: .5rem; overflow-y: auto; min-height: 0; }
 .chat-new { width: 100%; }
 #chat-items { display: flex; flex-direction: column; gap: 2px; }
@@ -509,7 +509,7 @@ kbd {
 }
 .chat-item:hover button, .chat-item.active button { opacity: 1; }
 
-.chat-main { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
+.chat-main { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; container: chat / inline-size; }
 .chat-head {
   display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem;
   border-bottom: 1px solid var(--border);
@@ -518,7 +518,8 @@ kbd {
 .chat-head .btn-ghost { padding: 0 .7rem; }
 .chat-list-toggle { display: none; }
 /* the header's labels go when the chat is narrow; the icons stay, named by their title */
-@media (max-width: 1280px) { .chat-head .btn-label { display: none; } }
+.chat-head h2 { min-width: 5rem; }
+@container chat (max-width: 860px) { .chat-head .btn-label { display: none; } }
 
 .llm-settings {
   padding: .9rem 1rem; border-bottom: 1px solid var(--border); background: var(--deep);
@@ -535,19 +536,20 @@ kbd {
   border-top: 1px solid var(--border); padding-top: .75rem; font-size: .85rem;
 }
 
-.messages { flex: 1; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: 1rem; }
-.msg { display: flex; gap: .6rem; max-width: 100%; }
+.messages { flex: 1; overflow-y: auto; padding: 1.75rem 2rem; display: flex; flex-direction: column; gap: 1.75rem; }
+.msg { display: flex; gap: .9rem; width: 100%; max-width: 48rem; margin: 0 auto; }
 .msg-user { justify-content: flex-end; }
 .avatar {
-  flex: none; width: 2rem; height: 2rem; border-radius: 999px; background: var(--accent); color: var(--accent-ink);
-  display: flex; align-items: center; justify-content: center; font-family: var(--jp); font-weight: 700; font-size: .95rem;
+  flex: none; width: 2.25rem; height: 2.25rem; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent);
+  display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-weight: 700; font-size: 1rem;
 }
 .bubble {
   padding: .65rem .9rem; border-radius: 14px; max-width: min(42rem, 85%);
   line-height: 1.9; overflow-wrap: anywhere;
 }
-.msg-assistant .bubble { background: var(--surface-2); border-top-left-radius: 4px; }
-.msg-user .bubble { background: var(--accent-soft); border-top-right-radius: 4px; }
+/* Sensei writes on the page, like a teacher's note; the learner's lines sit in bubbles */
+.msg-assistant .bubble { padding: .25rem 0; border-radius: 0; max-width: 100%; }
+.msg-user .bubble { background: var(--surface-2); border-radius: 18px 18px 4px 18px; padding: .7rem 1.1rem; }
 .bubble p { margin: 0 0 .5rem; }
 .bubble p:last-child { margin-bottom: 0; }
 .bubble ul { margin: .25rem 0 .5rem; padding-left: 1.2rem; }
@@ -572,9 +574,18 @@ kbd {
 }
 .notice { align-self: center; font-size: .8rem; color: var(--muted); }
 .mistake-chip {
-  display: inline-block; margin-top: .35rem; font-size: .8rem; text-decoration: none;
-  background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: .15rem .6rem;
+  display: inline-flex; align-items: center; gap: .4rem; align-self: flex-start; margin-top: .35rem; font-size: .82rem;
+  text-decoration: none; background: var(--ok-soft); color: var(--ok); border-radius: 999px; padding: .2rem .75rem;
 }
+/* what Sensei corrected: the old version struck out in seal red, the new one beside it */
+.correction-card { display: flex; flex-direction: column; gap: .8rem; max-width: 36rem; margin-top: .9rem;
+  padding: 1.1rem 1.3rem; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
+.correction .fix { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; font-size: 1.35rem; line-height: 1.5; }
+.correction .fix .old { color: var(--muted); text-decoration-color: var(--seal); text-decoration-thickness: 2px; }
+.correction .fix .new { color: var(--ok); font-weight: 600; }
+.correction .fix .icon { color: var(--muted); }
+.correction-note { color: var(--muted); font-size: .9rem; margin-top: .15rem; }
+.correction-card .mistake-chip { margin-top: 0; }
 
 /* clickable words + dictionary popup */
 .rich .w { cursor: pointer; border-radius: 4px; transition: background .1s; }
@@ -1259,14 +1270,17 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .starter:hover { border-color: rgba(191, 147, 236, .5); }
 .starter small { display: block; color: var(--muted); font-size: .78rem; margin-top: .15rem; }
 
-.composer { display: flex; gap: .5rem; padding: .75rem 1rem .25rem; border-top: 1px solid var(--border); }
+/* the input: one rounded bar with the microphone and Send inside it */
+.composer { display: flex; align-items: flex-end; gap: .5rem; width: calc(100% - 3rem); max-width: 48rem; margin: .25rem auto .4rem;
+  padding: .45rem .45rem .45rem 1.1rem; border: 1px solid var(--border-strong); border-radius: 18px; background: var(--deep);
+  transition: border-color .15s, box-shadow .15s; }
+.composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .composer textarea {
-  flex: 1; font: inherit; resize: none; border-radius: 10px; border: 1px solid var(--border-strong);
-  background: var(--deep); color: var(--text); padding: .65rem .85rem; max-height: 10rem; outline: none;
-  font-family: var(--ui), var(--jp); min-height: 44px;
+  flex: 1; font: inherit; resize: none; border: 0; background: transparent; color: var(--text);
+  padding: .6rem 0; max-height: 10rem; outline: none; font-family: var(--ui), var(--jp); min-height: 44px;
 }
-.composer textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.composer-hint { padding: 0 1rem .6rem; font-size: .75rem; color: var(--muted); }
+.composer .btn-primary { border-radius: 12px; }
+.composer-hint { padding: 0 1rem .7rem; font-size: .75rem; color: var(--muted); text-align: center; }
 #llm-label { font-family: var(--mono); font-size: .72rem; }
 
 /* ---------- small screens ---------- */
