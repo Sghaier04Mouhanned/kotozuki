@@ -5069,36 +5069,53 @@ function talkReadiness() {
 }
 
 // Plays Sensei's reply sentence by sentence as it streams in; audio is fetched ahead in order.
+// Japanese in VOICEVOX's voice, English (the translation, a tip) in the app's English voice, the
+// browser's voices without them.
 function speechQueue() {
   let chain = Promise.resolve();
   let stopped = false;
   let audio = null;
-  const play = (text, blob) => new Promise(resolve => {
-    if (stopped) return resolve();
-    if (blob) {
-      const url = URL.createObjectURL(blob);
-      audio = new Audio(url);
-      const end = () => { URL.revokeObjectURL(url); resolve(); };
-      audio.addEventListener("ended", end);
-      audio.addEventListener("error", end);
-      audio.play().catch(end);
-    } else if (jaVoice) {
-      const u = new SpeechSynthesisUtterance(text);
-      u.voice = jaVoice;
-      u.lang = "ja-JP";
-      u.rate = 0.9;
-      u.onend = u.onerror = () => resolve();
-      speechSynthesis.speak(u);
-    } else resolve();
+  const browser = (text, lang) => new Promise(resolve => {
+    const voice = lang === "en" ? enVoice : jaVoice;
+    if (!voice) return resolve();
+    const u = new SpeechSynthesisUtterance(text);
+    u.voice = voice;
+    u.lang = lang === "en" ? voice.lang : "ja-JP";
+    u.rate = lang === "en" ? 1 : 0.9;
+    u.onend = u.onerror = () => resolve();
+    speechSynthesis.speak(u);
   });
+  const play = (text, lang, blob) => new Promise(resolve => {
+    if (stopped) return resolve();
+    if (!blob) return browser(text, lang).then(resolve);
+    const url = URL.createObjectURL(blob);
+    audio = new Audio(url);
+    const end = () => { URL.revokeObjectURL(url); resolve(); };
+    audio.addEventListener("ended", end);
+    audio.addEventListener("error", end);
+    audio.play().catch(end);
+  });
+  const queue = (text, lang, onStart) => {
+    text = text.trim();
+    if (!text || stopped) return;
+    const server = lang === "en" ? serverEnglish() : tts.running;
+    const blob = server && text.length <= 300
+      ? apiFetch(`/api/tts${lang === "en" ? "/en" : ""}?text=${encodeURIComponent(text)}`)
+        .then(r => r.ok ? r.blob() : null).catch(() => null)
+      : Promise.resolve(null);
+    chain = chain.then(async () => {
+      const sound = await blob;
+      if (!stopped) onStart?.();
+      return play(text, lang, sound);
+    });
+  };
   return {
-    add(text) {
-      text = text.trim();
-      if (!text || stopped) return;
-      const blob = tts.running && text.length <= 300
-        ? apiFetch(`/api/tts?text=${encodeURIComponent(text)}`).then(r => r.ok ? r.blob() : null).catch(() => null)
-        : Promise.resolve(null);
-      chain = chain.then(async () => play(text, await blob));
+    add(text) { queue(text, "ja"); },
+    // English that may hold Japanese: a voice per sentence, as on the whiteboard. onStart runs as it begins.
+    addMixed(text, onStart) {
+      let runs = speechRuns(text);
+      if (serverEnglish()) runs = voiceRuns(runs);
+      runs.forEach((r, i) => queue(r.text, r.lang, i === 0 ? onStart : null));
     },
     finished: () => chain,
     stop() { stopped = true; audio?.pause(); if ("speechSynthesis" in window) speechSynthesis.cancel(); },
@@ -5315,6 +5332,12 @@ async function renderTalkChat(body, id) {
             // A reply without the JA label: speak what the app made of it.
             if (!spokenUpTo) queue.add(ev.message.talk.ja);
             const done = talkMessageEl(ev.message);
+            // then the translation (shown as it's said) and the tip, when the learner wants them said
+            if (opt("sayEnglish", true)) {
+              const t = ev.message.talk;
+              if (t.en) queue.addMixed(t.en, () => done.querySelector(".talk-en")?.classList.add("shown"));
+              if (t.tip) queue.addMixed(t.tip);
+            }
             if (ev.mistakes_saved) {
               done.lastChild.append(el("a", { class: "mistake-chip", href: "#notebook" },
                 `${ev.mistakes_saved} mistake${ev.mistakes_saved > 1 ? "s" : ""} saved to your reviews`));
@@ -5419,6 +5442,7 @@ async function renderTalkChat(body, id) {
       el("div", { class: "talk-options" },
         toggle("romaji", "Romaji", true, on => shownWithClass("hide-talk-romaji", !on)),
         toggle("english", "English", false, on => shownWithClass("show-talk-en", on)),
+        toggle("sayEnglish", "Say the English", true),
         handsFree)),
     log,
     summary,
