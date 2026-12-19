@@ -84,7 +84,7 @@ SECTIONS: list[dict] = [
          _item("python-dotenv", "Saurabh Kumar and contributors", "reads settings from .env", "BSD-3-Clause",
                "https://github.com/theskumar/python-dotenv"),
      ]},
-    {"title": "Fonts", "note": "Served by Google Fonts.",
+    {"title": "Fonts", "note": "Served by the app itself, each with its licence (app/static/fonts).",
      "items": [
          _item("Klee One", "Fontworks", "the Japanese you learn", "SIL Open Font License 1.1",
                "https://fonts.google.com/specimen/Klee+One"),

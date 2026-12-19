@@ -37,6 +37,19 @@ class Page(unittest.TestCase):
     def test_sensei_can_be_asked_for_a_board_from_the_chat(self):
         self.assertIn('href="#board"', PAGE)
 
+    def test_the_fonts_come_from_the_app_itself(self):
+        self.assertNotIn("fonts.googleapis", PAGE)
+        self.assertIn('href="/static/fonts/fonts.css"', PAGE)
+        fonts = STATIC / "fonts"
+        css = (fonts / "fonts.css").read_text(encoding="utf-8")
+        files = re.findall(r"url\(([^)]+)\)", css)
+        self.assertGreater(len(files), 900)
+        self.assertNotIn("http", css)
+        for name in set(files):
+            self.assertTrue((fonts / name).is_file(), name)
+        for family in {name.split("/")[0] for name in files}:
+            self.assertTrue((fonts / family / "OFL.txt").is_file(), family)  # the licence goes with each font
+
 
 @unittest.skipUnless(NODE, "Node.js isn't installed")
 class Script(unittest.TestCase):

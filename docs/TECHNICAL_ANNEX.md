@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.37 |
+| **Document version** | 1.38 |
 | **Document date** | 18 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -58,6 +58,7 @@
 | 1.35 | 2026-12-18 | Project maintainer | Free kana practice asks by weight instead of at random: every kana in the session comes up once before any comes back, then a right answer halves a kana's weight and a wrong one doubles it (from 0.2 to 8), and the longer one hasn't come up the likelier it gets, so none is left out; a kana not practised yet starts from its review history. The weights stay in the browser (`practice.weights`), so the next session starts where this one ended. A missed kana still comes back a few questions later, but never two such tries in a row, so a run of misses can't keep the others out (before, three missed kana could fill every question). The score line says how many of the session's kana have been seen. Practice only: the review schedule doesn't change. |
 | 1.36 | 2026-12-19 | Project maintainer | The landing page's hero redrawn in the app's own style instead of the painted night sky (stars and cloud bands, `paintSky()`, removed): a card like Today's with the headline, **Start free** and **See plans** on the left, and on the right the five levels as moons along a dotted path, each fuller than the last, from a sliver at N5 to the full moon at N1 (`drawLevelMoons()`, the moon of the name 言月), drawn from the theme's tokens so it follows daylight too, and rising in turn unless the visitor asks for less motion. The README's screenshot retaken. Signed out, the daylight switch sits beside **Sign in** instead of under it. |
 | 1.37 | 2026-12-19 | Project maintainer | Sensei's corrections stay with the reply that made them: `mistakes.message_id` (a new `MIGRATIONS` entry) is the reply's id, `GET /api/chats/{chat_id}` gives each reply the corrections it made that are still in the notebook, and the page shows them in the same card as when the reply came, in the chat and in Talk, whenever a conversation is opened again. Corrections saved before are linked once, when the column is added, to the last reply in their chat written at or before them (each was saved just after its reply). Talk shows the card too instead of a line saying how many were saved. `tests/test_corrections.py`. |
+| 1.38 | 2026-12-19 | Project maintainer | The fonts are served by the app itself instead of Google Fonts (risk S9 closed): Shippori Mincho, Zen Kaku Gothic New, Klee One and Caveat as Google serves them, 981 `woff2` files (21.6 MB) cut by `unicode-range`, so a page downloads only the characters it shows, in `app/static/fonts/` with `fonts.css` and each font's `OFL.txt`; font files are cached for a year (`immutable`), the rest of `/static/` is still revalidated. Visitors' addresses are no longer sent to Google when a page opens: Google Fonts leaves the privacy policy's list of services, and the app works without a connection to Google. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -337,7 +338,6 @@ flowchart LR
 | Ollama | Local service (optional) | Local language models over HTTP on port 11434 (local edition). |
 | VOICEVOX engine | Local child process (optional) | Japanese speech synthesis and accent data over HTTP on port 50021. |
 | Hugging Face Hub | External service | Source of the Whisper model files, downloaded once by faster-whisper on first use. |
-| Google Fonts | External service | Web fonts loaded by `index.html`. |
 
 ### 1.8 Major architectural decisions
 
@@ -383,14 +383,12 @@ flowchart TB
   end
   GEM["generativelanguage.googleapis.com<br/>(Gemini, HTTPS)"]
   HF["huggingface.co<br/>(Whisper model, first use only)"]
-  GF["fonts.googleapis.com"]
   UI -- "HTTP" --> APP
   APP -- "HTTP" --> VV
   APP -- "HTTP" --> OL
   APP --> FS
   APP -- "HTTPS" --> GEM
   APP -. "HTTPS, once" .-> HF
-  UI -. "HTTPS" .-> GF
 ```
 
 ### 2.2 Processes and ports
@@ -649,7 +647,7 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 
 | File | Lines | Role |
 |---|---|---|
-| `app/static/index.html` | 376 | Shell: top bar (with the website's account slot), 25 `<section class="view">` containers, footer; loads Google Fonts and `app.js` |
+| `app/static/index.html` | 376 | Shell: top bar (with the website's account slot), 25 `<section class="view">` containers, footer; loads the fonts (`static/fonts/fonts.css`) and `app.js` |
 | `app/static/app.js` | 6,651 | All behaviour: 183 top-level functions in 33 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
 | `app/static/style.css` | 1,766 | "Quiet study room" theme, night (night, wisteria, seal red, moonlight) and daylight (washi paper, ink, deeper wisteria and seal red, gold moon, `:root[data-theme="daylight"]`), colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
@@ -1781,7 +1779,6 @@ Edition-level permissions are declarative: routes with `dependencies=[Depends(lo
 | Ollama (`OLLAMA_BASE_URL`) | HTTP, OpenAI-compatible, plus `/api/show` | None (placeholder bearer `ollama`) | Local models for Sensei and stories | connect 10 s; read 180 s; `/api/show` 10 s | "Can't reach Ollama. Is it installed and running?" |
 | VOICEVOX engine (`VOICEVOX_URL`) | HTTP JSON + WAV | None (local) | Speech synthesis, accent phrases | `/version` 2 s; `/speakers` 10 s; synthesis 60 s | `503` from the API; browser voice in the page |
 | Hugging Face Hub | HTTPS (inside faster-whisper) | None | Downloads the `small` model into `data/models` on first use | library defaults | Error stored in `speech._state` and shown in the page |
-| Google Fonts | HTTPS from the browser | None | Shippori Mincho, Zen Kaku Gothic New, Klee One | browser | System fallback fonts |
 | Browser Web Speech synthesis | Browser API | — | Fallback Japanese voice | — | Silent if no Japanese voice exists |
 | EDRDG / KanjiVG / VOICEVOX downloads | Manual HTTPS download | — | JMdict, KANJIDIC2, KanjiVG, engine | — | Features report "not installed" |
 
@@ -1825,7 +1822,7 @@ In the local edition every 🎤 uses Whisper, below. On the website (v1.11) the 
 
 ### 8.5 Data exchanged
 
-On the website, Talk recordings are also sent to Gemini to be written down, and the browser's own speech recognition sends the 🎤 buttons' sound to the browser's maker; neither is stored by Kotozuki. Only these data leave the machine: chat history (up to 20 messages) and the system prompt (which includes kana and lesson progress counts) are sent to the chosen LLM provider; story prompts include up to 900 of the learner's known words. Recordings, the database and API keys are never sent to third parties; keys are sent only to their own provider in the `Authorization` header. Google Fonts requests reveal the visitor's IP address to Google.
+On the website, Talk recordings are also sent to Gemini to be written down, and the browser's own speech recognition sends the 🎤 buttons' sound to the browser's maker; neither is stored by Kotozuki. Only these data leave the machine: chat history (up to 20 messages) and the system prompt (which includes kana and lesson progress counts) are sent to the chosen LLM provider; story prompts include up to 900 of the learner's known words. Recordings, the database and API keys are never sent to third parties; keys are sent only to their own provider in the `Authorization` header. The fonts are served by the app itself (v1.38), so opening a page sends nothing to Google.
 
 ## Article 9 — Background Processing and Task Management
 
@@ -2077,7 +2074,7 @@ Counts live in process memory (cleared by a restart, one process assumed). Behin
 | S6 | No audit log or structured security logging | Incidents hard to investigate | Structured logs with learner id and route (Article 14) |
 | S7 | Expired sessions never purged | Table growth | **Fixed in v1.5**: purged when a session starts |
 | S8 | Data at rest unencrypted | Exposure if the server disk is copied | Encrypted volumes; off-site backups are encrypted by restic (AES-256, key from `RESTIC_PASSWORD`) since v1.15 |
-| S9 | Google Fonts loaded from Google | Visitor IPs sent to a third party | Self-host the fonts |
+| S9 | Google Fonts loaded from Google | Visitor IPs sent to a third party | **Fixed in v1.38**: the fonts are served by the app (`app/static/fonts`) |
 | S10 | Session lookup on the event loop | Latency under load | Move to a thread or cache sessions briefly |
 
 ## Article 12 — File and Storage Management
@@ -2124,9 +2121,9 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** 27 test files under `tests/` (279 tests, all passing at v1.37), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
+**Automated tests.** 27 test files under `tests/` (280 tests, all passing at v1.38), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (279 in 27 files, all passing at v1.37).*
+*Table 48 — Automated tests (280 in 27 files, all passing at v1.38).*
 
 | File | Tests | Verifies |
 |---|---|---|
@@ -2154,7 +2151,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 | `tests/test_kana_chart.py` | 3 | The kana chart: sets learned in any order, each kana's record, words with a kana |
 | `tests/test_corrections.py` | 2 | A chat opened again shows each reply's corrections (not once deleted from the notebook); corrections saved before the link find their reply |
 | `tests/test_board.py` | 40 | Whiteboards: the twenty recorded boards pass untouched, the checks, readings from the app (romaji at a small っ), the fix-up round, the route; part of Plus on the website; the sample boards (public, default voice); saved boards (checked again, each learner their own) |
-| `tests/test_page.py` | 10 | The page: every view has its section, `app.js` parses, the whiteboard's voice split between English and Japanese, free practice's picker (every kana once, more of what you miss) (Node.js; skipped without it) |
+| `tests/test_page.py` | 11 | The page: every view has its section, the fonts come from the app with their licences, `app.js` parses, the whiteboard's voice split between English and Japanese, free practice's picker (every kana once, more of what you miss) (Node.js; skipped without it) |
 | `tests/test_evals.py` | 28 | Measuring Sensei: corrections graded by sound from the mistake log as the learner sees the reply, boards drawn, sent back once and judged step by step, the review page (every answered case, escaped, tidied) and its marks read back and compared, only for a saved run, the app's checks on every reply (English, romaji told from glosses), the judge's verdict read safely, a run with stand-in models, the scratch learner, stopping after repeated failures, saving, comparing and regrading runs |
 | `tests/test_annex.py` | 4 | This annex against the code: every API route, page route and file it names, one version |
 
@@ -2416,7 +2413,7 @@ Architecturally, the per-learner database design is expected to carry the websit
 | Language and runtime | Python 3.11+ (developed on 3.12), Windows 11 |
 | Storage | SQLite (Python `sqlite3`), JSON and TSV files |
 | Front end | HTML5, CSS custom properties, vanilla ES2020+ JavaScript, Web Audio, MediaRecorder, Web Speech synthesis, Canvas, SVG |
-| Fonts | Shippori Mincho (headings), Zen Kaku Gothic New (interface), Klee One (Japanese being learned) (Google Fonts) |
+| Fonts | Shippori Mincho (headings), Zen Kaku Gothic New (interface), Klee One (Japanese being learned), Caveat (the whiteboard), served by the app (`app/static/fonts`, OFL) |
 | AI | Google Gemini API (OpenAI-compatible endpoint); Ollama (local) |
 | Speech | VOICEVOX engine (Windows CPU build; 0.26.2 on the development machine); faster-whisper `small` |
 | Tooling | Git, GitHub; `unittest`; content self-checks |

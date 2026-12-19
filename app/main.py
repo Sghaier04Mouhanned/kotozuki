@@ -1,4 +1,5 @@
 import asyncio
+import mimetypes
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -46,7 +47,9 @@ app.add_middleware(edition.LearnerDatabase)
 async def revalidate_ui_files(request, call_next):
     # Without this, browsers keep running an old app.js after an update.
     response = await call_next(request)
-    if request.url.path in ("/", "/sw.js", "/manifest.webmanifest") or request.url.path.startswith("/static/"):
+    if request.url.path.startswith("/static/fonts/") and request.url.path.endswith(".woff2"):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"  # a font file never changes
+    elif request.url.path in ("/", "/sw.js", "/manifest.webmanifest") or request.url.path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
@@ -80,6 +83,7 @@ app.include_router(edition.router)
 app.include_router(auth_api.router)
 app.include_router(billing.router)
 app.include_router(pages.router)  # public kanji and word pages: /kanji, /words
+mimetypes.add_type("font/woff2", ".woff2")  # Windows doesn't know it (app/static/fonts)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 # Added last, so it runs first: other websites' requests are refused before anything else.
 app.add_middleware(security.RequestGuard)

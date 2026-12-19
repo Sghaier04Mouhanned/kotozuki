@@ -93,7 +93,6 @@ We use these services, which handle data only on our behalf:
 | Resend | Sends sign-in emails | Your email address | United States |
 | Polar | Takes payments for Plus | What you give it at checkout | United States |
 | Backblaze | Stores the nightly backups, encrypted so that Backblaze can't read them | Copies of our databases | Netherlands (EU region) |
-| Google Fonts | Serves the page's fonts | Your IP address and browser type, when the page loads | United States |
 
 We use Google's paid Gemini API. Under its terms Google doesn't use what we send to improve its
 products; it may keep it for a limited time to detect abuse. The voices that read Japanese aloud
