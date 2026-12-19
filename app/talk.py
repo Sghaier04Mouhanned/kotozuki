@@ -76,8 +76,10 @@ sentence makes no sense, guess what they meant from the scene, or ask もう一�
 JA: what you say, in Japanese only: no romaji, no English, no brackets, no readings
 EN: the English translation of your JA line
 SAY: one short, natural Japanese sentence the learner could answer with next
-TIP: only when useful, one short English note: a correction of the learner's Japanese, or a \
-phrase for what they tried to say. Leave the line out otherwise.
+TIP: only when useful, one short English note said to the learner as "you": a correction of their \
+Japanese ("For 'I'm fine', say 元気です."), or a phrase for what they tried to say ("Did you mean 好きな食べ物, \
+favourite food?"). Never a note about the learner or the conversation ("Learner said…", "New conversation"), \
+never in brackets. Leave the line out otherwise.
 {corrections}"""
 
 _START = ("[Note from the app, not the learner: the learner has just opened this conversation. "
@@ -117,6 +119,18 @@ def spoken(text: str) -> str:
     return re.sub(r"[*_`#>]", "", text).strip()
 
 
+# Small models sometimes put a note to themselves in TIP instead of a tip for the learner:
+# "(Learner said “…” - unclear. Likely intended to say “…”)", "(New conversation starting)".
+_NOTE = re.compile(r"\blearner\b|\bthe (user|student)\b|\blikely (intended|meant)\b|\bconversation (start|begin)", re.I)
+
+
+def _tip(text: str) -> str:
+    """The TIP line when it speaks to the learner; a note about them, or one wholly in brackets, is left out."""
+    if re.fullmatch(r"[(（\[].*[)）\]]", text, re.S) or _NOTE.search(text):
+        return ""
+    return text
+
+
 def parse(text: str) -> dict:
     """Split a reply into its JA, EN, SAY and TIP parts. A reply without labels is taken as
     all Japanese (small models sometimes forget the format)."""
@@ -131,6 +145,8 @@ def parse(text: str) -> dict:
         value = text[m.end():end].strip().strip("*_ ").strip()
         if key in ("ja", "say"):
             value = spoken(value)
+        elif key == "tip":
+            value = _tip(value)
         if value and not parts[key]:
             parts[key] = value
     if not parts["ja"]:
