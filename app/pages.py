@@ -136,6 +136,7 @@ def page(request: Request, *, title: str, description: str, path: str, body: str
 <meta property="og:description" content="{e(description)}">
 <meta property="og:url" content="{e(canonical)}">
 <meta name="theme-color" content="#111221">
+<script>try {{ if (JSON.parse(localStorage.getItem("theme")) === "daylight") {{ document.documentElement.dataset.theme = "daylight"; document.querySelector('meta[name="theme-color"]').content = "#f3eee3"; }} }} catch {{ /* night */ }}</script>
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">

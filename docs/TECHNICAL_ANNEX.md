@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.39 |
+| **Document version** | 1.40 |
 | **Document date** | 18 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -60,6 +60,7 @@
 | 1.37 | 2026-12-19 | Project maintainer | Sensei's corrections stay with the reply that made them: `mistakes.message_id` (a new `MIGRATIONS` entry) is the reply's id, `GET /api/chats/{chat_id}` gives each reply the corrections it made that are still in the notebook, and the page shows them in the same card as when the reply came, in the chat and in Talk, whenever a conversation is opened again. Corrections saved before are linked once, when the column is added, to the last reply in their chat written at or before them (each was saved just after its reply). Talk shows the card too instead of a line saying how many were saved. `tests/test_corrections.py`. |
 | 1.38 | 2026-12-19 | Project maintainer | The fonts are served by the app itself instead of Google Fonts (risk S9 closed): Shippori Mincho, Zen Kaku Gothic New, Klee One and Caveat as Google serves them, 981 `woff2` files (21.6 MB) cut by `unicode-range`, so a page downloads only the characters it shows, in `app/static/fonts/` with `fonts.css` and each font's `OFL.txt`; font files are cached for a year (`immutable`), the rest of `/static/` is still revalidated. Visitors' addresses are no longer sent to Google when a page opens: Google Fonts leaves the privacy policy's list of services, and the app works without a connection to Google. |
 | 1.39 | 2026-12-19 | Project maintainer | Talk's tips are for the learner, never Sensei's own notes: a small local model (gemma3:4b) wrote notes to itself in `TIP` ("(Learner said “…” - unclear. Likely intended to say “…”)", "(New conversation starting)"), which were shown, said aloud and listed in the summary. The prompt now asks for a tip said to the learner as "you", with two examples, never a note about them and never in brackets, and `talk.parse()` leaves out a tip wholly in brackets or one that speaks of the learner, the user or the conversation starting (`_tip`), so tips already saved are cleaned when shown. `tests/test_talk.py`. |
+| 1.40 | 2026-12-19 | Project maintainer | Daylight on the public kanji, word and grammar pages and on the offline page: they follow the theme chosen in the app, with one line in the head that reads it from the browser (`theme` in local storage) before the page is drawn, and the same washi colours (`pages.css` and `offline.html` set them as tokens, the four colours written in place included). The pages still need no JavaScript: without that line they are night. The primary button on the public pages had light text on light wisteria; its text is now dark ink by night and white by day. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -654,9 +655,9 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 | `app/static/manifest.webmanifest` | 27 | Installing as an app (v1.21): name, colours, icons, shortcuts |
 | `app/static/sw.js` | 37 | Service worker (v1.21): the offline page for page loads that fail; nothing else |
-| `app/static/offline.html` | 66 | The offline page, self-contained (styles and logo inside) |
+| `app/static/offline.html` | 65 | The offline page, self-contained (styles and logo inside), night or daylight as chosen in the app |
 | `app/static/icons/` | — | `icon-192.png`, `icon-512.png`, `maskable-512.png`, `apple-touch-icon.png` (180), from `docs/tools/make_icons.py` |
-| `app/static/pages.css` | 171 | The public kanji, word and grammar pages (v1.19): the same colour tokens, no web fonts |
+| `app/static/pages.css` | 197 | The public kanji, word and grammar pages (v1.19): the same colour tokens, night and daylight (v1.40), no web fonts |
 
 **Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (25 views: home, tutor, talk, board, learn, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits, welcome, privacy, terms, signin, account, about; `account` exists on the website only). On the website, `renderTutor` and `renderTalk` first send a learner who hasn't answered the questionnaire to `#about/tutor` or `#about/talk` (`askAboutYouFirst`); the 👤 button in Sensei's header opens `#about` in both editions. The top bar keeps its links in one row from 1,081 px and uses two rows below (since v1.6; before, the links on the right could spill into the menu at medium widths). Errors in a view are caught by `showError`.
 
@@ -2122,9 +2123,9 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** 28 test files under `tests/` (284 tests, all passing at v1.39), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
+**Automated tests.** 28 test files under `tests/` (284 tests, all passing at v1.40), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (284 in 28 files, all passing at v1.39).*
+*Table 48 — Automated tests (284 in 28 files, all passing at v1.40).*
 
 | File | Tests | Verifies |
 |---|---|---|

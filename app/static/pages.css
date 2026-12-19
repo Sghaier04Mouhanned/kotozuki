@@ -1,5 +1,6 @@
 /* The public kanji and word pages (app/pages.py): the app's "quiet study room" colours (style.css), no
-   web fonts and no scripts, so the pages are light and fast for visitors and search engines. */
+   web fonts and no scripts but the one line that applies the theme chosen in the app (night or daylight),
+   so the pages are light and fast for visitors and search engines. */
 :root {
   color-scheme: dark;
   --bg: #111221;
@@ -14,10 +15,35 @@
   --btn: #bcaaf0;
   --btn-hover: #cbbcf4;
   --btn-border: #bcaaf0;
+  --btn-ink: #17132b;     /* text on the primary button */
+  --stroke-done: #6c6a7a; /* stroke order: the strokes already drawn */
+  --stroke-start: #f28c9b;
+  --study-from: #241d3a;  /* the "study it in Kotozuki" box */
   --radius: 12px;
   --serif: "Shippori Mincho", "Yu Mincho", "Hiragino Mincho ProN", Georgia, serif;
   --jp: "Klee One", "Yu Gothic UI", "Yu Gothic", "Meiryo", "Hiragino Sans", sans-serif;
   --ui: "Zen Kaku Gothic New", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Daylight, as in the app (style.css): washi paper, sumi ink, a deeper wisteria. */
+:root[data-theme="daylight"] {
+  color-scheme: light;
+  --bg: #f3eee3;
+  --surface: #fbf8f1;
+  --surface-2: #ece5d6;
+  --text: #25212f;
+  --muted-page: #5f596b;
+  --muted: #5f596b;
+  --border: rgba(37, 33, 47, .1);
+  --border-strong: rgba(37, 33, 47, .18);
+  --accent: #5f4aa8;
+  --btn: #5f4aa8;
+  --btn-hover: #4f3d93;
+  --btn-border: #5f4aa8;
+  --btn-ink: #ffffff;
+  --stroke-done: #a9a3b3;
+  --stroke-start: #c2432c;
+  --study-from: rgba(95, 74, 168, .1);
 }
 
 * { box-sizing: border-box; }
@@ -63,7 +89,7 @@ main { max-width: 960px; margin: 0 auto; padding: 8px 16px 48px; }
   color: var(--text); background: var(--surface-2); font-weight: 500;
 }
 .btn:hover { text-decoration: none; border-color: var(--btn-border); }
-.btn-primary { background: var(--btn); border-color: var(--btn-border); }
+.btn-primary { background: var(--btn); border-color: var(--btn-border); color: var(--btn-ink); }
 .btn-primary:hover { background: var(--btn-hover); }
 
 .levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; margin-top: 20px; }
@@ -107,9 +133,9 @@ section.entry + section.entry { border-top: 1px solid var(--border); margin-top:
 .strokes figure { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 4px; text-align: center; }
 .strokes svg { width: 100%; height: auto; display: block; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .strokes .grid { stroke: var(--border-strong); stroke-width: .6; stroke-dasharray: 3 3; }
-.strokes .done path { stroke: #6c6a7a; stroke-width: 3.5; }
+.strokes .done path { stroke: var(--stroke-done); stroke-width: 3.5; }
 .strokes .now path { stroke: var(--accent); stroke-width: 4.5; }
-.strokes .now circle { fill: #f28c9b; stroke: none; }
+.strokes .now circle { fill: var(--stroke-start); stroke: none; }
 .strokes figcaption { color: var(--muted); font-size: .75rem; }
 
 .words { list-style: none; padding: 0; margin: 8px 0; border-top: 1px solid var(--border); }
@@ -146,7 +172,7 @@ rt { font-size: .55em; color: var(--muted); }
 
 .study {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-  margin: 32px 0 16px; padding: 18px 20px; background: linear-gradient(135deg, #241d3a, var(--surface));
+  margin: 32px 0 16px; padding: 18px 20px; background: linear-gradient(135deg, var(--study-from), var(--surface));
   border: 1px solid var(--btn-border); border-radius: var(--radius);
 }
 .study p { margin: 0; max-width: 34em; }

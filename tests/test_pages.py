@@ -80,8 +80,12 @@ class Visitors(Base):
                      "/grammar", "/grammar/n4", "/grammar/n4-21"):
             r = self.get(path)
             self.assertEqual(r.headers["cache-control"], pages.CACHE)
-            scripts = re.findall(r"<script([^>]*)>", r.text)
-            self.assertEqual(scripts, [' type="application/ld+json"'], path)  # data for search engines only
+            scripts = re.findall(r"<script([^>]*)>(.*?)</script>", r.text, re.S)
+            # Data for search engines, and the one line that applies the theme chosen in the app (night
+            # without it): nothing on the page needs JavaScript.
+            self.assertEqual([attrs for attrs, _ in scripts], ["", ' type="application/ld+json"'], path)
+            self.assertNotIn("fetch", scripts[0][1])
+            self.assertIn('dataset.theme = "daylight"', scripts[0][1])
             self.assertIn(f'<link rel="canonical" href="{SITE}{quote(unquote(path), safe="/")}">', r.text)
             self.assertIn('<meta name="description"', r.text)
             self.assertNotIn('name="robots"', r.text)
