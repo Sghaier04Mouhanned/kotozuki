@@ -116,13 +116,13 @@ def clean_mistakes(mistakes: list[dict]) -> list[dict]:
     return out
 
 
-def save_mistakes(conn, chat_id: int, mistakes: list[dict]) -> int:
-    """Called by the chat when Sensei corrects the learner."""
+def save_mistakes(conn, chat_id: int, mistakes: list[dict], message_id: int | None = None) -> int:
+    """Called by the chat when Sensei corrects the learner; message_id is the reply that corrected."""
     saved = 0
     for m in clean_mistakes(mistakes):
         cur = conn.execute(
-            "INSERT INTO mistakes (chat_id, wrong, correct, note, created_at) VALUES (?, ?, ?, ?, ?)",
-            (chat_id, m["wrong"], m["correct"], m["note"], time.time()),
+            "INSERT INTO mistakes (chat_id, message_id, wrong, correct, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (chat_id, message_id, m["wrong"], m["correct"], m["note"], time.time()),
         )
         add_card(conn, "mistake", cur.lastrowid)
         saved += 1

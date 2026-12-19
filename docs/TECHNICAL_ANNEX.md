@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.36 |
+| **Document version** | 1.37 |
 | **Document date** | 18 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -57,6 +57,7 @@
 | 1.34 | 2026-12-18 | Project maintainer | Daylight: a light theme beside the night one, switched at the bottom of the sidebar (in the top bar on phones) and kept in the browser (`theme` in local storage, applied by a line in `index.html` before the page is drawn, so it never flashes); washi paper, ink, a deeper wisteria and seal red, the moon in gold; the colours that were written in place are now tokens both themes set. The whiteboard stays a cream board in both. |
 | 1.35 | 2026-12-18 | Project maintainer | Free kana practice asks by weight instead of at random: every kana in the session comes up once before any comes back, then a right answer halves a kana's weight and a wrong one doubles it (from 0.2 to 8), and the longer one hasn't come up the likelier it gets, so none is left out; a kana not practised yet starts from its review history. The weights stay in the browser (`practice.weights`), so the next session starts where this one ended. A missed kana still comes back a few questions later, but never two such tries in a row, so a run of misses can't keep the others out (before, three missed kana could fill every question). The score line says how many of the session's kana have been seen. Practice only: the review schedule doesn't change. |
 | 1.36 | 2026-12-19 | Project maintainer | The landing page's hero redrawn in the app's own style instead of the painted night sky (stars and cloud bands, `paintSky()`, removed): a card like Today's with the headline, **Start free** and **See plans** on the left, and on the right the five levels as moons along a dotted path, each fuller than the last, from a sliver at N5 to the full moon at N1 (`drawLevelMoons()`, the moon of the name 言月), drawn from the theme's tokens so it follows daylight too, and rising in turn unless the visitor asks for less motion. The README's screenshot retaken. Signed out, the daylight switch sits beside **Sign in** instead of under it. |
+| 1.37 | 2026-12-19 | Project maintainer | Sensei's corrections stay with the reply that made them: `mistakes.message_id` (a new `MIGRATIONS` entry) is the reply's id, `GET /api/chats/{chat_id}` gives each reply the corrections it made that are still in the notebook, and the page shows them in the same card as when the reply came, in the chat and in Talk, whenever a conversation is opened again. Corrections saved before are linked once, when the column is added, to the last reply in their chat written at or before them (each was saved just after its reply). Talk shows the card too instead of a line saying how many were saved. `tests/test_corrections.py`. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -1210,6 +1211,7 @@ All primary keys below are `INTEGER PRIMARY KEY AUTOINCREMENT` unless stated oth
 |---|---|---|---|
 | `id` | INTEGER | PK | |
 | `chat_id` | INTEGER | NULL; FK → `chats(id)` ON DELETE SET NULL | Conversation of origin |
+| `message_id` | INTEGER | NULL (added by `MIGRATIONS`, v1.37) | Sensei's reply that made the correction, to show it under that reply again |
 | `wrong` | TEXT | NN (≤ 300 chars enforced in code) | Learner's phrase |
 | `correct` | TEXT | NN (≤ 300) | Corrected phrase |
 | `note` | TEXT | NN DEFAULT `''` (≤ 300) | Short reason |
@@ -1321,7 +1323,7 @@ There is no migration framework. `db.init_db(path)` runs, under a process-wide l
 1. `PRAGMA journal_mode = WAL` (website edition only);
 2. the full `SCHEMA` script (idempotent);
 3. a one-time backfill of `question_attempts` from older result tables when that table did not exist before (`_backfill_attempts`);
-4. each `MIGRATIONS` entry `(table, column, definition)` as `ALTER TABLE … ADD COLUMN` if `PRAGMA table_info` shows the column missing. Current entries: `chats.lesson_id`, `chats.scenario`, `kanji_reviews.source`.
+4. each `MIGRATIONS` entry `(table, column, definition)` as `ALTER TABLE … ADD COLUMN` if `PRAGMA table_info` shows the column missing. Current entries: `chats.lesson_id`, `chats.scenario`, `kanji_reviews.source`, `mistakes.message_id` (when it is added, `_link_mistakes` links corrections saved before to the last reply in their chat written at or before them).
 
 It runs at start-up for the local database, lazily on each website learner's first request (`ready_database`), and after a restore. Migrations are additive only; renames, type changes or drops are not supported by this mechanism.
 
@@ -1424,7 +1426,7 @@ The following tables list all 113 API routes, grouped by domain. "Website" gives
 | POST | `/api/chats` | `create_chat` | New empty chat | Session |
 | GET | `/api/talk/scenarios` | `talk_scenarios` | The 8 Talk scenarios | Session |
 | POST | `/api/talk` | `create_talk` | New Talk chat `{scenario}` (404 if unknown) | Session |
-| GET | `/api/chats/{chat_id}` | `get_chat` | Chat with messages (Talk parts when spoken) | Session |
+| GET | `/api/chats/{chat_id}` | `get_chat` | Chat with messages (Talk parts when spoken; each reply's saved corrections as `mistakes`) | Session |
 | DELETE | `/api/chats/{chat_id}` | `delete_chat` | Delete chat and messages | Session |
 | POST | `/api/chats/{chat_id}/messages` | `post_message` | Send a message and stream Sensei's reply (SSE) | Session |
 | POST | `/api/furigana` | `post_furigana` | Segment any text (≤ 5,000 chars) | Session |
@@ -2122,9 +2124,9 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** 26 test files under `tests/` (277 tests, all passing at v1.36), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
+**Automated tests.** 27 test files under `tests/` (279 tests, all passing at v1.37), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (277 in 26 files, all passing at v1.36).*
+*Table 48 — Automated tests (279 in 27 files, all passing at v1.37).*
 
 | File | Tests | Verifies |
 |---|---|---|
@@ -2150,6 +2152,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 | `tests/test_kana_writing.py` | 5 | Kana stroke order from KanjiVG, and kanji too for the whiteboard |
 | `tests/test_english_voice.py` | 4 | Sensei's English voice with a stand-in model: made once and cached, the learner's voice and speed, Japanese words in romaji, the browser's voice without the files |
 | `tests/test_kana_chart.py` | 3 | The kana chart: sets learned in any order, each kana's record, words with a kana |
+| `tests/test_corrections.py` | 2 | A chat opened again shows each reply's corrections (not once deleted from the notebook); corrections saved before the link find their reply |
 | `tests/test_board.py` | 40 | Whiteboards: the twenty recorded boards pass untouched, the checks, readings from the app (romaji at a small っ), the fix-up round, the route; part of Plus on the website; the sample boards (public, default voice); saved boards (checked again, each learner their own) |
 | `tests/test_page.py` | 10 | The page: every view has its section, `app.js` parses, the whiteboard's voice split between English and Japanese, free practice's picker (every kana once, more of what you miss) (Node.js; skipped without it) |
 | `tests/test_evals.py` | 28 | Measuring Sensei: corrections graded by sound from the mistake log as the learner sees the reply, boards drawn, sent back once and judged step by step, the review page (every answered case, escaped, tidied) and its marks read back and compared, only for a saved run, the app's checks on every reply (English, romaji told from glosses), the judge's verdict read safely, a run with stand-in models, the scratch learner, stopping after repeated failures, saving, comparing and regrading runs |
@@ -2492,7 +2495,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── pages.py                        public kanji, word and grammar pages, sitemap, robots.txt
 │   ├── health_api.py                   /api/health
 │   └── static/            index.html, app.js, style.css, pages.css, logo.svg, manifest.webmanifest, sw.js, offline.html, icons/
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_pages.py, test_install.py, test_annex.py, test_board.py, test_page.py, test_kana_writing.py; support.py; boards.json (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_pages.py, test_install.py, test_annex.py, test_board.py, test_page.py, test_kana_writing.py, test_corrections.py; support.py; boards.json (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

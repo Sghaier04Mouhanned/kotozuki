@@ -4638,6 +4638,8 @@ function messageEl(msg) {
       (msg.warnings || []).map(warningEl),
       jp && el("div", { class: "msg-actions" },
         el("button", { type: "button", onclick: () => speak(jp), title: "Read the Japanese aloud" }, icon("sound"), "Listen")),
+      // Corrections this reply made, when a chat is opened again (a new reply's come with its done event).
+      msg.mistakes?.length ? correctionCard(msg.mistakes, msg.mistakes.length) : null,
     ),
   );
 }
@@ -5202,7 +5204,8 @@ function talkMessageEl(msg) {
       t.say ? hint : "",
       el("div", { class: "msg-actions" },
         el("button", { type: "button", onclick: () => speak(t.ja) }, icon("sound"), "Again"),
-        t.say ? el("button", { type: "button", onclick: () => { hint.hidden = !hint.hidden; } }, icon("hint"), "Hint") : "")));
+        t.say ? el("button", { type: "button", onclick: () => { hint.hidden = !hint.hidden; } }, icon("hint"), "Hint") : ""),
+      msg.mistakes?.length ? correctionCard(msg.mistakes, msg.mistakes.length) : null));
   node.talk = t;
   return node;
 }
@@ -5356,8 +5359,7 @@ async function renderTalkChat(body, id) {
               if (t.tip) queue.addMixed(t.tip);
             }
             if (ev.mistakes_saved) {
-              done.lastChild.append(el("a", { class: "mistake-chip", href: "#notebook" },
-                `${ev.mistakes_saved} mistake${ev.mistakes_saved > 1 ? "s" : ""} saved to your reviews`));
+              done.lastChild.append(correctionCard(ev.mistakes || [], ev.mistakes_saved));
               refreshBadge();
             }
             pending.replaceWith(done);

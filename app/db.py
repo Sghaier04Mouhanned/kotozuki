@@ -218,7 +218,18 @@ MIGRATIONS = [
     ("chats", "lesson_id", "TEXT"),  # practice chats belong to a lesson
     ("chats", "scenario", "TEXT"),  # talk chats (app/talk.py): spoken, in a scene
     ("kanji_reviews", "source", "TEXT NOT NULL DEFAULT 'recall'"),  # 'recall' (self-graded) or 'writing'
+    ("mistakes", "message_id", "INTEGER"),  # Sensei's reply that made the correction, to show it there again
 ]
+
+
+def _link_mistakes(conn) -> None:
+    """Corrections saved before mistakes.message_id: each was saved just after the reply that made it,
+    so it belongs to the last reply in its chat written at or before it."""
+    conn.execute("""UPDATE mistakes SET message_id = (
+                        SELECT m.id FROM chat_messages m
+                        WHERE m.chat_id = mistakes.chat_id AND m.role = 'assistant' AND m.created_at <= mistakes.created_at
+                        ORDER BY m.created_at DESC, m.id DESC LIMIT 1)
+                    WHERE message_id IS NULL AND chat_id IS NOT NULL""")
 
 
 # The database this request reads and writes. The local edition has one (DB_PATH); on the
@@ -287,6 +298,8 @@ def init_db(path: Path | None = None) -> None:
                 existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
                 if column not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+                    if (table, column) == ("mistakes", "message_id"):
+                        _link_mistakes(conn)
             conn.commit()
         finally:
             conn.close()

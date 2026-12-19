@@ -153,10 +153,20 @@ def get_chat(chat_id: int):
         rows = conn.execute(
             "SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY id", (chat_id,)
         ).fetchall()
+        # The corrections each reply made (and that are still in the notebook), shown under it again.
+        corrections: dict[int, list[dict]] = {}
+        for m in conn.execute("SELECT message_id, wrong, correct, note FROM mistakes WHERE chat_id = ? "
+                              "AND message_id IS NOT NULL ORDER BY id", (chat_id,)):
+            corrections.setdefault(m["message_id"], []).append({"wrong": m["wrong"], "correct": m["correct"], "note": m["note"]})
     scenario = talk.SCENARIOS.get(chat["scenario"]) if chat["scenario"] else None
+    messages = []
+    for r in rows:
+        out = _message_out(r, spoken=bool(chat["scenario"]))
+        if r["id"] in corrections:
+            out["mistakes"] = corrections[r["id"]]
+        messages.append(out)
     return {"id": chat["id"], "title": chat["title"], "lesson_id": chat["lesson_id"], "scenario": chat["scenario"],
-            "goal": scenario["goal"] if scenario else None,
-            "messages": [_message_out(r, spoken=bool(chat["scenario"])) for r in rows]}
+            "goal": scenario["goal"] if scenario else None, "messages": messages}
 
 
 @router.delete("/chats/{chat_id}")
@@ -279,7 +289,7 @@ async def post_message(chat_id: int, body: NewMessage):
             learner_text = history[-1]["content"] if history else ""
             corrections = [c for c in corrections if checks.appears_in(str(c.get("wrong", "")), learner_text)]
             corrections = deck_api.clean_mistakes(corrections)
-            mistakes_saved = deck_api.save_mistakes(conn, chat_id, corrections)
+            mistakes_saved = deck_api.save_mistakes(conn, chat_id, corrections, cur.lastrowid)
             row = conn.execute("SELECT * FROM chat_messages WHERE id = ?", (cur.lastrowid,)).fetchone()
         # The corrections go back too, for the page to show them under the reply as the reviews will ask them.
         yield _sse({"type": "done", "message": _message_out(row, spoken), "mistakes_saved": mistakes_saved,
