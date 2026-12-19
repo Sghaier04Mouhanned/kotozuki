@@ -288,26 +288,20 @@
     <!-- SIGN IN (website only) -->
     <!-- WELCOME (the website's landing page for signed-out visitors; the sections are added by app.js) -->
     <section class="view" id="view-welcome" hidden>
-      <div class="hero welcome-hero">
-        <div class="sky-box welcome-sky">
-          <div class="sky" aria-hidden="true">
-            <div class="stars"></div>
-            <div class="cloud-layer layer-back" data-layer="back"></div>
-            <div class="cloud-layer layer-mid" data-layer="mid"></div>
-            <div class="cloud-layer layer-front" data-layer="front"></div>
+      <section class="panel welcome-hero" aria-labelledby="welcome-title">
+        <div class="hero-copy">
+          <p class="welcome-kicker"><span lang="ja">言月</span> Kotozuki · from N5 to N1</p>
+          <h1 class="hero-title" id="welcome-title">Your quiet path to the&nbsp;JLPT</h1>
+          <p class="hero-text">Lessons, reviews, reading and listening from N5 to N1, free. And Sensei, a
+            <span class="underline">patient</span> teacher you can write to or talk with, whenever you want more.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary btn-lg" href="#signin"><span class="arrow">Start free</span></a>
+            <button class="btn btn-lg" type="button" data-scroll-to="pricing">See plans</button>
           </div>
-          <div class="hero-copy">
-            <h1 class="hero-title">Your quiet path to the&nbsp;JLPT</h1>
-            <p class="hero-text">Lessons, reviews, reading and listening from N5 to N1, free. And Sensei, a
-              <span class="underline">patient</span> teacher you can write to or talk with, whenever you want more.</p>
-            <div class="hero-actions">
-              <a class="btn btn-primary" href="#signin"><span class="arrow">Start free</span></a>
-              <button class="btn" type="button" data-scroll-to="pricing">See plans</button>
-            </div>
-            <p class="welcome-note">No password and no card: sign in with a link sent to your email.</p>
-          </div>
+          <p class="welcome-note">No password and no card: sign in with a link sent to your email.</p>
         </div>
-      </div>
+        <svg class="welcome-moons" id="welcome-moons" viewBox="0 0 420 320" aria-hidden="true"></svg>
+      </section>
       <div id="welcome-body"></div>
     </section>
 

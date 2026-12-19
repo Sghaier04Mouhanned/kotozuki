@@ -533,66 +533,6 @@ document.addEventListener("click", e => {
   route();
 });
 
-/* ================= night sky (decorative, the website's landing page) ================= */
-
-// Small seeded random so the sky looks the same on every visit.
-function seeded(seed) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-// One cloud band as SVG: puffs repeated across two widths so the CSS drift can
-// loop seamlessly; a turbulence filter roughens the edges like brush strokes.
-function cloudBand(name, seed, { base, light, puffs, top }, id = `paint-${name}`) {
-  const rnd = seeded(seed);
-  const shapes = [];
-  for (let i = 0; i < puffs; i++) {
-    const cx = rnd() * 1000, cy = top + rnd() * (300 - top) * 0.7;
-    const rx = 70 + rnd() * 170, ry = 28 + rnd() * 55;
-    for (const shift of [0, 1000]) {
-      shapes.push(`<ellipse cx="${(cx + shift).toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="${base}"/>`);
-      shapes.push(`<ellipse cx="${(cx + shift - rx * 0.15).toFixed(1)}" cy="${(cy - ry * 0.35).toFixed(1)}" rx="${(rx * 0.55).toFixed(1)}" ry="${(ry * 0.45).toFixed(1)}" fill="${light}" opacity=".55"/>`);
-    }
-  }
-  return `<svg viewBox="0 0 2000 300" preserveAspectRatio="none" focusable="false">
-    <defs><filter id="${id}" x="-5%" y="-20%" width="110%" height="140%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.009 0.035" numOctaves="3" seed="${seed}"/>
-      <feDisplacementMap in="SourceGraphic" scale="34"/>
-      <feGaussianBlur stdDeviation="2.2"/>
-    </filter></defs>
-    <g filter="url(#${id})">${shapes.join("")}<rect x="0" y="${top + 120}" width="2000" height="${300 - top - 120}" fill="${base}"/></g>
-  </svg>`;
-}
-
-// Paints the night sky of the website's landing page once.
-function paintSky() {
-  const layers = {
-    back: { base: "#4e5d8c", light: "#6f7fb3", puffs: 16, top: 40 },   // slate blue
-    mid: { base: "#6b5a9e", light: "#9481c4", puffs: 14, top: 90 },    // muted violet
-    front: { base: "#b47f9f", light: "#dcaac3", puffs: 12, top: 150 }, // dusty pink
-  };
-  document.querySelectorAll(".sky").forEach((sky, n) => {
-    const stars = sky.querySelector(".stars");
-    if (!stars || stars.childElementCount) return;
-    const rnd = seeded(7);
-    for (let i = 0; i < 110; i++) {
-      const size = rnd() < 0.85 ? 1 + rnd() * 1.2 : 2 + rnd() * 1.2;
-      stars.append(el("span", { class: "star", style:
-        `left:${(rnd() * 100).toFixed(2)}%;top:${(rnd() * 100).toFixed(2)}%;width:${size.toFixed(1)}px;height:${size.toFixed(1)}px;` +
-        `--o:${(0.35 + rnd() * 0.6).toFixed(2)};--t:${(3 + rnd() * 5).toFixed(1)}s;--d:${(-rnd() * 8).toFixed(1)}s` }));
-    }
-    // Filter ids are per sky: a sky in a hidden view can't lend its filters to a visible one.
-    sky.querySelectorAll(".cloud-layer").forEach((node, i) => {
-      const name = node.dataset.layer;
-      node.innerHTML = cloudBand(name, 11 + i * 17, layers[name], `paint-${name}-${n}`);
-    });
-  });
-}
-
 // Fade sections up as they scroll into view (skipped for reduced motion).
 const revealObserver = "IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches
   ? new IntersectionObserver(entries => entries.forEach(entry => {
@@ -6667,8 +6607,34 @@ document.addEventListener("click", e => {
   if (button) document.getElementById(button.dataset.scrollTo)?.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
+// The landing page's picture: the five levels as moons along a dotted path, each fuller than the
+// last, from a sliver at N5 to the full moon at N1 (the moon of the name, 言月).
+function drawLevelMoons() {
+  const svg = $("#welcome-moons");
+  if (!svg || svg.childElementCount) return;
+  const ns = "http://www.w3.org/2000/svg";
+  const node = (name, attrs, text) => {
+    const n = document.createElementNS(ns, name);
+    Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v));
+    if (text) n.textContent = text;
+    return n;
+  };
+  const [p0, p1, p2, p3] = [[40, 258], [170, 258], [262, 186], [350, 84]];
+  const at = t => [0, 1].map(k => (1 - t) ** 3 * p0[k] + 3 * (1 - t) ** 2 * t * p1[k] + 3 * (1 - t) * t ** 2 * p2[k] + t ** 3 * p3[k]);
+  svg.append(node("path", { class: "moons-path", d: `M${p0}C${p1} ${p2} ${p3}` }));
+  ["N5", "N4", "N3", "N2", "N1"].forEach((level, i) => {
+    const [x, y] = at(i / 4), r = 16 + i * 8, f = [0.12, 0.3, 0.5, 0.75, 1][i];
+    const g = node("g", { class: `moons-level${i === 4 ? " last" : ""}`, style: `--i:${i}` });
+    if (i === 4) g.append(node("circle", { class: "moons-ring", cx: x, cy: y, r: r + 11 }));
+    g.append(node("circle", { class: "moon-dark", cx: x, cy: y, r }),
+      node("path", { class: "moon-lit", d: moonPath(x, y, r, f) }),
+      node("text", { class: "moons-label", x, y: y + r + (i === 4 ? 32 : 20), "text-anchor": "middle" }, level));
+    svg.append(g);
+  });
+}
+
 async function renderWelcome() {
-  paintSky();
+  drawLevelMoons();
   welcomeData ||= await api.get("/api/welcome");
   const { counts: n, plans, prices, source, checkout } = welcomeData;
   const price = prices.plus;

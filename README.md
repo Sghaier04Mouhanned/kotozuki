@@ -4,7 +4,7 @@ Kotozuki (言月, "word moon") is a Japanese tutor that runs in the browser, bui
 from zero to passing the JLPT (N5, then N4, N3, N2 and N1), powered by a free AI API or a
 local model.
 
-![The landing page: "Your quiet path to the JLPT" over a night sky](docs/screenshots/landing.png)
+![The landing page: "Your quiet path to the JLPT" beside five moons, N5 to N1](docs/screenshots/landing.png)
 
 There are two ways to use it:
 
