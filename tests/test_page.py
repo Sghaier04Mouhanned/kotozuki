@@ -92,6 +92,29 @@ class Script(unittest.TestCase):
                          [["ja", "たことがある"], ["en", "means 'have done'."]])
         self.assertEqual(self.runs("「」 …"), [])
 
+    def test_the_board_puts_notes_beside_their_line(self):
+        """The sample boards laid out: rows down the board, notes, kanji and short pitches on the right."""
+        samples = json.loads((STATIC.parent / "board_samples.json").read_text(encoding="utf-8"))["samples"]
+        code = SCRIPT[SCRIPT.index("const BOARD_SIDE"):SCRIPT.index("// Puts what a step drew")] + f"""
+const samples = {json.dumps({s["id"]: s["board"]["steps"] for s in samples}, ensure_ascii=False)};
+const out = {{}};
+for (const [id, steps] of Object.entries(samples)) {{
+  const {{ place }} = boardLayout(steps);
+  out[id] = steps.map((s, i) => place[i] ? `${{s.do}} ${{place[i].row}}${{place[i].side ? " beside" : ""}}` : null).filter(Boolean);
+}}
+console.log(JSON.stringify(out));"""
+        layout = json.loads(node(code))
+        self.assertEqual(layout["wa-ga"], ["write 0", "note 0 beside", "write 1", "note 1 beside"])
+        self.assertEqual(layout["kanji-you"], ["kanji 0", "note 0 beside", "write 1", "note 1 beside"])
+        self.assertEqual(layout["hashi-hashi"], ["write 0", "pitch 0 beside", "write 1", "pitch 1 beside", "note 1 beside"])
+        self.assertEqual(layout["kore-sore-are"], ["write 0", "write 1", "write 2", "table 3"])
+        steps = [{"do": "write", "ja": "a"}, {"do": "note", "text": "Compare:"}, {"do": "note", "text": "one"},
+                 {"do": "note", "text": "two"}, {"do": "note", "text": "three"}]
+        code = SCRIPT[SCRIPT.index("const BOARD_SIDE"):SCRIPT.index("// Puts what a step drew")] +             f"console.log(JSON.stringify(boardLayout({json.dumps(steps)}).place));"
+        self.assertEqual(json.loads(node(code)), [  # an introduction gets its own row; two at most beside a row
+            {"row": 0, "side": False}, {"row": 1, "side": False}, {"row": 1, "side": True},
+            {"row": 1, "side": True}, {"row": 2, "side": False}])
+
     def practice(self, steps: str) -> dict:
         """Run free practice's picker over ten kana (a, i, … ko) with a fixed random sequence."""
         start, end = SCRIPT.index("const PRACTICE_WEIGHT"), SCRIPT.index("function runPractice")

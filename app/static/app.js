@@ -5969,6 +5969,44 @@ async function handwrite(box, jp, ms) {
   ink.remove();
 }
 
+// Where each step goes, worked out before anything is drawn (so a line that will have a note beside
+// it is written narrower from the start), as on a real board: rows down the board, each with its
+// main thing (a line, a table, …) and, on the right, up to two things about it (a note, a kanji, a
+// short word's pitch). A note that introduces what follows (ending in ":" or "?"), anything before
+// the first row and anything with no room left beside the last row get a row of their own.
+const BOARD_SIDE = 2;
+function boardLayout(steps) {
+  const place = [], sides = [];  // place[i]: {row, side} for each step that adds something; sides[row]: how many beside it
+  let row = -1;
+  steps.forEach((s, i) => {
+    if (!["write", "note", "table", "kanji", "pitch"].includes(s.do)) return;
+    const aside = s.do === "kanji" || (s.do === "pitch" && [...s.ja].length <= 5)
+      || (s.do === "note" && !/[:?：？]\s*$/.test(s.text));
+    if (aside && row >= 0 && sides[row] < BOARD_SIDE) {
+      sides[row]++;
+      place[i] = { row, side: true };
+    } else {
+      sides[++row] = 0;
+      place[i] = { row, side: false };
+    }
+  });
+  return { place, sides };
+}
+
+// Puts what a step drew in its place on the board (boardLayout).
+function boardPut(surface, state, step, node) {
+  const at = state.layout.place[state.steps.indexOf(step)];
+  if (!at) { surface.append(node); return; }
+  let row = state.rows.get(at.row);
+  if (!row) {
+    const beside = state.layout.sides[at.row] > 0;
+    row = { main: el("div", { class: "board-main" }), side: beside ? el("div", { class: "board-side" }) : null };
+    state.rows.set(at.row, row);
+    surface.append(el("div", { class: `board-row${beside ? " with-side" : ""}` }, row.main, row.side || ""));
+  }
+  (at.side ? row.side : row.main).append(node);
+}
+
 // What one step adds to the board. Returns a promise that resolves when its drawing has finished.
 function drawStep(surface, state, step, animate) {
   if (step.do === "write") {
@@ -5984,7 +6022,7 @@ function drawStep(surface, state, step, animate) {
       step.en ? el("div", { class: "board-en" }, step.en) : "",
       overlay);
     state.lines.set(step.id, { box, jp, overlay, marks: [] });
-    surface.append(box);
+    boardPut(surface, state, step, box);
     fitLine(jp);
     if (!animate) return Promise.resolve();
     const rest = [...box.children].filter(n => n.classList.contains("board-romaji") || n.classList.contains("board-en"));
@@ -6002,7 +6040,7 @@ function drawStep(surface, state, step, animate) {
   }
   if (step.do === "note") {
     const note = richEl("div", { class: "board-note" }, step.segments || [{ t: step.text }]);
-    surface.append(note);
+    boardPut(surface, state, step, note);
     return animate ? writeOn(note, Math.min(2200, 300 + step.text.length * 28) / voiceRate) : Promise.resolve();
   }
   if (step.do === "table") {
@@ -6010,7 +6048,7 @@ function drawStep(surface, state, step, animate) {
     const table = el("table", { class: "board-table" },
       el("thead", {}, el("tr", {}, step.head.map(h => el("th", {}, h)))), body);
     state.tables.set(step.id, body);
-    surface.append(el("div", { class: "board-table-wrap" }, table));
+    boardPut(surface, state, step, el("div", { class: "board-table-wrap" }, table));
     return animate ? fadeIn(table) : Promise.resolve();
   }
   if (step.do === "row") {
@@ -6033,7 +6071,7 @@ function drawStep(surface, state, step, animate) {
         step.meanings?.length ? el("div", {}, step.meanings.join(", ")) : "",
         readings.map(([what, r]) => el("div", { class: "muted" }, `${what}: `, el("span", { lang: "ja" }, r.slice(0, 4).join("、")))),
         el("div", { class: "muted" }, `${step.strokes.length} strokes${step.level ? ` · ${step.level}` : ""}`)));
-    surface.append(box);
+    boardPut(surface, state, step, box);
     return animate ? diagram.play() : Promise.resolve();
   }
   if (step.do === "pitch") {
@@ -6041,7 +6079,7 @@ function drawStep(surface, state, step, animate) {
     const box = el("div", { class: "board-pitch" },
       el("div", { class: "board-pitch-word" }, richEl("div", { lang: "ja" }, step.segments || [{ t: step.ja }]), speakButton(step.ja)),
       chart || el("p", { class: "muted" }, "The pitch drawing needs the voice engine, which isn't running. Listen with the sound button."));
-    surface.append(box);
+    boardPut(surface, state, step, box);
     return animate && chart ? drawPitchIn(chart) : Promise.resolve();
   }
   return Promise.resolve();
@@ -6072,7 +6110,7 @@ function prefetchRuns(runs) {
 // options, play and replay), what's drawn, Sensei's words as subtitles, and `footer` (the page's
 // ask bar) at the bottom. onEnd runs when the board has played to its last step.
 function boardPlayer(board, { keys = true, footer = null, extras = [], onEnd = null } = {}) {
-  const steps = board.steps;
+  const steps = board.steps, layout = boardLayout(steps);
   const surface = el("div", { class: "board-surface" });
   const caption = el("p", { class: "board-caption", "aria-live": "polite" });
   const count = el("span", { class: "board-count" });
@@ -6150,7 +6188,7 @@ function boardPlayer(board, { keys = true, footer = null, extras = [], onEnd = n
   let state = null;
 
   function render(upTo) {
-    state = { steps, lines: new Map(), tables: new Map() };
+    state = { steps, layout, rows: new Map(), lines: new Map(), tables: new Map() };
     surface.replaceChildren();
     for (const step of steps.slice(0, upTo)) drawStep(surface, state, step, false);
   }

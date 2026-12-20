@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.40 |
+| **Document version** | 1.41 |
 | **Document date** | 18 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -61,6 +61,7 @@
 | 1.38 | 2026-12-19 | Project maintainer | The fonts are served by the app itself instead of Google Fonts (risk S9 closed): Shippori Mincho, Zen Kaku Gothic New, Klee One and Caveat as Google serves them, 981 `woff2` files (21.6 MB) cut by `unicode-range`, so a page downloads only the characters it shows, in `app/static/fonts/` with `fonts.css` and each font's `OFL.txt`; font files are cached for a year (`immutable`), the rest of `/static/` is still revalidated. Visitors' addresses are no longer sent to Google when a page opens: Google Fonts leaves the privacy policy's list of services, and the app works without a connection to Google. |
 | 1.39 | 2026-12-19 | Project maintainer | Talk's tips are for the learner, never Sensei's own notes: a small local model (gemma3:4b) wrote notes to itself in `TIP` ("(Learner said “…” - unclear. Likely intended to say “…”)", "(New conversation starting)"), which were shown, said aloud and listed in the summary. The prompt now asks for a tip said to the learner as "you", with two examples, never a note about them and never in brackets, and `talk.parse()` leaves out a tip wholly in brackets or one that speaks of the learner, the user or the conversation starting (`_tip`), so tips already saved are cleaned when shown. `tests/test_talk.py`. |
 | 1.40 | 2026-12-19 | Project maintainer | Daylight on the public kanji, word and grammar pages and on the offline page: they follow the theme chosen in the app, with one line in the head that reads it from the browser (`theme` in local storage) before the page is drawn, and the same washi colours (`pages.css` and `offline.html` set them as tokens, the four colours written in place included). The pages still need no JavaScript: without that line they are night. The primary button on the public pages had light text on light wisteria; its text is now dark ink by night and white by day. |
+| 1.41 | 2026-12-20 | Project maintainer | Sensei's whiteboard laid out as a real board (Article 4.14): what Sensei notes about a line goes beside it, on the right, instead of under everything. The page works out each step's place before drawing (`boardLayout` in `app.js`): rows down the board, each with its line or table and up to two things about it (a note, a kanji, a short word's pitch); a note that introduces what follows (ending in ":" or "?") gets its own row. Nothing changes in the board format, so boards from any model, the sample boards and saved boards all get it. On a narrow board the notes go under their line. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -650,8 +651,8 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 | File | Lines | Role |
 |---|---|---|
 | `app/static/index.html` | 376 | Shell: top bar (with the website's account slot), 25 `<section class="view">` containers, footer; loads the fonts (`static/fonts/fonts.css`) and `app.js` |
-| `app/static/app.js` | 6,651 | All behaviour: 183 top-level functions in 33 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
-| `app/static/style.css` | 1,766 | "Quiet study room" theme, night (night, wisteria, seal red, moonlight) and daylight (washi paper, ink, deeper wisteria and seal red, gold moon, `:root[data-theme="daylight"]`), colour tokens on `:root`; contrast ratios documented in comments |
+| `app/static/app.js` | 7,347 | All behaviour: 206 top-level functions in 33 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
+| `app/static/style.css` | 1,732 | "Quiet study room" theme, night (night, wisteria, seal red, moonlight) and daylight (washi paper, ink, deeper wisteria and seal red, gold moon, `:root[data-theme="daylight"]`), colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 | `app/static/manifest.webmanifest` | 27 | Installing as an app (v1.21): name, colours, icons, shortcuts |
 | `app/static/sw.js` | 37 | Service worker (v1.21): the offline page for page loads that fail; nothing else |
@@ -974,6 +975,7 @@ The learner asks a question ("why は and not が here?", "how do I write 曜?")
 - `write`: the line is written on from left to right (a clip-path animation), with the app's furigana, then its romaji and English; each character is its own `<span data-c>`, so circles and arrows find it by the offsets the server computed, and words open the dictionary popup as in the chat; 🔊 reads the line;
 - `circle` and `arrow`: SVG over the line, drawn with a stroke-dash animation around or between the characters (furigana included), with their label under the circle or over the arrow; a label that would touch another moves a row down; both are placed again when the board's width changes or furigana is switched;
 - `note`: written on like a line; `table` appears empty and each `row` is written into it;
+- where each goes (v1.41, `boardLayout`): rows down the board, each with its line or table and, on its right, up to two things about it (a note, slightly tilted as by hand, a kanji, the pitch of a word of five characters or fewer); a note ending in ":" or "?" introduces what follows and gets its own row, as does anything before the first row or with no room left beside the last; the places are worked out before anything is drawn, so a line that will have a note beside it is written narrower from the start; on a board narrower than 44rem (a container query) the notes go under their line;
 - `kanji`: the stroke-order diagram of the kanji pages (`strokeDiagram`), animated stroke by stroke with numbers, beside its meanings, on and kun readings, stroke count and level; ↻ draws it again;
 - `pitch`: pitch practice's chart (`pitchChart`): the engine's melody, then the dictionary's high/low line, drawn in; after Sensei's line the word itself is said, to hear the pattern drawn; without the engine, a sentence says so and 🔊 still plays the word.
 
@@ -2123,9 +2125,9 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** 28 test files under `tests/` (284 tests, all passing at v1.40), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
+**Automated tests.** 28 test files under `tests/` (285 tests, all passing at v1.41), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (284 in 28 files, all passing at v1.40).*
+*Table 48 — Automated tests (285 in 28 files, all passing at v1.41).*
 
 | File | Tests | Verifies |
 |---|---|---|
@@ -2154,7 +2156,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 | `tests/test_talk.py` | 4 | Talk's tips: one for the learner is kept, a note about them (as gemma3:4b wrote them) is left out, the rest of the reply unchanged, the prompt's rule |
 | `tests/test_corrections.py` | 2 | A chat opened again shows each reply's corrections (not once deleted from the notebook); corrections saved before the link find their reply |
 | `tests/test_board.py` | 40 | Whiteboards: the twenty recorded boards pass untouched, the checks, readings from the app (romaji at a small っ), the fix-up round, the route; part of Plus on the website; the sample boards (public, default voice); saved boards (checked again, each learner their own) |
-| `tests/test_page.py` | 11 | The page: every view has its section, the fonts come from the app with their licences, `app.js` parses, the whiteboard's voice split between English and Japanese, free practice's picker (every kana once, more of what you miss) (Node.js; skipped without it) |
+| `tests/test_page.py` | 12 | The page: every view has its section, the fonts come from the app with their licences, `app.js` parses, the whiteboard's voice split between English and Japanese and its layout (notes beside their line), free practice's picker (every kana once, more of what you miss) (Node.js; skipped without it) |
 | `tests/test_evals.py` | 28 | Measuring Sensei: corrections graded by sound from the mistake log as the learner sees the reply, boards drawn, sent back once and judged step by step, the review page (every answered case, escaped, tidied) and its marks read back and compared, only for a saved run, the app's checks on every reply (English, romaji told from glosses), the judge's verdict read safely, a run with stand-in models, the scratch learner, stopping after repeated failures, saving, comparing and regrading runs |
 | `tests/test_annex.py` | 4 | This annex against the code: every API route, page route and file it names, one version |
 
