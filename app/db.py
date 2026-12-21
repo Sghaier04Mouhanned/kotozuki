@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -79,10 +80,12 @@ CREATE TABLE IF NOT EXISTS mistakes (
     created_at  REAL    NOT NULL
 );
 
--- Spaced-repetition cards for vocab and mistakes (kana have their own table).
+-- Spaced-repetition cards for vocab and mistakes (kana have their own table). A saved word has a
+-- 'vocab' card (the word, for its meaning) and, once that one is known, a 'recall' card (the
+-- meaning, for the word); both have the word's vocab id as ref_id.
 CREATE TABLE IF NOT EXISTS deck_cards (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind        TEXT    NOT NULL CHECK (kind IN ('vocab', 'mistake')),
+    kind        TEXT    NOT NULL CHECK (kind IN ('vocab', 'mistake', 'recall')),
     ref_id      INTEGER NOT NULL,
     state       INTEGER NOT NULL,
     stability   REAL,
@@ -232,6 +235,31 @@ def _link_mistakes(conn) -> None:
                     WHERE message_id IS NULL AND chat_id IS NOT NULL""")
 
 
+def _allow_recall_cards(conn) -> None:
+    """deck_cards made before 'recall' cards: SQLite can't change a CHECK, so the table is made
+    again with the same rows and ids (deck_reviews points at them), as SQLite's documentation
+    describes; foreign keys are off meanwhile, or dropping the old table would delete the reviews."""
+    made = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'deck_cards'").fetchone()[0]
+    if "'recall'" in made:
+        return
+    columns = re.search(r"CREATE TABLE IF NOT EXISTS deck_cards \((.*?)\n\);", SCHEMA, re.S).group(1)
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.executescript(f"""BEGIN;
+            CREATE TABLE deck_cards_new ({columns});
+            INSERT INTO deck_cards_new (id, kind, ref_id, state, stability, due_ts, fsrs, created_at)
+                SELECT id, kind, ref_id, state, stability, due_ts, fsrs, created_at FROM deck_cards;
+            DROP TABLE deck_cards;
+            ALTER TABLE deck_cards_new RENAME TO deck_cards;
+            CREATE INDEX IF NOT EXISTS idx_deck_cards_due ON deck_cards (due_ts);
+            COMMIT;""")
+    except sqlite3.Error:
+        conn.rollback()  # the old table stays as it was
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
 # The database this request reads and writes. The local edition has one (DB_PATH); on the
 # website each request runs against the signed-in learner's own file (app/edition.py).
 _database: ContextVar[Path | None] = ContextVar("database", default=None)
@@ -301,6 +329,7 @@ def init_db(path: Path | None = None) -> None:
                     if (table, column) == ("mistakes", "message_id"):
                         _link_mistakes(conn)
             conn.commit()
+            _allow_recall_cards(conn)
         finally:
             conn.close()
         _ready.add(path)

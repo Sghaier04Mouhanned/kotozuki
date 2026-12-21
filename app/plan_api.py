@@ -11,6 +11,7 @@ from fastapi import APIRouter
 
 from . import kana, lessons, listening, llm, reading, story
 from .db import connect, get_setting, set_setting
+from .deck_api import add_recall_cards
 from .missed_api import missed
 
 router = APIRouter(prefix="/api/plan", tags=["plan"])
@@ -55,7 +56,9 @@ def plan(conn) -> dict:
     now, today = time.time(), _start_of_today()
     steps = []
 
-    # 1. Reviews: everything in the Review tab.
+    # 1. Reviews: everything in the Review tab (with today's recall cards, as the Review tab adds them).
+    add_recall_cards(conn)
+    now = time.time()  # after them: they're due from the moment they're added
     due, cards, reviewed = conn.execute(
         """SELECT (SELECT COUNT(*) FROM kana_cards WHERE due_ts <= :now)
                 + (SELECT COUNT(*) FROM deck_cards WHERE due_ts <= :now)

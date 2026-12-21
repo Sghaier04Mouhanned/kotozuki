@@ -1497,6 +1497,23 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .fix { font-family: var(--jp); }
 .fix .old { color: var(--bad); text-decoration: line-through; text-decoration-thickness: 1px; }
 .fix .new { color: var(--ok); }
+/* your version of a correction against Sensei's: struck = not in it, underlined = missing from yours */
+.fix-diff { font-family: var(--jp); font-size: 1.3rem; line-height: 1.8; overflow-wrap: anywhere; }
+.fix-diff del { color: var(--bad); text-decoration-color: var(--seal); text-decoration-thickness: 2px; }
+.fix-diff ins, .fix-diff-key ins { color: var(--ok); text-decoration: underline 2px; text-underline-offset: 4px; }
+.fix-diff-key { font-size: .8rem; }
+.fix-diff-key del { color: var(--bad); }
+
+/* the end of a review session: what was missed */
+.missed-review { width: min(32rem, 100%); margin: 1rem auto; text-align: left; }
+.missed-review h3 { font-size: 1rem; margin: 0 0 .4rem; }
+.missed-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.missed-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto; gap: .75rem; align-items: center;
+  padding: .45rem 0; border-bottom: 1px solid var(--border); }
+.missed-ask:lang(ja), .missed-answer:lang(ja) { font-family: var(--jp); font-size: 1.15rem; }
+.missed-ask { overflow-wrap: anywhere; }
+.missed-answer { color: var(--ok); overflow-wrap: anywhere; }
+.missed-list .speak { width: 2rem; height: 2rem; font-size: .9rem; }
 
 /* self-graded review buttons */
 .grade-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; width: min(26rem, 100%); margin-top: 1rem; }

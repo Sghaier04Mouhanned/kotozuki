@@ -140,6 +140,68 @@ def same_reading(kana_text: str, romaji: str) -> bool:
     return expected is not None and _canonical(expected, strict=True) == _canonical(romaji, strict=True)
 
 
+def reading_answer(reading: str, answer: str, word: str = "") -> bool:
+    """Is a typed answer this word? In romaji (as strict as same_reading), in kana, or the word
+    itself as written (a Japanese keyboard turns たべる into 食べる)."""
+    answer = re.sub(r"[\s　]+", "", answer)
+    if not answer:
+        return False
+    if answer in (word, reading):
+        return True
+    if re.fullmatch(f"[{_KANA}]+", answer):
+        answer = kana_to_romaji(answer) or ""
+    reading = reading.strip("～")  # ～円 is read en
+    # A final は is the particle, read wa: こんにちは is konnichiwa (and こんにちわ is a common spelling).
+    spoken = [reading] + ([reading[:-1] + "わ"] if reading.endswith("は") else [])
+    return any(same_reading(r, answer) for r in spoken)
+
+
+# What a corrected sentence may change without changing anything (a small model "corrected" 。 to ？).
+# The long-vowel mark ー isn't in it: コヒー → コーヒー is a real fix.
+NOT_A_FIX = re.compile(r"[\s。、．，,.！？!?「」『』\"'“”‘’・…-]+")
+_JAPANESE = re.compile(r"[぀-ヿ㐀-鿿々]")
+_KANJI = re.compile(r"[㐀-鿿々]")
+
+
+def same_sentence(answer: str, correct: str) -> str:
+    """How a learner's corrected sentence compares with the right version: "same" (punctuation and
+    spaces aside), "same sounds" (kana where it has kanji, or romaji with the same sounds) or
+    "different". Kanji the right version doesn't have make it different, even when they sound the
+    same: choosing the right kanji can be the fix."""
+    a, c = NOT_A_FIX.sub("", answer), NOT_A_FIX.sub("", correct)
+    if not a:
+        return "different"
+    if a == c:
+        return "same"
+    if not _JAPANESE.search(a):
+        return "same sounds" if transcribed(answer, correct) else "different"
+    if set(_KANJI.findall(a)) <= set(_KANJI.findall(c)):
+        from .speech import _reading  # the analyzer, loaded only when needed
+        if _reading(a) == _reading(c):
+            return "same sounds"
+    return "different"
+
+
+def sentence_diff(answer: str, correct: str) -> list[list[str]]:
+    """A learner's corrected sentence against the right version, character by character:
+    [["same", "私"], ["extra", "わ"], ["missing", "は"], ...]: "extra" is only in the answer,
+    "missing" only in the right version; punctuation and spaces are left out, as they don't count.
+    Empty when the answer isn't in Japanese script."""
+    a, c = NOT_A_FIX.sub("", answer), NOT_A_FIX.sub("", correct)
+    if not _JAPANESE.search(a):
+        return []
+    out = []
+    for tag, i1, i2, j1, j2 in SequenceMatcher(None, a, c, autojunk=False).get_opcodes():
+        if tag == "equal":
+            out.append(["same", a[i1:i2]])
+            continue
+        if i2 > i1:
+            out.append(["extra", a[i1:i2]])
+        if j2 > j1:
+            out.append(["missing", c[j1:j2]])
+    return out
+
+
 def _spaced_like(expected: str, written: str) -> str:
     """Copy the word breaks of `written` onto `expected` so the two line up:
     ("watashihagaishaindesu", "watashi wa kaishain desu") -> "watashi wa gaishain desu"."""

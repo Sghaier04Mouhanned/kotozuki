@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from . import kana, kanji, srs, words
 from .db import connect
+from .deck_api import add_recall_cards
 
 router = APIRouter(prefix="/api/kana", tags=["kana"])
 
@@ -199,11 +200,18 @@ def get_stats():
             total = sum(len(g["items"]) for g in kana.groups(script))
             per_script[script] = {**counts, "unlocked": len(rows), "total": total}
 
-        # Due counts cover everything in the Review tab: kana, words and mistakes.
+        # Due counts cover everything in the Review tab: kana, words (both ways), mistakes and kanji.
+        add_recall_cards(conn)
+        now = time.time()  # after them: they're due from the moment they're added
         due_count = conn.execute(
             """SELECT (SELECT COUNT(*) FROM kana_cards WHERE due_ts <= :now)
                     + (SELECT COUNT(*) FROM deck_cards WHERE due_ts <= :now)
                     + (SELECT COUNT(*) FROM kanji_cards WHERE due_ts <= :now)""", {"now": now}
+        ).fetchone()[0]
+        due_next_day = conn.execute(
+            """SELECT (SELECT COUNT(*) FROM kana_cards WHERE due_ts <= :day)
+                    + (SELECT COUNT(*) FROM deck_cards WHERE due_ts <= :day)
+                    + (SELECT COUNT(*) FROM kanji_cards WHERE due_ts <= :day)""", {"day": now + 86400}
         ).fetchone()[0]
         next_due = conn.execute(
             """SELECT MIN(t) FROM (SELECT MIN(due_ts) AS t FROM kana_cards WHERE due_ts > :now
@@ -229,6 +237,7 @@ def get_stats():
     return {
         "scripts": per_script,
         "due_count": due_count,
+        "due_next_day": due_next_day,  # due now or within 24 hours
         "next_due": next_due,
         "reviews_today": reviews_today,
         "accuracy_today": round(correct_today / reviews_today, 3) if reviews_today else None,

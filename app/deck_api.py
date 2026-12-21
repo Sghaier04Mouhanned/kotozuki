@@ -1,7 +1,7 @@
 """Dictionary lookups, the learner's saved words and mistakes, and their reviews."""
 
-import re
 import time
+from datetime import date
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -100,16 +100,12 @@ def list_vocab():
 @router.delete("/vocab/{vocab_id}")
 def delete_vocab(vocab_id: int):
     with connect() as conn:
-        conn.execute("DELETE FROM deck_cards WHERE kind = 'vocab' AND ref_id = ?", (vocab_id,))
+        conn.execute("DELETE FROM deck_cards WHERE kind IN ('vocab', 'recall') AND ref_id = ?", (vocab_id,))
         conn.execute("DELETE FROM vocab WHERE id = ?", (vocab_id,))
     return {"ok": True}
 
 
 # ---------- mistakes ----------
-
-# What a correction may change without changing anything (a small model "corrected" 。 to ？).
-_NOT_A_FIX = re.compile(r"[\s。、．，,.！？!?「」『』\"'“”‘’・…-]+")
-
 
 def clean_mistakes(mistakes: list[dict]) -> list[dict]:
     """The corrections worth keeping: something wrong and a right version that differs by more than
@@ -119,7 +115,7 @@ def clean_mistakes(mistakes: list[dict]) -> list[dict]:
         if not isinstance(m, dict):
             continue
         wrong, correct = (str(m.get(k) or "").strip()[:300] for k in ("wrong", "correct"))
-        if (wrong and correct and _NOT_A_FIX.sub("", wrong) != _NOT_A_FIX.sub("", correct)
+        if (wrong and correct and checks.NOT_A_FIX.sub("", wrong) != checks.NOT_A_FIX.sub("", correct)
                 and not checks.transcribed(wrong, correct)):
             out.append({"wrong": wrong, "correct": correct, "note": str(m.get("note", "")).strip()[:300]})
     return out
@@ -164,16 +160,42 @@ def due_count(conn, now: float | None = None) -> int:
                         (now or time.time(),)).fetchone()[0]
 
 
+# A word is asked the other way (its meaning, for the word) once its meaning card is known: in the
+# review state and remembered for this many days. At most RECALL_PER_DAY such cards start each day,
+# so words known long ago don't all arrive at once.
+RECALL_AFTER_DAYS = 3
+RECALL_PER_DAY = 10
+
+
+def add_recall_cards(conn) -> int:
+    """Start today's recall cards; returns how many were added."""
+    today = time.mktime(date.today().timetuple())
+    started = conn.execute("SELECT COUNT(*) FROM deck_cards WHERE kind = 'recall' AND created_at >= ?",
+                           (today,)).fetchone()[0]
+    if started >= RECALL_PER_DAY:
+        return 0
+    ready = conn.execute(
+        """SELECT c.ref_id FROM deck_cards c JOIN vocab v ON v.id = c.ref_id
+           WHERE c.kind = 'vocab' AND c.state = ? AND c.stability >= ?
+             AND NOT EXISTS (SELECT 1 FROM deck_cards r WHERE r.kind = 'recall' AND r.ref_id = c.ref_id)
+           ORDER BY c.created_at, c.id LIMIT ?""",
+        (int(srs.State.Review), RECALL_AFTER_DAYS, RECALL_PER_DAY - started)).fetchall()
+    for r in ready:
+        add_card(conn, "recall", r["ref_id"])
+    return len(ready)
+
+
 @router.get("/deck/review")
 def deck_review(limit: int = 50):
-    now = time.time()
     with connect() as conn:
+        add_recall_cards(conn)
+        now = time.time()  # after them: they're due from the moment they're added
         rows = conn.execute(
             """SELECT c.id, c.kind, c.ref_id,
                       v.word, v.reading, v.meaning, v.entry_id,
                       m.wrong, m.correct, m.note
                FROM deck_cards c
-               LEFT JOIN vocab v ON c.kind = 'vocab' AND v.id = c.ref_id
+               LEFT JOIN vocab v ON c.kind IN ('vocab', 'recall') AND v.id = c.ref_id
                LEFT JOIN mistakes m ON c.kind = 'mistake' AND m.id = c.ref_id
                WHERE c.due_ts <= ? ORDER BY c.due_ts LIMIT ?""",
             (now, limit),
@@ -187,6 +209,15 @@ def deck_review(limit: int = 50):
             cards.append({"id": r["id"], "kind": "vocab", "word": r["word"], "reading": r["reading"],
                           "meaning": r["meaning"], "ask_reading": _has_kanji(r["word"]),
                           **_word_context(r["word"], r["reading"], r["entry_id"])})
+        elif r["kind"] == "recall" and r["word"]:
+            context = _word_context(r["word"], r["reading"], r["entry_id"])
+            example = context["example"]
+            # The example sentence with the word left out, when it holds the word as written: it
+            # tells apart words with the same meaning (家 and うち are both "house").
+            cloze = (furigana.annotate(example["jp"].replace(r["word"], "＿＿", 1))
+                     if example and r["word"] in example["jp"] else None)
+            cards.append({"id": r["id"], "kind": "recall", "word": r["word"], "reading": r["reading"],
+                          "meaning": r["meaning"], **context, "cloze": cloze})
         elif r["kind"] == "mistake" and r["wrong"]:
             cards.append({"id": r["id"], "kind": "mistake", "wrong": r["wrong"],
                           "correct": r["correct"], "note": r["note"]})
@@ -206,11 +237,30 @@ def _word_context(word: str, reading: str, entry_id: int | None) -> dict:
 class ReadingCheck(BaseModel):
     reading: str = Field(max_length=50)
     answer: str = Field(max_length=50)
+    word: str = Field(default="", max_length=50)  # the word as written, also a right answer
 
 
 @router.post("/deck/check-reading")
 def check_reading(body: ReadingCheck):
-    return {"correct": checks.same_reading(body.reading.strip("～"), body.answer)}  # ～円 is read en
+    return {"correct": checks.reading_answer(body.reading, body.answer, body.word)}
+
+
+class CorrectionCheck(BaseModel):
+    card_id: int
+    answer: str = Field(max_length=300)
+
+
+@router.post("/deck/check-correction")
+def check_correction(body: CorrectionCheck):
+    """The learner's own fix of a mistake card against Sensei's: "same", "same sounds" or
+    "different" (which may still be right, said another way), and where they differ."""
+    with connect() as conn:
+        row = conn.execute("""SELECT m.correct FROM deck_cards c JOIN mistakes m ON m.id = c.ref_id
+                              WHERE c.id = ? AND c.kind = 'mistake'""", (body.card_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "card not found")
+    return {"verdict": checks.same_sentence(body.answer, row["correct"]),
+            "diff": checks.sentence_diff(body.answer, row["correct"])}
 
 
 class DeckAnswer(BaseModel):

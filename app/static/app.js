@@ -1397,7 +1397,11 @@ async function renderReview() {
   autoplay.checked = prefs.get("autoplay", true);
   autoplay.onchange = () => prefs.set("autoplay", autoplay.checked);
 
-  const session = { reviewed: 0, correct: 0 };
+  // missed: the cards answered wrong this session, listed at the end ({key, ask, answer, say}).
+  const session = { reviewed: 0, correct: 0, missed: [] };
+  const miss = (key, ask, answer, say) => {
+    if (!session.missed.some(m => m.key === key)) session.missed.push({ key, ask, answer, say });
+  };
   // Kanji cards can be answered by writing them; the drawing grades the card instead of self-grading.
   const writeKanji = $("#opt-write-kanji");
   writeKanji.checked = prefs.get("review.writeKanji", false);
@@ -1443,6 +1447,7 @@ async function renderReview() {
       await api.post("/api/kanji/review", { card_id: card.id, rating, elapsed_ms: Math.round(performance.now() - shownAt) });
       session.reviewed++;
       if (rating !== "again") session.correct++;
+      else miss(`kanji:${card.id}`, card.kanji, card.meanings.slice(0, 3).join(", "), card.examples[0]?.word);
       updateBadge(Math.max(0, remaining - 1));
       showKanjiCard(cards, idx + 1, dueCount);
     }
@@ -1499,6 +1504,7 @@ async function renderReview() {
         note.textContent = await recordWriting(card.kanji, mistakes, { ...info, hinted });
         session.reviewed++;
         if (!hinted && mistakes < 3) session.correct++;
+        else miss(`kanji:${card.id}`, card.kanji, card.meanings.slice(0, 3).join(", "), card.examples[0]?.word);
         updateBadge(Math.max(0, remaining - 1));
         answer.hidden = false;
         next.hidden = false;
@@ -1550,6 +1556,9 @@ async function renderReview() {
       });
       session.reviewed++;
       if (rating !== "again") session.correct++;
+      else if (card.kind === "vocab") miss(`deck:${card.id}`, card.word, `${card.reading} · ${card.meaning}`, card.reading);
+      else if (card.kind === "recall") miss(`deck:${card.id}`, card.meaning, card.word === card.reading ? card.word : `${card.word} (${card.reading})`, card.reading);
+      else miss(`deck:${card.id}`, card.wrong, card.correct, card.correct);
       updateBadge(Math.max(0, remaining - 1));
       showDeckCard(cards, idx + 1, dueCount);
     }
@@ -1562,6 +1571,13 @@ async function renderReview() {
       const r = ["again", "hard", "good", "easy"][Number(e.key) - 1];
       if (r && e.target.tagName !== "TEXTAREA") grade(r);
     };
+    // After an answer the app found right, Enter means "Good".
+    const gradeKeysOrGood = e => {
+      if (e.key === "Enter") { e.preventDefault(); grade("good"); } else gradeKeys(e);
+    };
+    const example = (english = true) => !card.example ? "" : el("div", { class: "review-example" },
+      richEl("div", { class: "jp-line", lang: "ja" }, card.example.segments),
+      english ? el("div", { class: "muted" }, card.example.en) : "");
 
     if (card.kind === "vocab") {
       const reveal = el("div", { class: "reveal" });
@@ -1572,9 +1588,7 @@ async function renderReview() {
             speakButton(card.reading)),
           el("div", { class: "meaning" }, card.meaning),
           card.level ? el("div", { class: "muted word-level" }, `JLPT ${card.level} word`) : "",
-          !card.example ? "" : el("div", { class: "review-example" },
-            richEl("div", { class: "jp-line", lang: "ja" }, card.example.segments),
-            el("div", { class: "muted" }, card.example.en)),
+          example(),
           readingOk === false
             ? el("div", { class: "btn-row" }, el("button", { class: "btn btn-primary", type: "button",
                 onclick: () => grade("again") }, "Continue"))
@@ -1613,25 +1627,92 @@ async function renderReview() {
         stage.append(reveal);
         setKeys(e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showAnswer(); } });
       }
+    } else if (card.kind === "recall") {
+      // The other way round: the meaning (and the example with the word left out), for the word.
+      const input = el("input", { class: "answer", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+        lang: "ja", placeholder: "the word, in romaji or kana", "aria-label": "The word, in romaji or kana" });
+      const feedback = el("div", { class: "feedback" });
+      const reveal = el("div", { class: "reveal" });
+      const showAnswer = right => {
+        reveal.replaceChildren(
+          el("div", { class: "word-head", style: "justify-content:center" },
+            el("span", { class: "big-word", lang: "ja" }, card.word), speakButton(card.reading)),
+          card.word !== card.reading ? el("div", { class: "word-reading", lang: "ja", style: "font-size:1.2rem" }, card.reading) : "",
+          example(!card.cloze),  // its English is already shown with the question
+          right
+            ? gradeButtons()
+            : el("div", { class: "btn-row", style: "justify-content:center" },
+                el("button", { class: "btn btn-primary", type: "button", onclick: () => grade("again") }, "Continue"),
+                el("button", { class: "btn btn-ghost", type: "button", onclick: () => grade("hard"),
+                  title: "Count it: you wrote another word that means this" }, "Mine means this too")));
+        speak(card.reading);
+        setKeys(right ? gradeKeysOrGood : e => { if (e.key === "Enter") { e.preventDefault(); grade("again"); } });
+      };
+      input.addEventListener("keydown", async e => {
+        if (e.key !== "Enter" || e.isComposing || input.readOnly || !input.value.trim()) return;
+        e.preventDefault();
+        e.stopPropagation(); // don't let this Enter also grade the card
+        input.readOnly = true;
+        const { correct } = await api.post("/api/deck/check-reading",
+          { reading: card.reading, word: card.word, answer: input.value });
+        input.classList.add(correct ? "ok" : "bad");
+        feedback.className = `feedback ${correct ? "ok" : "bad"}`;
+        feedback.textContent = correct ? "✓ Right. How easily did it come?" : "✗ Not this time. It comes back soon.";
+        showAnswer(correct);
+      });
+      keys(["Enter", "check, then Good"], ["1–4", "how well you knew it"], ["Esc", "end session"]);
+      stage.append(
+        el("div", { class: "prompt-label" }, "Which Japanese word means this?"),
+        el("div", { class: "quiz-meaning" }, `“${card.meaning}”`),
+        card.level ? el("div", { class: "muted word-level" }, `JLPT ${card.level} word`) : "",
+        card.cloze ? el("div", { class: "review-example" },
+          richEl("div", { class: "jp-line", lang: "ja" }, card.cloze),
+          el("div", { class: "muted" }, card.example.en)) : "",
+        input, feedback, reveal);
+      later(() => input.focus(), 0);
     } else {
       const attempt = el("textarea", { class: "answer", rows: 2, lang: "ja",
         placeholder: "Your corrected version (optional)", style: "font-size:1.1rem" });
       const reveal = el("div", { class: "reveal" });
-      const showAnswer = () => {
+      // What you typed is checked against Sensei's version; a different one may still be right
+      // (said another way), so you still grade it yourself.
+      const showAnswer = async () => {
+        if (attempt.readOnly) return;
         attempt.readOnly = true;
         attempt.blur(); // so the 1–4 grading keys work
+        const typed = attempt.value.trim();
+        const check = typed
+          ? await api.post("/api/deck/check-correction", { card_id: card.id, answer: typed }).catch(() => null)
+          : null;
+        const same = check && check.verdict !== "different";
         reveal.replaceChildren(
+          !check ? "" : el("div", { class: `feedback${same ? " ok" : ""}` },
+            check.verdict === "same" ? "✓ That's it: the same as Sensei's version."
+              : same ? "✓ That's it: the same sounds as Sensei's version, written another way."
+              : check.diff.length ? "Not quite Sensei's version. Where they differ:" : "Not quite Sensei's version."),
+          check && !same && check.diff.length ? el("div", { class: "fix-diff", lang: "ja" },
+            ...check.diff.map(([part, text]) => part === "same" ? text
+              : el(part === "extra" ? "del" : "ins", { title: part === "extra" ? "Not in Sensei's version" : "Missing from yours" }, text))) : "",
+          check && !same && check.diff.length ? el("div", { class: "muted fix-diff-key" },
+            el("del", {}, "struck"), " isn't in Sensei's version · ", el("ins", {}, "underlined"), " is missing from yours") : "",
           el("div", { class: "fix", style: "font-size:1.3rem" }, el("span", { class: "new" }, card.correct)),
           card.note ? el("div", { class: "note" }, card.note) : "",
+          check && !same ? el("p", { class: "muted" }, "Said the same thing another way? Then grade it as if you knew it.") : "",
           gradeButtons());
         speak(card.correct);
-        setKeys(gradeKeys);
+        setKeys(same ? gradeKeysOrGood : gradeKeys);
       };
-      reveal.append(el("button", { class: "btn btn-primary", type: "button", onclick: showAnswer }, "Show correction"));
+      const show = el("button", { class: "btn btn-primary", type: "button", onclick: showAnswer }, "Show correction");
+      reveal.append(show);
+      attempt.addEventListener("input", () => { show.textContent = attempt.value.trim() ? "Check my version" : "Show correction"; });
       attempt.addEventListener("keydown", e => {
-        if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !attempt.readOnly) { e.preventDefault(); showAnswer(); }
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !attempt.readOnly) {
+          e.preventDefault();
+          e.stopPropagation(); // don't let this Enter also grade the card
+          showAnswer();
+        }
       });
-      keys(["Enter", "show the correction"], ["1–4", "how well you knew it"], ["Esc", "end session"]);
+      keys(["Enter", "check your version, or show the correction"], ["1–4", "how well you knew it"], ["Esc", "end session"]);
       stage.append(
         el("div", { class: "prompt-label" }, "You wrote this earlier. How should it be?"),
         el("div", { class: "fix", style: "font-size:1.4rem;margin:.5rem 0 .75rem" }, el("span", { class: "old" }, card.wrong)),
@@ -1671,6 +1752,7 @@ async function renderReview() {
       });
       session.reviewed++;
       if (res.correct) session.correct++;
+      else miss(`kana:${card.id}`, card.kana, res.romaji, card.kana);
       updateBadge(Math.max(0, remaining - 1));
       if (autoplay.checked) speak(card.kana);
 
@@ -1708,27 +1790,96 @@ async function renderReview() {
     input.focus();
   }
 
+  // The end of a session: what was missed, a second look at it, and what comes next.
+  const ja = text => /[぀-ヿ㐀-鿿]/.test(text || "") ? "ja" : "en";
+  let passing = false;  // going over the missed cards: don't bring the next batch in meanwhile
+
   function finished(nextDue) {
     document.body.classList.remove("focus-mode");
     $("#review-keys").replaceChildren();
     const pct = session.reviewed ? Math.round((session.correct / session.reviewed) * 100) : null;
+    const missed = session.missed;
+    const ahead = el("p", {});
+    const back = el("button", { class: "btn btn-primary", type: "button", hidden: true,
+      onclick: () => { document.body.classList.add("focus-mode"); loadBatch().catch(showError); } }, "Continue: cards are due again");
     body.replaceChildren(el("div", { class: "empty" },
       bigMark(session.reviewed ? "full" : "tea"),
       el("h2", {}, session.reviewed ? "Review complete!" : "Nothing to review right now"),
       session.reviewed && el("div", { class: "summary" },
         el("div", {}, el("strong", {}, session.reviewed), "reviewed"),
         el("div", {}, el("strong", {}, `${pct}%`), "correct"),
+        el("div", {}, el("strong", {}, missed.length), "missed"),
       ),
+      missed.length ? el("div", { class: "missed-review" },
+        el("h3", {}, "Missed this time"),
+        el("ul", { class: "missed-list" }, ...missed.map(m => el("li", {},
+          el("span", { class: "missed-ask", lang: ja(m.ask) }, m.ask),
+          el("span", { class: "missed-answer", lang: ja(m.answer) }, m.answer),
+          m.say ? speakButton(m.say) : ""))),
+        el("p", { class: "muted" }, "They come back soon in your reviews. Going over them now doesn't change that.")) : "",
       el("p", {}, nextDue ? `Next review ${timeUntil(nextDue)}.` : "Learn some kana to fill your review queue."),
+      ahead,
       el("div", { class: "btn-row" },
-        el("a", { class: "btn btn-primary", href: "#learn" }, "Learn new kana"),
+        back,
+        missed.length ? el("button", { class: "btn btn-primary", type: "button", onclick: () => goOver(0, nextDue) },
+          "Go over the missed ones") : "",
+        el("a", { class: `btn${missed.length ? "" : " btn-primary"}`, href: "#learn" }, "Learn new kana"),
         el("a", { class: "btn", href: "#practice" }, "Free practice"),
       ),
     ));
-    // Fresh cards come back within minutes; pick them up without a manual refresh.
+    api.get("/api/kana/stats").then(stats => {
+      if (stats.due_next_day) ahead.textContent = `${stats.due_next_day} review${stats.due_next_day === 1 ? "" : "s"} due in the next 24 hours.`;
+    }).catch(() => {});
+    // Fresh cards come back within minutes: pick them up without a manual refresh, unless there's
+    // a list of missed cards to read; then a button says they're back.
     if (nextDue && nextDue - Date.now() / 1000 < 15 * 60) {
-      later(() => loadBatch().catch(showError), Math.max(1000, (nextDue * 1000) - Date.now() + 500));
+      later(() => {
+        if (missed.length) back.hidden = false;
+        else if (!passing) loadBatch().catch(showError);
+      }, Math.max(1000, (nextDue * 1000) - Date.now() + 500));
     }
+  }
+
+  // The missed cards once more, front then back; nothing is graded or sent.
+  let passKeys = null;
+  const setPassKeys = fn => {
+    if (passKeys) document.removeEventListener("keydown", passKeys);
+    passKeys = fn;
+    if (fn) document.addEventListener("keydown", fn);
+  };
+  onCleanup(() => setPassKeys(null));
+
+  function goOver(idx, nextDue) {
+    const missed = session.missed;
+    if (idx >= missed.length) {
+      passing = false;
+      setPassKeys(null);
+      return finished(nextDue);
+    }
+    passing = true;
+    const m = missed[idx];
+    const reveal = el("div", { class: "reveal" });
+    const next = () => goOver(idx + 1, nextDue);
+    const show = () => {
+      reveal.replaceChildren(
+        el("div", { class: "fix", style: "font-size:1.4rem;margin:.5rem 0" }, el("span", { class: "new", lang: ja(m.answer) }, m.answer)),
+        el("button", { class: "btn btn-primary", type: "button", onclick: next },
+          el("span", { class: "arrow" }, idx + 1 < missed.length ? "Next" : "Done")));
+      if (m.say) speak(m.say);
+      setPassKeys(e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); next(); } });
+    };
+    reveal.append(el("button", { class: "btn btn-primary", type: "button", onclick: show }, "Show answer"));
+    setPassKeys(e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); show(); } });
+    keys(["Enter", "show the answer, then next"]);
+    body.replaceChildren(
+      el("div", { class: "session-bar" },
+        el("span", {}, `${idx + 1} of ${missed.length}`),
+        el("div", { class: "progress" }, el("div", { class: "progress-fill", style: `width:${(idx / missed.length) * 100}%` })),
+        el("span", {}, "not graded")),
+      el("div", { class: "card-stage" },
+        el("div", { class: "prompt-label" }, "Once more, without changing your schedule"),
+        el("div", { class: ja(m.ask) === "ja" ? "big-word" : "quiz-meaning", lang: ja(m.ask) }, m.ask),
+        reveal));
   }
 }
 
