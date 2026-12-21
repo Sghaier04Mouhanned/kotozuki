@@ -25,6 +25,15 @@ def add_message(conn, chat_id: int, role: str, content: str, at: float) -> int:
 
 
 class Corrections(unittest.TestCase):
+    def test_a_correction_that_changes_nothing_but_punctuation_is_not_kept(self):
+        # a small local model logged 駅はどこですか。 → 駅はどこですか？ and 学校へ行きたいです → itself
+        kept = deck_api.clean_mistakes([
+            {"wrong": "駅はどこですか。", "correct": "駅はどこですか？", "note": "n"},
+            {"wrong": "学校へ行きたいです", "correct": "学校へ行きたいです"}, {"wrong": None, "correct": None}, "x",
+            {"wrong": "コヒー", "correct": "コーヒー", "note": "a long vowel"},
+            {"wrong": "寒いでした", "correct": "寒かったです", "note": "past of an i-adjective"}])
+        self.assertEqual([m["correct"] for m in kept], ["コーヒー", "寒かったです"])
+
     def test_a_chat_opened_again_shows_each_replys_corrections(self):
         c = client()
         chat_id = c.post("/api/chats").json()["id"]

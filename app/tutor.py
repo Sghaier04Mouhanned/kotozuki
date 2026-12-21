@@ -199,9 +199,9 @@ def _level_rule(conn) -> str:
 
 
 _REMINDER = (
-    "\n\n[Note from the app, not the learner: if your reply corrects any Japanese in the message above, "
-    "even one small fix, it must end with the <corrections>[...]</corrections> line described in your "
-    "instructions.]"
+    "\n\n[Note from the app, not the learner: reply in English, with Japanese only for the sentences and "
+    "words you teach. If your reply corrects any Japanese in the message above, even one small fix, it must "
+    "end with the <corrections>[...]</corrections> line described in your instructions.]"
 )
 
 

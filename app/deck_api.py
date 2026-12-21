@@ -1,5 +1,6 @@
 """Dictionary lookups, the learner's saved words and mistakes, and their reviews."""
 
+import re
 import time
 
 from fastapi import APIRouter, HTTPException
@@ -106,12 +107,19 @@ def delete_vocab(vocab_id: int):
 
 # ---------- mistakes ----------
 
+# What a correction may change without changing anything (a small model "corrected" 。 to ？).
+_NOT_A_FIX = re.compile(r"[\s。、．，,.！？!?「」『』\"'“”‘’・…-]+")
+
+
 def clean_mistakes(mistakes: list[dict]) -> list[dict]:
-    """The corrections worth keeping: something wrong and a different right version, trimmed."""
+    """The corrections worth keeping: something wrong and a right version that differs by more than
+    punctuation and spaces, trimmed."""
     out = []
     for m in mistakes:
-        wrong, correct = str(m.get("wrong", "")).strip()[:300], str(m.get("correct", "")).strip()[:300]
-        if wrong and correct and wrong != correct:
+        if not isinstance(m, dict):
+            continue
+        wrong, correct = (str(m.get(k) or "").strip()[:300] for k in ("wrong", "correct"))
+        if wrong and correct and _NOT_A_FIX.sub("", wrong) != _NOT_A_FIX.sub("", correct):
             out.append({"wrong": wrong, "correct": correct, "note": str(m.get("note", "")).strip()[:300]})
     return out
 

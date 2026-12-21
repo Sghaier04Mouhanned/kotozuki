@@ -50,7 +50,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import board, config, llm, profile, tutor
+from . import board, config, deck_api, llm, profile, tutor
 from .db import connect, learner_database
 
 # ---------- the cases ----------
@@ -172,11 +172,12 @@ def _sound(text: str) -> str:
 
 
 def seen(reply: str) -> tuple[str, list[dict], bool]:
-    """What the learner sees of a reply (tidied by the app as in the chat, app/tutor.py), its
-    mistake log, and whether the tidying changed anything."""
+    """What the learner sees of a reply (tidied by the app as in the chat, app/tutor.py), the
+    corrections the app keeps from its mistake log (as the chat does, app/deck_api.py), and whether
+    the tidying changed anything."""
     raw, logged = tutor.split_corrections(reply)
     visible = tutor.tidy(raw, reads_kana=True)  # LEARNER reads both kana
-    return visible, logged, visible != raw
+    return visible, deck_api.clean_mistakes(logged), visible != raw
 
 
 def grade_correction(case: tuple, reply: str) -> dict:
@@ -621,10 +622,10 @@ async def _main(args) -> None:
     from .chat_api import _current_llm
     from . import review
     if args.review:
-        run = review.last_run() if args.review == "last" else Path(args.review)
-        if run is None:
+        saved = review.last_run() if args.review == "last" else Path(args.review)
+        if saved is None:
             sys.exit("No saved run yet: measure first (python -m app.evals).")
-        print(f"Review page of {run.name}: {review.write(run)}")
+        print(f"Review page of {saved.name}: {review.write(saved)}")
         return
     if args.marks:
         try:

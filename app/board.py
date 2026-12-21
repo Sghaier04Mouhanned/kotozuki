@@ -175,6 +175,29 @@ def _nth(value) -> int:
     return n
 
 
+def _join_lone_words(steps: list) -> list:
+    """Words to say written as a step of their own ({"do": "say", "say": ...}, or a step with only
+    "say"; a small local model does it) are said with the step before, or the first one."""
+    out: list = []
+    waiting = ""  # words before any step that draws
+    for step in steps:
+        lone = (isinstance(step, dict) and step.get("do") in (None, "", "say")
+                and isinstance(step.get("say") or step.get("text"), str)
+                and not set(step) - {"do", "say", "text", "id"})
+        if not lone:
+            if waiting and isinstance(step, dict):
+                step = {**step, "say": " ".join(w for w in (waiting, str(step.get("say") or "")) if w)}
+                waiting = ""
+            out.append(step)
+            continue
+        words = str(step.get("say") or step.get("text")).strip()
+        if out and isinstance(out[-1], dict):
+            out[-1] = {**out[-1], "say": " ".join(w for w in (str(out[-1].get("say") or ""), words) if w)}
+        else:
+            waiting = " ".join(w for w in (waiting, words) if w)
+    return out
+
+
 def check(raw: dict) -> tuple[dict, list[str]]:
     """The board with every step that passed, and the problems found, in words for the model."""
     problems: list[str] = []
@@ -186,6 +209,7 @@ def check(raw: dict) -> tuple[dict, list[str]]:
     steps = raw.get("steps")
     if not isinstance(steps, list):
         return {"title": title, "steps": []}, ['"steps" must be a list of steps.']
+    steps = _join_lone_words(steps)
     if len(steps) > MAX_STEPS:
         problems.append(f"The board has {len(steps)} steps; at most {MAX_STEPS}.")
         steps = steps[:MAX_STEPS]
@@ -406,10 +430,10 @@ whiteboard: the app draws your answer step by step while you say each step's "sa
 ## The board
 Answer the learner's question with one idea, as a teacher would at a real whiteboard: write an \
 example, mark it up, explain. Use 4 to 10 steps (never more than {max_steps}). The step types:
-- write: a Japanese line, with its English. {{"do": "write", "id": "a", "ja": "私は学生です。", "en": "I am a student."}}
+- write: a Japanese line, with its English. {{"do": "write", "id": "a", "ja": "私は学生です。", "en": "I am a student.", "say": "Here's a simple sentence."}}
   At most {max_lines} lines on a board, each at most {max_line} characters. Normal Japanese script with kanji where a \
 textbook uses them; the app adds the furigana and romaji, so never put readings or romaji in brackets.
-- circle: a circle around part of a line written before. {{"do": "circle", "line": "a", "part": "は", "label": "topic"}}
+- circle: a circle around part of a line written before. {{"do": "circle", "line": "a", "part": "は", "label": "topic", "say": "は marks the topic: what we talk about."}}
   Copy "part" exactly from that line; add "nth": 2 for its second appearance in the line.
 - arrow: an arrow between two parts of one line. {{"do": "arrow", "line": "a", "from": "私", "to": "学生", "label": "私 = 学生"}}
 - note: a short English note on the board, Japanese words welcome. {{"do": "note", "text": "は marks the topic"}}
@@ -422,7 +446,8 @@ fills in a row at a time; at most {max_rows} rows. Good for conjugations and com
 never describe them yourself (no "high", "low", "rises" or "drops" anywhere on a board with a pitch step): say \
 "listen to the pattern" instead.
 Every step can have "say": what you say while it's drawn, one or two short sentences (at most {max_say} \
-characters) in English, with Japanese words in Japanese script. Labels at most {max_label} characters, cells {max_cell}.
+characters) in English, with Japanese words in Japanese script. "say" goes inside the step it explains; there is \
+no "say" step. Labels at most {max_label} characters, cells {max_cell}.
 
 ## Rules
 - Only real, standard Japanese. If something depends on context or region, say so; never invent rules.

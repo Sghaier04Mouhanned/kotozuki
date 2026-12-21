@@ -273,6 +273,16 @@ class Sizes(unittest.TestCase):
         rows = [{"do": "table", "id": "t", "head": ["A", "B"]}] + [{"do": "row", "table": "t", "cells": ["a", "b"]}] * 9
         self.assertEqual(len(problems_of(rows)), 1)
 
+    def test_words_written_as_a_step_of_their_own_are_said_with_the_step_before(self):
+        # a small local model (gemma3:4b) wrote what to say as {"do": "say"} steps, or steps with only "say"
+        steps = [{"do": "say", "say": "Look at this."}, LINE, {"do": "say", "say": "は is the topic."},
+                 {"say": "Now you try."}, {"do": "note", "text": "は = topic", "say": "Remember:"}, {"text": "it's said wa."}]
+        checked, problems = board.check({"title": "t", "steps": steps})
+        self.assertEqual(problems, [])
+        self.assertEqual([s.get("say") for s in checked["steps"]],
+                         ["Look at this. は is the topic. Now you try.", "Remember: it's said wa."])
+        self.assertIn("unknown", problems_of([LINE, {"do": "say", "say": "x", "ja": "日"}])[0])  # more than words
+
     def test_shapes_the_page_cant_draw(self):
         self.assertEqual(board.check({"title": "t", "steps": "write it"})[1], ['"steps" must be a list of steps.'])
         self.assertIn("unknown", problems_of([LINE, {"do": "dance"}])[0])

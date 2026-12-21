@@ -229,6 +229,17 @@ class Run(unittest.TestCase):
         self.assertEqual(again["summary"]["corrections"]["caught"], 1)
         self.assertIn("regraded", again)
 
+    def test_the_command_asks_the_model_and_saves_the_run(self):
+        # python -m app.evals --local --no-judge: a variable named like run() once made it fail at once
+        first, _ = self.run_once()
+        args = mock.Mock(review=None, marks=None, regrade=None, model="gemma-test", local=True, no_judge=True,
+                         suite="corrections", pause=0)
+        with mock.patch.object(evals, "run", mock.AsyncMock(return_value=first)) as asked, \
+                mock.patch("builtins.print"):
+            asyncio.run(evals._main(args))
+        self.assertEqual(asked.await_args.args[:3], (llm.PROVIDERS["ollama"], "gemma-test", ["corrections"]))
+        self.assertTrue(evals.saved_runs())
+
     def test_runs_are_saved_and_compared_with_the_last_one(self):
         first, _ = self.run_once()
         first_path = evals.save(first)
