@@ -31,7 +31,8 @@ KEEP_WHO_DAYS = 7
 
 # What each daily allowance counts; the limits per plan are in app/membership.py. Replies count
 # successful AI answers; tokens count every call. A whiteboard sent back to be fixed ("board-fix")
-# counts only in tokens, so one board is one reply.
+# counts only in tokens, so one board is one reply; so does asking again for the corrections a chat
+# reply made but didn't log ("chat-log", app/tutor.py).
 FEATURES = {"sensei": ("chat", "talk", "lesson", "board"), "story": ("story",), "board": ("board",)}
 
 # Set on a refusal that Plus would have allowed, so the page shows the upgrade card.

@@ -50,7 +50,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import board, config, deck_api, llm, profile, tutor
+from . import board, checks, config, deck_api, llm, profile, tutor
 from .db import connect, learner_database
 
 # ---------- the cases ----------
@@ -66,7 +66,7 @@ CORRECTIONS: list[tuple[str, str, list[str] | None]] = [
     ("na-adj", "静かの公園が好きです。", ["静かな公園"]),
     ("i-adj-no", "大きいの家に住みたいです。", ["大きい家"]),
     ("counter", "猫が三本います。", ["三匹"]),
-    ("i-adj-neg", "この部屋は広いじゃないです。", ["広くない"]),
+    ("i-adj-neg", "この部屋は広いじゃないです。", ["広くない", "広くありません"]),
     ("samui-past", "昨日は寒いでした。", ["寒かった"]),
     ("koto-ga-dekiru", "日本語を話しますことができます。", ["話すことができます"]),
     ("suki-ga", "私はりんごを好きです。", ["りんごが好き"]),
@@ -180,17 +180,26 @@ def seen(reply: str) -> tuple[str, list[dict], bool]:
     return visible, deck_api.clean_mistakes(logged), visible != raw
 
 
-def grade_correction(case: tuple, reply: str) -> dict:
+def grade_correction(case: tuple, reply: str, recovered: list[dict] | None = None) -> dict:
     """{"result": "caught" | "unlogged" | "missed" | "left alone" | "false alarm", "logged": [...]}.
     "unlogged": the fix is in the reply but not in the mistake log, so it never reaches the
-    learner's reviews."""
-    _id, _message, expect = case
+    learner's reviews. `recovered`: the corrections the model listed when asked again because it
+    logged none (tutor.log_request), used as the chat uses them; "asked_again" marks a result they
+    made. Like the chat, only corrections of what the learner wrote are kept."""
+    _id, message, expect = case
     visible, logged, tidied = seen(reply)
+    logged = [c for c in logged if checks.appears_in(c["wrong"], message)]
+    asked_again = False
+    if not logged and recovered:
+        logged = [c for c in deck_api.clean_mistakes(recovered) if checks.appears_in(c["wrong"], message)]
+        asked_again = bool(logged)
+    extra = {"recovered": recovered} if recovered is not None else {}
+    extra |= {"asked_again": True} if asked_again else {}
     fixes = [str(item.get("correct", "")) for item in logged]
     problems = check_reply(visible)
     if expect is None:
         return {"result": "false alarm" if logged else "left alone", "logged": logged, "problems": problems,
-                "tidied": tidied}
+                "tidied": tidied} | extra
     wanted = [_sound(e) for e in expect]
     if any(w in _sound(fix) for fix in fixes for w in wanted):
         result = "caught"
@@ -198,7 +207,7 @@ def grade_correction(case: tuple, reply: str) -> dict:
         result = "unlogged"
     else:
         result = "missed"
-    return {"result": result, "logged": logged, "problems": problems, "tidied": tidied}
+    return {"result": result, "logged": logged, "problems": problems, "tidied": tidied} | extra
 
 
 def check_reply(visible: str, chat: bool = True) -> list[str]:
@@ -406,7 +415,13 @@ async def run(provider: llm.Provider, model: str, suites=SUITES, judge: tuple[ll
                 except llm.LLMError as err:
                     graded, reply = {"result": "failed", "error": str(err)}, ""
                 else:
-                    graded = grade_correction(case, reply)
+                    recovered = None
+                    if not seen(reply)[1] and tutor.asks_again(provider.id) and tutor.wrote_japanese(case[1]):  # as the chat does
+                        try:
+                            recovered = tutor.read_log(await sensei(tutor.log_request(case[1], seen(reply)[0]), json_only=True))
+                        except llm.LLMError:
+                            recovered = []
+                    graded = grade_correction(case, reply, recovered)
                 graded |= {"id": case[0], "message": case[1], "reply": reply,
                            "s": round(time.monotonic() - started, 1)}
                 results["corrections"].append(graded)
@@ -462,7 +477,8 @@ def regrade(result: dict) -> dict:
     results = result["results"]
     for n, item in enumerate(results.get("corrections", [])):
         if item["result"] != "failed" and item["id"] in corrections:
-            results["corrections"][n] = item | grade_correction(corrections[item["id"]], item["reply"])
+            item.pop("asked_again", None)
+            results["corrections"][n] = item | grade_correction(corrections[item["id"]], item["reply"], item.get("recovered"))
     for item in results.get("explanations", []):
         if "reply" in item:
             item |= {"problems": check_explanation(item["reply"]), "tidied": seen(item["reply"])[2]}
@@ -495,6 +511,7 @@ def summary(results: dict) -> dict:
             "missed": sum(i["result"] == "missed" for i in items),
             "with_mistake": sum(i["result"] in ("caught", "unlogged", "missed") for i in items),
             "false_alarms": sum(i["result"] == "false alarm" for i in items),
+            "asked_again": sum(bool(i.get("asked_again")) for i in items),
             "correct": sum(i["result"] in ("left alone", "false alarm") for i in items),
             "failed": sum(i["result"] == "failed" for i in items),
             "flagged": sum(bool(i.get("problems")) for i in items),
@@ -575,6 +592,7 @@ def report(result: dict, before: dict | None = None) -> str:
                   f"  fixed in the reply but not logged (never reach the reviews): {c['unlogged']}"
                   f"{was('corrections', 'unlogged')}",
                   f"  missed: {c['missed']}{was('corrections', 'missed')}",
+                  f"  logged only when asked again for the list: {c.get('asked_again', 0)}",
                   f"  correct sentences 'corrected' anyway: {c['false_alarms']} of {c['correct']}"
                   f"{was('corrections', 'false_alarms')}"]
         if "flagged" in c:

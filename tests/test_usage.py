@@ -100,9 +100,11 @@ class Records(Base):
         client, email = self.learner()
         self.assertIn('"type": "done"', self.ask(client).text)
         self.assertEqual(self.gemini.payloads[0]["stream_options"], {"include_usage": True})
-        [row] = rows()
+        # the reply, then (はじめまして is Japanese and nothing was logged) the corrections asked for again
+        row, again = rows()
         self.assertEqual((row["feature"], row["model"], row["prompt_tokens"], row["completion_tokens"],
                           row["estimated"], row["ok"]), ("chat", MODEL, 1200, 40, 0, 1))
+        self.assertEqual(again["feature"], "chat-log")  # tokens only, not one of the day's replies
         self.assertEqual(row["who"], accounts.usage_key(email))
         self.assertNotIn("@", row["who"])  # never the address itself
 
@@ -133,7 +135,7 @@ class Estimated(Base):
     def test_counts_are_estimated_when_the_provider_sends_none(self):
         client, _ = self.learner()
         self.ask(client)
-        [row] = rows()
+        [row] = rows("feature = 'chat'")
         self.assertEqual(row["estimated"], 1)
         self.assertGreater(row["prompt_tokens"], 100)  # Sensei's instructions are long
         self.assertGreater(row["completion_tokens"], 0)

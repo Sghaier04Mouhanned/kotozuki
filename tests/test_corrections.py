@@ -31,8 +31,11 @@ class Corrections(unittest.TestCase):
             {"wrong": "駅はどこですか。", "correct": "駅はどこですか？", "note": "n"},
             {"wrong": "学校へ行きたいです", "correct": "学校へ行きたいです"}, {"wrong": None, "correct": None}, "x",
             {"wrong": "コヒー", "correct": "コーヒー", "note": "a long vowel"},
-            {"wrong": "寒いでした", "correct": "寒かったです", "note": "past of an i-adjective"}])
-        self.assertEqual([m["correct"] for m in kept], ["コーヒー", "寒かったです"])
+            {"wrong": "寒いでした", "correct": "寒かったです", "note": "past of an i-adjective"},
+            # romaji written again in Japanese script (Gemini logged it): the same sounds, nothing wrong
+            {"wrong": "watashi wa mainichi nihongo wo benkyou shimasu", "correct": "私は毎日日本語を勉強します"},
+            {"wrong": "watashi wa gakou e ikimasu", "correct": "私は学校へ行きます", "note": "gakkou"}])
+        self.assertEqual([m["correct"] for m in kept], ["コーヒー", "寒かったです", "私は学校へ行きます"])
 
     def test_a_chat_opened_again_shows_each_replys_corrections(self):
         c = client()

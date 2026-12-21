@@ -113,13 +113,14 @@ _NOT_A_FIX = re.compile(r"[\s。、．，,.！？!?「」『』\"'“”‘’�
 
 def clean_mistakes(mistakes: list[dict]) -> list[dict]:
     """The corrections worth keeping: something wrong and a right version that differs by more than
-    punctuation and spaces, trimmed."""
+    punctuation and spaces, and by more than romaji written again in Japanese script, trimmed."""
     out = []
     for m in mistakes:
         if not isinstance(m, dict):
             continue
         wrong, correct = (str(m.get(k) or "").strip()[:300] for k in ("wrong", "correct"))
-        if wrong and correct and _NOT_A_FIX.sub("", wrong) != _NOT_A_FIX.sub("", correct):
+        if (wrong and correct and _NOT_A_FIX.sub("", wrong) != _NOT_A_FIX.sub("", correct)
+                and not checks.transcribed(wrong, correct)):
             out.append({"wrong": wrong, "correct": correct, "note": str(m.get("note", "")).strip()[:300]})
     return out
 

@@ -121,6 +121,18 @@ def appears_in(phrase: str, message: str) -> bool:
     return _canonical(p_romaji) in _canonical(m_romaji)
 
 
+def transcribed(wrong: str, correct: str) -> bool:
+    """Is this "correction" only the learner's romaji written again in Japanese script, with the
+    same sounds (watashi wa gakusei desu -> 私は学生です)? Then nothing was wrong. A real fix
+    of romaji (gakou -> 学校, gakkou) still differs by sound."""
+    if not re.search(r"[A-Za-z]", wrong) or re.search(r"[぀-ヿ㐀-鿿]", wrong):
+        return False
+    from .speech import _reading  # the analyzer, loaded only when needed
+    spoken = kana_to_romaji(_reading(correct))
+    written = re.sub(r"[^a-zāīūēōâô]", "", wrong.lower())
+    return spoken is not None and bool(written) and _canonical(spoken) == _canonical(written)
+
+
 def same_reading(kana_text: str, romaji: str) -> bool:
     """Does typed romaji spell this kana? Accepts ō/ou/oo, shi/si and friends,
     but a missing long vowel or small っ is a real mistake."""

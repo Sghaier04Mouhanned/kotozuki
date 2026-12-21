@@ -139,6 +139,41 @@ class TidyReplies(unittest.TestCase):
         self.assertEqual(done["mistakes"], [{"wrong": "見ます", "correct": "見ました", "note": "past tense"}])
         self.assertNotIn("corrections", done["message"]["content"])
 
+    def test_a_fix_the_reply_made_but_didnt_log_is_asked_for_again(self):
+        async def model():
+            return llm.PROVIDERS["gemini"], "test-model"
+
+        asked = []
+
+        async def stream(provider, model, messages, feature="chat", json_only=False):
+            asked.append((feature, json_only))
+            if json_only:  # tutor.log_request: the corrections the reply made, as JSON
+                self.assertIn("It was cold: 昨日は寒かったです。", messages[-1]["content"])
+                yield '{"corrections": [{"wrong": "寒いでした", "correct": "寒かったです", "note": "i-adjective past"}]}'
+            else:
+                yield "It was cold: 昨日は寒かったです。"  # fixed, but no <corrections> line
+
+        client = local()
+        chat = client.post("/api/chats").json()
+        with mock.patch("app.chat_api._current_llm", model), mock.patch.object(llm, "stream_chat", stream):
+            reply = client.post(f"/api/chats/{chat['id']}/messages", json={"content": "昨日は寒いでした。"}).text
+            question = client.post(f"/api/chats/{chat['id']}/messages", json={"content": "What does 寒い mean?"}).text
+        done = next(json.loads(line[6:]) for line in reply.splitlines() if '"type": "done"' in line)
+        self.assertEqual(done["mistakes"], [{"wrong": "寒いでした", "correct": "寒かったです", "note": "i-adjective past"}])
+        self.assertEqual(done["mistakes_saved"], 1)
+        self.assertIn('"type": "done"', question)
+        # asked again once, after the sentence; a question about a word isn't asked again
+        self.assertEqual(asked, [("chat", False), ("chat-log", True), ("chat", False)])
+
+        async def local_model():
+            return llm.PROVIDERS["ollama"], "gemma3:4b"
+
+        asked.clear()  # a local model isn't asked again: measured, it mostly listed wrong fixes
+        with mock.patch("app.chat_api._current_llm", local_model), mock.patch.object(llm, "stream_chat", stream):
+            reply = client.post(f"/api/chats/{chat['id']}/messages", json={"content": "昨日は寒いでした。"}).text
+        self.assertEqual(asked, [("chat", False)])
+        self.assertIn('"mistakes_saved": 0', reply)
+
     def test_the_chat_saves_and_shows_the_tidied_reply(self):
         reply = "Close: **昨日は寒かったです** (kinou wa samukatta desu)。昨日(きのう) was cold."
         self.assertEqual(self.chat(reply), "Close: **昨日は寒かったです** (kinou wa samukatta desu)。昨日 was cold.")

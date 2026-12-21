@@ -92,6 +92,53 @@ def split_corrections(text: str) -> tuple[str, list[dict]]:
     return clean.strip(), found[:3]
 
 
+# ---------- corrections the reply made but didn't log ----------
+# Measured (app/evals.py): about a third of Sensei's fixes are in the reply but not in its hidden
+# log, so they never reach the reviews. When the learner wrote Japanese and nothing was logged, the
+# model is asked once more, for the list only.
+
+_ATTEMPT = re.compile(r"[぀-ヿ㐀-鿿々ー]{5,}")  # a Japanese stretch long enough to be an attempt, not a word asked about
+
+
+def asks_again(provider_id: str) -> bool:
+    """Whether to ask the model again for the corrections it didn't log. Measured (app/evals.py,
+    v1.43): Gemini Flash-Lite logged 14 of 14 fixes with it (7 without), all right, and added no
+    false alarm; the small local model (gemma3:4b) mostly listed wrong fixes of its own and
+    "corrected" right sentences, so local models aren't asked again."""
+    return provider_id != "ollama"
+
+
+def wrote_japanese(text: str) -> bool:
+    """Whether the learner's message holds Japanese of their own (a sentence or phrase), not only
+    a word or a particle they ask about."""
+    return bool(_ATTEMPT.search(text))
+
+
+_LOG_PROMPT = """\
+You read a Japanese tutor's reply to a learner and list the corrections the reply made to the \
+learner's Japanese. For each: "wrong", the learner's phrase exactly as they wrote it (the part that \
+changed plus a little context); "correct", the tutor's corrected version; "note", the reason in a few \
+English words. Only corrections the reply itself makes: if the reply says the Japanese is right, or \
+only offers another way to say it, the list is empty. Never add corrections of your own. At most 3.
+Return only JSON: {"corrections": [{"wrong": "...", "correct": "...", "note": "..."}]}"""
+
+
+def log_request(learner: str, reply: str) -> list[dict]:
+    """The messages that ask for the corrections a reply made (JSON mode)."""
+    return [{"role": "system", "content": _LOG_PROMPT},
+            {"role": "user", "content": f"The learner wrote:\n{learner}\n\nThe tutor replied:\n{reply}"}]
+
+
+def read_log(text: str) -> list[dict]:
+    """The corrections in the answer to log_request; none when it isn't what was asked for."""
+    try:
+        data = json.loads(re.sub(r"^\s*```(?:json)?|```\s*$", "", text.strip()))
+    except ValueError:
+        return []
+    items = data.get("corrections") if isinstance(data, dict) else data
+    return [i for i in items if isinstance(i, dict)][:3] if isinstance(items, list) else []
+
+
 # A reading in kana in brackets after kanji, 学校(がっこう) or **毎朝** (まいあさ); not a blank to
 # fill in, 私(   ). Measured (app/evals.py): models write these despite the instructions.
 READING_AFTER = re.compile(r"([㐀-鿿々]\**)\s*[（(]\s*[ぁ-ゖァ-ヺー][ぁ-ゖァ-ヺー・\s]*[)）]")

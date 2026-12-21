@@ -1,4 +1,5 @@
 import json
+import logging
 import time
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,6 +9,8 @@ from pydantic import BaseModel, Field
 from . import checks, config, deck_api, furigana, lessons, limits, llm, story, talk, tutor, usage
 from .edition import local_only
 from .db import connect, get_setting, set_setting
+
+log = logging.getLogger("kotozuki.chat")
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -278,6 +281,20 @@ async def post_message(chat_id: int, body: NewMessage):
             yield _sse({"type": "error", "message": str(err)})
             return
 
+        learner_text = history[-1]["content"] if history else ""
+        if not spoken and not corrections and tutor.asks_again(provider.id) and tutor.wrote_japanese(learner_text):
+            # Fixes made in the reply but not logged: asked for once more, the list only. Whatever
+            # goes wrong there, the reply is shown already and is saved; only its corrections are
+            # missing, as before.
+            try:
+                answer = [p async for p in llm.stream_chat(provider, model, tutor.log_request(learner_text, reply),
+                                                           "chat-log", json_only=True)]
+                corrections = tutor.read_log("".join(answer))
+            except llm.LLMError as err:
+                log.info("corrections not asked again: %s", err)
+            except Exception:
+                log.exception("asking again for corrections failed")
+
         with connect() as conn:
             cur = conn.execute(
                 """INSERT INTO chat_messages (chat_id, role, content, provider, model, created_at)
@@ -286,7 +303,6 @@ async def post_message(chat_id: int, body: NewMessage):
             )
             conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (time.time(), chat_id))
             # Only keep corrections of things the learner really wrote.
-            learner_text = history[-1]["content"] if history else ""
             corrections = [c for c in corrections if checks.appears_in(str(c.get("wrong", "")), learner_text)]
             corrections = deck_api.clean_mistakes(corrections)
             mistakes_saved = deck_api.save_mistakes(conn, chat_id, corrections, cur.lastrowid)
