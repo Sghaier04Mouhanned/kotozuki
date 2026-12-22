@@ -677,6 +677,7 @@ kbd {
   font-size: .8rem; padding: .1rem .35rem; border-radius: 6px;
 }
 .msg-actions button:hover { background: var(--surface-2); color: var(--text); }
+.msg-actions button.playing { color: var(--accent); background: var(--accent-soft); }  /* reading the reply aloud: Stop */
 .msg-error .bubble { background: var(--bad-soft); color: var(--bad); }
 .check-warning {
   margin-top: .4rem; padding: .5rem .75rem; border-radius: 10px; font-size: .85rem;

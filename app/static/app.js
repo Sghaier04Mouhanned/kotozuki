@@ -188,6 +188,7 @@ function browserSpeak(text) {
 
 function speak(text) {
   if (!text) return;
+  reading?.stop();  // a reply being read aloud (readAloud)
   currentAudio?.pause();
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   if (!serverVoice() || text.length > 300) return browserSpeak(text);  // unrecorded text falls back below
@@ -4765,11 +4766,6 @@ function markdown(html) {
   }).join("");
 }
 
-function japaneseOnly(text) {
-  const runs = text.match(/[぀-ヿ㐀-鿿々ー、。！？「」]+/g) || [];
-  return runs.filter(r => /[぀-ヿ㐀-鿿]/.test(r)).join("、");
-}
-
 // An element showing Japanese with furigana whose words can be clicked.
 function richEl(tag, attrs, segments) {
   const node = el(tag, { ...attrs, class: `rich ${attrs.class || ""}`.trim() });
@@ -4781,14 +4777,14 @@ function richEl(tag, attrs, segments) {
 function messageEl(msg) {
   const bubble = richEl("div", { class: "bubble" }, msg.segments || [{ t: msg.content }]);
   const isAssistant = msg.role === "assistant";
-  const jp = isAssistant ? japaneseOnly(msg.content) : "";
   return el("div", { class: `msg msg-${msg.role}`, "data-id": msg.id ?? "" },
     isAssistant && el("div", { class: "avatar", lang: "ja", title: msg.model || "" }, "先"),
     el("div", {},
       bubble,
       (msg.warnings || []).map(warningEl),
-      jp && el("div", { class: "msg-actions" },
-        el("button", { type: "button", onclick: () => speak(jp), title: "Read the Japanese aloud" }, icon("sound"), "Listen")),
+      isAssistant && msg.content?.trim() && el("div", { class: "msg-actions" },
+        el("button", { type: "button", "aria-pressed": "false", title: "Read the reply aloud, English and Japanese",
+          onclick: e => readAloud(msg.content, e.currentTarget) }, icon("sound"), el("span", { class: "label" }, "Listen"))),
       // Corrections this reply made, when a chat is opened again (a new reply's come with its done event).
       msg.mistakes?.length ? correctionCard(msg.mistakes, msg.mistakes.length) : null,
     ),
@@ -5886,10 +5882,11 @@ function utter(text, voice, lang, rate) {
 }
 
 // Resolves when `url` has played to the end or was stopped; says `fallback()` instead when it can't play.
-function playSpeech(url, fallback, rate = 1) {
+function playSpeech(url, fallback, rate = 1, volume = 1) {
   return new Promise(resolve => {
     const audio = new Audio(url);
     audio.playbackRate = rate;
+    audio.volume = volume;
     currentAudio = audio;
     let done = false;
     const finish = fallBack => {
@@ -5931,6 +5928,117 @@ function stopVoice() {
   currentAudio = null;
   if ("speechSynthesis" in window) speechSynthesis.cancel();
 }
+
+/* ---------- a whole reply read aloud ---------- */
+
+// Sensei's reply as it is heard, like a textbook's audio: the English by the English voice, the
+// Japanese sentences by the Japanese one (四国めたん by default), in order, with short pauses around
+// the Japanese. A Japanese word inside an English sentence stays in that sentence (voiceRuns).
+
+// What the learner reads: without the Markdown and the hidden list of corrections.
+const spokenText = content => content
+  .replace(/<corrections>[\s\S]*?(<\/corrections>|$)/g, "")
+  .replace(/[*_`#]+/g, "")
+  .replace(/^\s*[-•>]\s+/gm, "");
+
+// A run cut into sentences, each at most 300 characters (the voices' limit).
+function sentencesOf(text, lang) {
+  const parts = lang === "ja" ? text.match(/[^。！？!?]+[。！？!?]*/g) : text.match(/[^.!?]+(?:[.!?]+|$)/g);
+  return (parts || [text]).map(s => s.trim()).filter(s => /[A-Za-z0-9぀-ヿ㐀-鿿]/.test(s))
+    .flatMap(s => s.length <= 300 ? [s] : s.match(/.{1,280}(?=\s|$)|.{1,280}/gs).map(x => x.trim()));
+}
+
+// The most characters sent to a voice at once: its 1st, 2nd and later pieces. Longer pieces sound
+// more natural (the voice keeps its own rhythm between sentences) and are made faster than they play,
+// but the reading waits for the first. Measured with the English voice on a laptop CPU: about
+// 2 s + 0.023 s a character to make, 0.057 s a character to say; growing pieces like these are
+// each ready before the one before has been said.
+const PIECES = [80, 110, 220];
+
+// [{lang, text, gap}]: what each voice says, in order; gap is the pause before it (ms): longer
+// between paragraphs and around the Japanese, as on a textbook's recording.
+function replySegments(content) {
+  const out = [];
+  const pieces = { en: 0, ja: 0 };  // made so far, per voice
+  const limit = lang => PIECES[Math.min(pieces[lang] - 1, PIECES.length - 1)];
+  for (const line of spokenText(content).split(/\n+/)) {
+    let first = true;
+    for (const run of voiceRuns(speechRuns(line))) {
+      const text = run.text.replace(/[“”"]/g, "").replace(/^[\s。、．，]+/, "");  // 。 left after a quote
+      for (const sentence of sentencesOf(text, run.lang)) {
+        const prev = out[out.length - 1];
+        const gap = !prev ? 0 : first ? 550 : prev.lang !== run.lang ? 300 : 120;
+        if (gap === 120 && prev.text.length + sentence.length < limit(run.lang)) {
+          prev.text += (run.lang === "en" ? " " : "") + sentence;
+        } else {
+          out.push({ lang: run.lang, text: sentence, gap });
+          pieces[run.lang]++;
+        }
+        first = false;
+      }
+    }
+  }
+  return out;
+}
+
+// The English voice is a little louder than VOICEVOX's (measured: ~2 dB): matched here.
+const ENGLISH_VOLUME = 0.8;
+let reading = null;  // the reply being read aloud: {button, stop()}
+
+function readAloud(content, button) {
+  const again = reading?.button === button;
+  reading?.stop();
+  if (again) return;  // pressed while reading: that was Stop
+  const segments = replySegments(content);
+  if (!segments.length) return;
+  let stopped = false;
+  const label = button.querySelector(".label");
+  const finish = () => {
+    stopped = true;
+    if (reading?.button === button) reading = null;
+    button.classList.remove("playing");
+    button.setAttribute("aria-pressed", "false");
+    label.textContent = "Listen";
+  };
+  reading = { button, stop: () => { finish(); stopVoice(); } };
+  button.classList.add("playing");
+  button.setAttribute("aria-pressed", "true");
+  label.textContent = "Stop";
+
+  // Every sentence is asked for at once, one at a time per voice (they are separate engines), so
+  // the next is ready while one plays. Without the app's voice, the browser's says it.
+  const chains = { ja: Promise.resolve(), en: Promise.resolve() };
+  const ready = segments.map(s => {
+    const url = s.lang === "ja"
+      ? serverVoice() && `/api/tts?text=${encodeURIComponent(s.text)}`
+      : serverEnglish() && `/api/tts/en?text=${encodeURIComponent(s.text)}`;
+    if (!url) return Promise.resolve(null);
+    chains[s.lang] = chains[s.lang]
+      .then(() => stopped ? null : fetch(url).then(r => r.ok ? r.blob() : null))
+      .catch(() => null);
+    return chains[s.lang];
+  });
+  const browser = s => () => s.lang === "ja"
+    ? (jaVoice ? utter(s.text, jaVoice, "ja-JP", 0.8) : Promise.resolve())
+    : (enVoice ? utter(s.text, enVoice, enVoice.lang, 1) : Promise.resolve());
+
+  (async () => {
+    for (let i = 0; i < segments.length && !stopped; i++) {
+      const s = segments[i];
+      if (s.gap) await pause(s.gap);
+      const sound = await ready[i];
+      if (stopped) break;
+      if (!sound) { await browser(s)(); continue; }
+      const src = URL.createObjectURL(sound);
+      await playSpeech(src, browser(s), 1, s.lang === "en" ? ENGLISH_VOLUME : 1);
+      URL.revokeObjectURL(src);
+    }
+    if (!stopped) finish();
+  })();
+}
+
+// Leaving the page stops the reading.
+addEventListener("hashchange", () => reading?.stop());
 
 /* ---------- drawing ---------- */
 

@@ -87,6 +87,37 @@ class Script(unittest.TestCase):
                          [["en", "Say"], ["ja", "行きます。"], ["en", "when you're going."]])
         self.assertEqual(self.voiced("私は学生です。"), [["ja", "私は学生です。"]])  # Japanese only
 
+    def read_aloud(self, reply: str) -> list[list]:
+        start, end = SCRIPT.index("const JA_RUN"), SCRIPT.index("let enVoice")
+        reader = SCRIPT[SCRIPT.index("/* ---------- a whole reply read aloud"):SCRIPT.index("// The English voice is a little louder")]
+        code = SCRIPT[start:end] + reader + f"console.log(JSON.stringify(replySegments({json.dumps(reply)})));"
+        return [[s["lang"], s["gap"], s["text"]] for s in json.loads(node(code))]
+
+    def test_listen_reads_the_whole_reply_in_order_in_both_voices(self):
+        # a reply gemma3:4b wrote, as the chat keeps it
+        reply = ("大丈夫 (daijoubu)! – Don’t worry! It’s okay to struggle sometimes.\n\n"
+                 "Let’s try this again. You said “モハネドです”。 That’s fantastic! Now, add “よろしくおねがいします” to the end.\n\n"
+                 "**Repeat after me**, slowly: “モハネドです。よろしくおねがいします。”\n"
+                 '<corrections>[{"wrong": "x", "correct": "y"}]</corrections>')
+        self.assertEqual(self.read_aloud(reply), [
+            ["en", 0, "大丈夫 ! – Don’t worry! It’s okay to struggle sometimes."],  # 大丈夫: said in romaji
+            ["en", 550, "Let’s try this again. You said"],
+            ["ja", 300, "モハネドです"],
+            ["en", 300, "That’s fantastic! Now, add"],  # not the 。 left after the quote
+            ["ja", 300, "よろしくおねがいします"],
+            ["en", 300, "to the end."],
+            ["en", 550, "Repeat after me, slowly:"],  # no Markdown, no hidden corrections
+            ["ja", 300, "モハネドです。よろしくおねがいします。"]])
+
+    def test_a_long_reply_is_read_in_growing_pieces_each_short_enough_for_the_voice(self):
+        sentence = "This sentence is about forty characters. "
+        pieces = [s[2] for s in self.read_aloud(sentence * 20)]
+        self.assertEqual("".join(pieces).replace(" ", ""), (sentence * 20).replace(" ", ""))  # all of it, in order
+        self.assertLessEqual(len(pieces[0]), 80)
+        self.assertLessEqual(len(pieces[1]), 110)
+        self.assertTrue(all(len(p) <= 220 for p in pieces))
+        self.assertGreater(len(pieces[2]), 110)
+
     def test_marks_without_words_are_not_said(self):
         self.assertEqual(self.runs("～たことがある means 'have done'."),
                          [["ja", "たことがある"], ["en", "means 'have done'."]])
