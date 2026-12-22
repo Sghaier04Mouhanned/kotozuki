@@ -1,4 +1,6 @@
 import asyncio
+import logging
+import time
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -6,10 +8,11 @@ from starlette.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from . import audio, english_voice, limits, tts
+from . import audio, config, edition, english_voice, limits, reply_voice, tts, usage
 from .db import connect, get_setting, set_setting
 
 router = APIRouter(prefix="/api/tts", tags=["tts"])
+log = logging.getLogger("kotozuki.tts")
 
 
 def _english_voice() -> str:
@@ -95,6 +98,61 @@ async def speak_english(request: Request, text: str, voice: str | None = None,
         limits.enforce("voice", request)
     sound = await run_in_threadpool(english_voice.synthesize, text, voice, speed)
     return Response(sound, media_type="audio/wav", headers={"Cache-Control": "max-age=86400"})
+
+
+# ---------- a reply read by Sensei's bilingual voice (app/reply_voice.py) ----------
+
+def _reply_parts(message_id: int) -> list[str]:
+    with connect() as conn:
+        row = conn.execute("SELECT content FROM chat_messages WHERE id = ? AND role = 'assistant'",
+                           (message_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "reply not found")
+    return reply_voice.parts(row["content"])
+
+
+def _may_record() -> bool:
+    """New recordings: locally whenever the voice is available; on the website, while the
+    learner's plan has some of today's allowance left (free learners hear the app's voices)."""
+    if not reply_voice.available():
+        return False
+    user = edition.current_user() if config.CLOUD else None
+    if user is None:
+        return not config.CLOUD
+    left = usage.allowance(user)
+    return left["listen"]["used"] < left["listen"]["limit"] and left["tokens"]["used"] < left["tokens"]["limit"]
+
+
+@router.get("/reply/{message_id}")
+def reply_plan(message_id: int):
+    """How the page reads this reply: {"voice": "bilingual" | "app", "parts": [text, ...]}; with
+    "bilingual" it asks for each part's recording, with "app" it reads the text with its own voices."""
+    parts = _reply_parts(message_id)
+    bilingual = parts and (_may_record() or all(reply_voice.is_cached(p) for p in parts))
+    return {"voice": "bilingual" if bilingual else "app", "parts": parts}
+
+
+@router.get("/reply/{message_id}/{part}")
+async def reply_part(request: Request, message_id: int, part: int):
+    """One part of the reply, recorded (WAV); 503 when it can't be made now (the page then reads
+    that part with its own voices)."""
+    parts = _reply_parts(message_id)
+    if not 0 <= part < len(parts):
+        raise HTTPException(404, "no such part")
+    text = parts[part]
+    if not reply_voice.is_cached(text):  # playing a recording again costs nothing
+        limits.enforce("voice", request)
+        usage.enforce("listen")
+    started = time.monotonic()
+    try:
+        sound, tokens = await reply_voice.record(text)
+    except reply_voice.Unavailable as err:
+        log.info("reply not recorded: %s", err)
+        raise HTTPException(503, "Sensei's voice isn't available right now.") from err
+    if tokens:
+        usage.record("listen", "gemini", reply_voice.model(), tokens["prompt"], tokens["completion"],
+                     estimated=False, ms=int((time.monotonic() - started) * 1000), ok=True)
+    return Response(sound, media_type="audio/wav", headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.get("")

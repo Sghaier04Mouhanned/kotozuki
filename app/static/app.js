@@ -4784,7 +4784,7 @@ function messageEl(msg) {
       (msg.warnings || []).map(warningEl),
       isAssistant && msg.content?.trim() && el("div", { class: "msg-actions" },
         el("button", { type: "button", "aria-pressed": "false", title: "Read the reply aloud, English and Japanese",
-          onclick: e => readAloud(msg.content, e.currentTarget) }, icon("sound"), el("span", { class: "label" }, "Listen"))),
+          onclick: e => readAloud(msg.content, e.currentTarget, msg.id) }, icon("sound"), el("span", { class: "label" }, "Listen"))),
       // Corrections this reply made, when a chat is opened again (a new reply's come with its done event).
       msg.mistakes?.length ? correctionCard(msg.mistakes, msg.mistakes.length) : null,
     ),
@@ -5985,12 +5985,14 @@ function replySegments(content) {
 const ENGLISH_VOLUME = 0.8;
 let reading = null;  // the reply being read aloud: {button, stop()}
 
-function readAloud(content, button) {
+// Reads a reply aloud: with Sensei's bilingual voice when the server offers it (one voice for the
+// English and the Japanese, app/reply_voice.py), part by part; otherwise, or for a part it can't
+// record, with the app's two voices. Pressed again while reading: Stop.
+function readAloud(content, button, messageId) {
   const again = reading?.button === button;
   reading?.stop();
   if (again) return;  // pressed while reading: that was Stop
-  const segments = replySegments(content);
-  if (!segments.length) return;
+  if (!replySegments(content).length) return;
   let stopped = false;
   const label = button.querySelector(".label");
   const finish = () => {
@@ -6003,36 +6005,63 @@ function readAloud(content, button) {
   reading = { button, stop: () => { finish(); stopVoice(); } };
   button.classList.add("playing");
   button.setAttribute("aria-pressed", "true");
-  label.textContent = "Stop";
+  label.textContent = "Preparing…";
+  const started = () => { if (!stopped) label.textContent = "Stop"; };
 
-  // Every sentence is asked for at once, one at a time per voice (they are separate engines), so
-  // the next is ready while one plays. Without the app's voice, the browser's says it.
-  const chains = { ja: Promise.resolve(), en: Promise.resolve() };
-  const ready = segments.map(s => {
-    const url = s.lang === "ja"
-      ? serverVoice() && `/api/tts?text=${encodeURIComponent(s.text)}`
-      : serverEnglish() && `/api/tts/en?text=${encodeURIComponent(s.text)}`;
-    if (!url) return Promise.resolve(null);
-    chains[s.lang] = chains[s.lang]
-      .then(() => stopped ? null : fetch(url).then(r => r.ok ? r.blob() : null))
-      .catch(() => null);
-    return chains[s.lang];
-  });
-  const browser = s => () => s.lang === "ja"
-    ? (jaVoice ? utter(s.text, jaVoice, "ja-JP", 0.8) : Promise.resolve())
-    : (enVoice ? utter(s.text, enVoice, enVoice.lang, 1) : Promise.resolve());
+  // Plays sound (a Blob) or, without it, says the fallback; resolves when done or stopped.
+  async function play(sound, fallback, volume = 1) {
+    if (stopped) return;
+    if (!sound) return fallback();
+    const src = URL.createObjectURL(sound);
+    started();
+    await playSpeech(src, fallback, 1, volume);
+    URL.revokeObjectURL(src);
+  }
+
+  // The app's two voices. Every sentence is asked for at once, one at a time per voice (they are
+  // separate engines), so the next is ready while one plays; without them the browser's voices.
+  async function withAppVoices(segments) {
+    const chains = { ja: Promise.resolve(), en: Promise.resolve() };
+    const ready = segments.map(s => {
+      const url = s.lang === "ja"
+        ? serverVoice() && `/api/tts?text=${encodeURIComponent(s.text)}`
+        : serverEnglish() && `/api/tts/en?text=${encodeURIComponent(s.text)}`;
+      if (!url) return Promise.resolve(null);
+      chains[s.lang] = chains[s.lang]
+        .then(() => stopped ? null : fetch(url).then(r => r.ok ? r.blob() : null))
+        .catch(() => null);
+      return chains[s.lang];
+    });
+    const browser = s => () => {
+      started();
+      return s.lang === "ja"
+        ? (jaVoice ? utter(s.text, jaVoice, "ja-JP", 0.8) : Promise.resolve())
+        : (enVoice ? utter(s.text, enVoice, enVoice.lang, 1) : Promise.resolve());
+    };
+    for (let i = 0; i < segments.length && !stopped; i++) {
+      if (segments[i].gap) await pause(segments[i].gap);
+      await play(await ready[i], browser(segments[i]), segments[i].lang === "en" ? ENGLISH_VOLUME : 1);
+    }
+  }
+
+  // The bilingual voice: the parts are recorded one after the other, so the next is ready while
+  // one plays; a part that can't be recorded is read with the app's voices.
+  async function withSenseisVoice(parts) {
+    let chain = Promise.resolve();
+    const ready = parts.map((_, i) => (chain = chain
+      .then(() => stopped ? null : fetch(`/api/tts/reply/${messageId}/${i}`).then(r => r.ok ? r.blob() : null))
+      .catch(() => null)));
+    for (let i = 0; i < parts.length && !stopped; i++) {
+      if (i) await pause(450);
+      await play(await ready[i], () => withAppVoices(replySegments(parts[i])));
+    }
+  }
 
   (async () => {
-    for (let i = 0; i < segments.length && !stopped; i++) {
-      const s = segments[i];
-      if (s.gap) await pause(s.gap);
-      const sound = await ready[i];
-      if (stopped) break;
-      if (!sound) { await browser(s)(); continue; }
-      const src = URL.createObjectURL(sound);
-      await playSpeech(src, browser(s), 1, s.lang === "en" ? ENGLISH_VOLUME : 1);
-      URL.revokeObjectURL(src);
-    }
+    const plan = messageId ? await api.get(`/api/tts/reply/${messageId}`).catch(() => null) : null;
+    if (stopped) return;
+    if (plan?.voice === "bilingual") await withSenseisVoice(plan.parts);
+    else await withAppVoices(replySegments(content));
     if (!stopped) finish();
   })();
 }
@@ -7025,6 +7054,7 @@ async function renderWelcome() {
         list(["Everything in Free",
           `Up to ${plans.plus.sensei} Sensei replies a day, across chat, Talk and lesson practice`,
           `Sensei's whiteboard: up to ${plans.plus.board} answers drawn and spoken a day`,
+          "Sensei's own voice: replies read aloud in one natural voice, English and Japanese",
           "Several new stories a day",
           "Cancel whenever you like"]),
         ...(checkout
@@ -7358,6 +7388,7 @@ function plusFeatures() {
   return el("ul", { class: "upgrade-list" },
     el("li", {}, `Up to ${plus.sensei} Sensei replies a day, across chat, Talk and lesson practice`),
     el("li", {}, `Sensei's whiteboard: up to ${plus.board} answers drawn and spoken a day`),
+    el("li", {}, "Sensei's own voice: replies read aloud in one natural voice, English and Japanese"),
     el("li", {}, "More stories: Sensei can write several a day"),
     el("li", {}, "Everything else stays free: lessons, reviews, kana, kanji, reading, listening and mock tests"));
 }

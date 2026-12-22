@@ -33,7 +33,10 @@ KEEP_WHO_DAYS = 7
 # successful AI answers; tokens count every call. A whiteboard sent back to be fixed ("board-fix")
 # counts only in tokens, so one board is one reply; so does asking again for the corrections a chat
 # reply made but didn't log ("chat-log", app/tutor.py).
-FEATURES = {"sensei": ("chat", "talk", "lesson", "board"), "story": ("story",), "board": ("board",)}
+# "listen" is a reply read aloud by the bilingual voice (app/reply_voice.py): each new recording
+# of a part of a reply; playing one again costs nothing and isn't counted.
+FEATURES = {"sensei": ("chat", "talk", "lesson", "board"), "story": ("story",), "board": ("board",),
+            "listen": ("listen",)}
 
 # Set on a refusal that Plus would have allowed, so the page shows the upgrade card.
 UPGRADE_HEADER = "X-Kotozuki-Upgrade"
@@ -52,16 +55,21 @@ REFUSALS = {
                          "It comes back"),
     ("free", "board"): ("You've used today's {limit} free whiteboards. Plus gives you up to {plus} a day.",
                         "Your free boards come back"),
+    ("plus", "listen"): ("You've reached today's limit for Sensei's voice.", "It starts again"),
+    ("free", "listen"): ("Sensei's own voice is part of Plus.", "It comes back"),
 }
 # A cap whose limit is 0 on the learner's plan: not in that plan at all (403, nothing comes back).
 NOT_IN_PLAN = {"board": "Sensei's whiteboard is part of Plus: up to {plus} boards a day. Until then, play the "
-                        "sample boards."}
+                        "sample boards.",
+               "listen": "Sensei's own voice, English and Japanese in one voice, is part of Plus. Until then, "
+                         "Listen uses the app's voices."}
 
 # US dollars per million tokens (input, output), matched by substring, first match wins. These
 # are estimates: Google's prices change (Flash's introductory price ends on 1 January 2027, and
 # these are the standard prices after it). Override with TUTOR_AI_PRICES, e.g.
 # {"flash-lite": [0.3, 2.5], "flash": [1.5, 7.5]}, and compare with your Google bill.
-DEFAULT_PRICES = {"flash-lite": (0.30, 2.50), "flash": (1.50, 7.50), "": (1.50, 7.50)}
+# The speech models (…-tts) are priced apart: audio out costs more (25 tokens a second of speech).
+DEFAULT_PRICES = {"tts": (0.50, 10.00), "flash-lite": (0.30, 2.50), "flash": (1.50, 7.50), "": (1.50, 7.50)}
 
 
 def prices() -> dict[str, tuple[float, float]]:

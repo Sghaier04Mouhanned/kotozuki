@@ -25,10 +25,11 @@ from . import accounts
 # lesson practice together; `story` counts story calls (a story takes 1 to 3, so a limit of 1
 # means one story a day); `board` counts whiteboards, which are Sensei replies too (0: Plus
 # only; a board with its fix-up round costs about as many tokens as five chat replies);
-# `tokens` counts every call.
+# `listen` counts new recordings by Sensei's bilingual voice, a part of a reply each (0: Plus only;
+# free learners hear the app's own voices; about 1¢ for a reply of 40 s); `tokens` counts every call.
 PLANS = {
-    "free": {"label": "Free", "sensei": 10, "story": 1, "board": 0, "tokens": 50_000},
-    "plus": {"label": "Plus", "sensei": 100, "story": 15, "board": 20, "tokens": 200_000},
+    "free": {"label": "Free", "sensei": 10, "story": 1, "board": 0, "listen": 0, "tokens": 50_000},
+    "plus": {"label": "Plus", "sensei": 100, "story": 15, "board": 20, "listen": 40, "tokens": 200_000},
 }
 DEFAULT = "free"
 
