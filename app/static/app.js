@@ -1392,17 +1392,66 @@ async function renderReview() {
   onCleanup(() => document.body.classList.remove("focus-mode"));
   addKeyHandler(e => { if (e.key === "Escape" && document.body.classList.contains("focus-mode")) location.hash = "#home"; });
   // The keys the shown card answers to, under it.
-  const keys = (...pairs) => $("#review-keys").replaceChildren(...pairs.map(([key, what]) =>
-    el("span", {}, el("kbd", {}, key), ` ${what}`)));
+  const keys = (...pairs) => $("#review-keys").replaceChildren(
+    ...[...pairs, ...(session.last ? [["Ctrl+Z", "undo the last answer"]] : [])].map(([key, what]) =>
+      el("span", {}, el("kbd", {}, key), ` ${what}`)));
   const autoplay = $("#opt-autoplay");
   autoplay.checked = prefs.get("autoplay", true);
   autoplay.onchange = () => prefs.set("autoplay", autoplay.checked);
+  // Cards a session (0: every card due). With more due, the end of a session offers the next one.
+  const sizeSelect = $("#opt-session-size");
+  let size = Number(prefs.get("review.size", 20));
+  sizeSelect.value = String(size);
+  if (!sizeSelect.value) { size = 20; sizeSelect.value = "20"; }
+  sizeSelect.onchange = () => { size = Number(sizeSelect.value); prefs.set("review.size", size); };
+  const sessionOver = () => size > 0 && session.reviewed >= size;
 
   // missed: the cards answered wrong this session, listed at the end ({key, ask, answer, say}).
-  const session = { reviewed: 0, correct: 0, missed: [] };
+  // last: the last answer, which can be taken back ({kind, reviewId, show, correct, missKey}).
+  // view: counts the cards shown, so a timer from a card no longer shown does nothing.
+  const session = { reviewed: 0, correct: 0, missed: [], last: null, view: 0 };
   const miss = (key, ask, answer, say) => {
-    if (!session.missed.some(m => m.key === key)) session.missed.push({ key, ask, answer, say });
+    if (session.missed.some(m => m.key === key)) return null;
+    session.missed.push({ key, ask, answer, say });
+    return key;
   };
+  const answered = (kind, reviewId, show, correct, missKey) => {
+    session.reviewed++;
+    if (correct) session.correct++;
+    session.last = reviewId ? { kind, reviewId, show, correct, missKey } : null;
+  };
+  // Undo: the card's schedule goes back to what it was, and the card is shown again.
+  let undoing = false;
+  async function undoLast() {
+    const last = session.last;
+    if (!last || undoing) return;
+    undoing = true;
+    try {
+      await api.post("/api/review/undo", { kind: last.kind, review_id: last.reviewId });
+      session.last = null;
+      session.reviewed--;
+      if (last.correct) session.correct--;
+      if (last.missKey) session.missed = session.missed.filter(m => m.key !== last.missKey);
+      dropCardKeys();
+      setPassKeys(null);
+      passing = false;
+      document.body.classList.add("focus-mode");
+      session.view++;
+      last.show();
+    } catch (err) {
+      session.last = null;
+      showError(err);
+    } finally {
+      undoing = false;
+    }
+  }
+  addKeyHandler(e => {
+    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "z" || !session.last) return;
+    const t = e.target;
+    if ((t.tagName === "INPUT" || t.tagName === "TEXTAREA") && !t.readOnly && t.value) return;  // undo typing
+    e.preventDefault();
+    undoLast();
+  });
   // Kanji cards can be answered by writing them; the drawing grades the card instead of self-grading.
   const writeKanji = $("#opt-write-kanji");
   writeKanji.checked = prefs.get("review.writeKanji", false);
@@ -1419,6 +1468,7 @@ async function renderReview() {
     ]);
     const total = kanaData.due_count + deckData.due_count + kanjiData.due_count;
     updateBadge(total);
+    if (total && sessionOver()) return finished(null, total);
     if (kanaData.cards.length) return showCard(kanaData.cards, 0, total);
     if (deckData.cards.length) return showDeckCard(deckData.cards, 0, deckData.due_count + kanjiData.due_count);
     if (kanjiData.cards.length) return showKanjiCard(kanjiData.cards, 0, kanjiData.due_count);
@@ -1427,7 +1477,7 @@ async function renderReview() {
   }
 
   function showKanjiCard(cards, idx, dueCount) {
-    if (idx >= cards.length) return loadBatch();
+    if (idx >= cards.length || sessionOver()) return loadBatch();
     const card = cards[idx];
     const remaining = dueCount - idx;
     const shownAt = performance.now();
@@ -1445,10 +1495,10 @@ async function renderReview() {
     async function grade(rating) {
       setKeys(null);
       stage.querySelectorAll("button").forEach(b => { b.disabled = true; });
-      await api.post("/api/kanji/review", { card_id: card.id, rating, elapsed_ms: Math.round(performance.now() - shownAt) });
-      session.reviewed++;
-      if (rating !== "again") session.correct++;
-      else miss(`kanji:${card.id}`, card.kanji, card.meanings.slice(0, 3).join(", "), card.examples[0]?.word);
+      const res = await api.post("/api/kanji/review", { card_id: card.id, rating, elapsed_ms: Math.round(performance.now() - shownAt) });
+      const missKey = rating === "again"
+        ? miss(`kanji:${card.id}`, card.kanji, card.meanings.slice(0, 3).join(", "), card.examples[0]?.word) : null;
+      answered("kanji", res.review_id, () => showKanjiCard(cards, idx, dueCount), rating !== "again", missKey);
       updateBadge(Math.max(0, remaining - 1));
       showKanjiCard(cards, idx + 1, dueCount);
     }
@@ -1503,9 +1553,9 @@ async function renderReview() {
         helpers.hidden = true;
         const hinted = revealed || info.hinted;
         note.textContent = await recordWriting(card.kanji, mistakes, { ...info, hinted });
-        session.reviewed++;
-        if (!hinted && mistakes < 3) session.correct++;
-        else miss(`kanji:${card.id}`, card.kanji, card.meanings.slice(0, 3).join(", "), card.examples[0]?.word);
+        const missKey = !hinted && mistakes < 3 ? null
+          : miss(`kanji:${card.id}`, card.kanji, card.meanings.slice(0, 3).join(", "), card.examples[0]?.word);
+        answered("kanji", null, null, !hinted && mistakes < 3, missKey);  // a drawing isn't undone
         updateBadge(Math.max(0, remaining - 1));
         answer.hidden = false;
         next.hidden = false;
@@ -1526,16 +1576,19 @@ async function renderReview() {
   }
 
   function sessionBar(remaining) {
+    const left = size > 0 ? Math.min(remaining, size - session.reviewed) : remaining;
     return el("div", { class: "session-bar" },
-      el("span", {}, `${remaining} left`),
+      el("span", {}, `${left} left`),
       el("div", { class: "progress" },
         el("div", { class: "progress-fill",
-          style: `width:${(session.reviewed / (session.reviewed + remaining)) * 100}%` })),
-      el("span", {}, `${session.reviewed} done`));
+          style: `width:${(session.reviewed / (session.reviewed + left)) * 100}%` })),
+      el("span", {}, `${session.reviewed} done`),
+      session.last ? el("button", { class: "btn btn-ghost undo-btn", type: "button", onclick: undoLast,
+        title: "Take back your last answer (Ctrl+Z)" }, "↶ Undo") : "");
   }
 
   function showDeckCard(cards, idx, dueCount) {
-    if (idx >= cards.length) return loadBatch();
+    if (idx >= cards.length || sessionOver()) return loadBatch();
     const card = cards[idx];
     const remaining = dueCount - idx;
     const shownAt = performance.now();
@@ -1552,14 +1605,14 @@ async function renderReview() {
     async function grade(rating) {
       setKeys(null);
       stage.querySelectorAll("button").forEach(b => { b.disabled = true; });
-      await api.post("/api/deck/review", {
+      const res = await api.post("/api/deck/review", {
         card_id: card.id, rating, elapsed_ms: Math.round(performance.now() - shownAt),
       });
-      session.reviewed++;
-      if (rating !== "again") session.correct++;
-      else if (card.kind === "vocab") miss(`deck:${card.id}`, card.word, `${card.reading} · ${card.meaning}`, card.reading);
-      else if (card.kind === "recall") miss(`deck:${card.id}`, card.meaning, card.word === card.reading ? card.word : `${card.word} (${card.reading})`, card.reading);
-      else miss(`deck:${card.id}`, card.wrong, card.correct, card.correct);
+      const missKey = rating !== "again" ? null
+        : card.kind === "vocab" ? miss(`deck:${card.id}`, card.word, `${card.reading} · ${card.meaning}`, card.reading)
+        : card.kind === "recall" ? miss(`deck:${card.id}`, card.meaning, card.word === card.reading ? card.word : `${card.word} (${card.reading})`, card.reading)
+        : miss(`deck:${card.id}`, card.wrong, card.correct, card.correct);
+      answered("deck", res.review_id, () => showDeckCard(cards, idx, dueCount), rating !== "again", missKey);
       updateBadge(Math.max(0, remaining - 1));
       showDeckCard(cards, idx + 1, dueCount);
     }
@@ -1725,11 +1778,12 @@ async function renderReview() {
   }
 
   function showCard(cards, idx, dueCount) {
-    if (idx >= cards.length) return loadBatch();
+    if (idx >= cards.length || sessionOver()) return loadBatch();
     const card = cards[idx];
     const remaining = dueCount - idx;
     const shownAt = performance.now();
-    let answered = false;
+    const view = ++session.view;
+    let checked = false;
 
     const input = el("input", {
       class: "answer", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
@@ -1741,9 +1795,9 @@ async function renderReview() {
     input.addEventListener("keydown", async e => {
       if (e.key !== "Enter") return;
       e.preventDefault();
-      if (answered) return next();
+      if (checked) return next();
       if (!input.value.trim()) return;
-      answered = true;
+      checked = true;
       input.readOnly = true;
 
       const res = await api.post("/api/kana/review", {
@@ -1751,9 +1805,8 @@ async function renderReview() {
         answer: input.value,
         elapsed_ms: Math.round(performance.now() - shownAt),
       });
-      session.reviewed++;
-      if (res.correct) session.correct++;
-      else miss(`kana:${card.id}`, card.kana, res.romaji, card.kana);
+      const missKey = res.correct ? null : miss(`kana:${card.id}`, card.kana, res.romaji, card.kana);
+      answered("kana", res.review_id, () => showCard(cards, idx, dueCount), res.correct, missKey);
       updateBadge(Math.max(0, remaining - 1));
       if (autoplay.checked) speak(card.kana);
 
@@ -1767,12 +1820,15 @@ async function renderReview() {
         feedback.className = "feedback bad";
         feedback.textContent = `✗ It's “${res.romaji}” — press Enter to continue`;
         if (card.note) noteBox.replaceChildren(el("div", { class: "note" }, card.note));
+        // A typo is the usual reason to take an answer back: offer it here already.
+        body.querySelector(".session-bar")?.replaceWith(sessionBar(Math.max(0, remaining - 1)));
+        keys(["Enter", "next"], ["Esc", "end session"]);
       }
     });
 
     let moved = false;
     function next() {
-      if (moved) return;
+      if (moved || view !== session.view) return;  // already moved on, or undone and shown again
       moved = true;
       showCard(cards, idx + 1, dueCount);
     }
@@ -1795,17 +1851,28 @@ async function renderReview() {
   const ja = text => /[぀-ヿ㐀-鿿]/.test(text || "") ? "ja" : "en";
   let passing = false;  // going over the missed cards: don't bring the next batch in meanwhile
 
-  function finished(nextDue) {
+  // moreDue: cards still due when the session ended at its size; the next session starts afresh.
+  function finished(nextDue, moreDue = 0) {
     document.body.classList.remove("focus-mode");
     $("#review-keys").replaceChildren();
+    const view = ++session.view;
     const pct = session.reviewed ? Math.round((session.correct / session.reviewed) * 100) : null;
     const missed = session.missed;
     const ahead = el("p", {});
     const back = el("button", { class: "btn btn-primary", type: "button", hidden: true,
       onclick: () => { document.body.classList.add("focus-mode"); loadBatch().catch(showError); } }, "Continue: cards are due again");
+    const nextSession = () => {
+      Object.assign(session, { reviewed: 0, correct: 0, missed: [], last: null });
+      document.body.classList.add("focus-mode");
+      loadBatch().catch(showError);
+    };
+    const more = moreDue ? el("button", { class: "btn btn-primary", type: "button", onclick: nextSession },
+      `Keep going: ${size > 0 ? Math.min(size, moreDue) : moreDue} more`) : "";
+    const undo = session.last ? el("button", { class: "btn btn-ghost", type: "button", onclick: undoLast },
+      "↶ Undo the last answer") : "";
     body.replaceChildren(el("div", { class: "empty" },
       bigMark(session.reviewed ? "full" : "tea"),
-      el("h2", {}, session.reviewed ? "Review complete!" : "Nothing to review right now"),
+      el("h2", {}, moreDue ? "Session done" : session.reviewed ? "Review complete!" : "Nothing to review right now"),
       session.reviewed && el("div", { class: "summary" },
         el("div", {}, el("strong", {}, session.reviewed), "reviewed"),
         el("div", {}, el("strong", {}, `${pct}%`), "correct"),
@@ -1818,16 +1885,20 @@ async function renderReview() {
           el("span", { class: "missed-answer", lang: ja(m.answer) }, m.answer),
           m.say ? speakButton(m.say) : ""))),
         el("p", { class: "muted" }, "They come back soon in your reviews. Going over them now doesn't change that.")) : "",
-      el("p", {}, nextDue ? `Next review ${timeUntil(nextDue)}.` : "Learn some kana to fill your review queue."),
-      ahead,
+      el("p", {}, moreDue ? `${moreDue} more card${moreDue === 1 ? " is" : "s are"} due. Stop here or keep going: they wait for you.`
+        : nextDue ? `Next review ${timeUntil(nextDue)}.` : "Learn some kana to fill your review queue."),
+      moreDue ? "" : ahead,
       el("div", { class: "btn-row" },
+        more,
         back,
-        missed.length ? el("button", { class: "btn btn-primary", type: "button", onclick: () => goOver(0, nextDue) },
+        missed.length ? el("button", { class: `btn${moreDue ? "" : " btn-primary"}`, type: "button", onclick: () => goOver(0, nextDue, moreDue) },
           "Go over the missed ones") : "",
-        el("a", { class: `btn${missed.length ? "" : " btn-primary"}`, href: "#learn" }, "Learn new kana"),
-        el("a", { class: "btn", href: "#practice" }, "Free practice"),
+        moreDue ? "" : el("a", { class: `btn${missed.length ? "" : " btn-primary"}`, href: "#learn" }, "Learn new kana"),
+        moreDue ? "" : el("a", { class: "btn", href: "#practice" }, "Free practice"),
+        undo,
       ),
     ));
+    if (moreDue) return;
     api.get("/api/kana/stats").then(stats => {
       if (stats.due_next_day) ahead.textContent = `${stats.due_next_day} review${stats.due_next_day === 1 ? "" : "s"} due in the next 24 hours.`;
     }).catch(() => {});
@@ -1835,6 +1906,7 @@ async function renderReview() {
     // a list of missed cards to read; then a button says they're back.
     if (nextDue && nextDue - Date.now() / 1000 < 15 * 60) {
       later(() => {
+        if (view !== session.view) return;  // an answer was undone meanwhile: its card is up again
         if (missed.length) back.hidden = false;
         else if (!passing) loadBatch().catch(showError);
       }, Math.max(1000, (nextDue * 1000) - Date.now() + 500));
@@ -1850,17 +1922,17 @@ async function renderReview() {
   };
   onCleanup(() => setPassKeys(null));
 
-  function goOver(idx, nextDue) {
+  function goOver(idx, nextDue, moreDue = 0) {
     const missed = session.missed;
     if (idx >= missed.length) {
       passing = false;
       setPassKeys(null);
-      return finished(nextDue);
+      return finished(nextDue, moreDue);
     }
     passing = true;
     const m = missed[idx];
     const reveal = el("div", { class: "reveal" });
-    const next = () => goOver(idx + 1, nextDue);
+    const next = () => goOver(idx + 1, nextDue, moreDue);
     const show = () => {
       reveal.replaceChildren(
         el("div", { class: "fix", style: "font-size:1.4rem;margin:.5rem 0" }, el("span", { class: "new", lang: ja(m.answer) }, m.answer)),

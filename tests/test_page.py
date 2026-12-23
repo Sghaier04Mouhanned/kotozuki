@@ -34,6 +34,13 @@ class Page(unittest.TestCase):
         for name in names:
             self.assertIn(f'id="view-{name}"', PAGE, name)
 
+    def test_a_review_session_has_a_size_and_the_last_answer_can_be_undone(self):
+        sizes = re.findall(r'<option value="(\d+)">', PAGE[PAGE.index('id="opt-session-size"'):PAGE.index("</select>")])
+        self.assertEqual(sizes, ["10", "20", "50", "0"])  # 0: every card due
+        self.assertIn('prefs.get("review.size", 20)', SCRIPT)
+        self.assertEqual(SCRIPT.count('answered("'), 4)  # kana, saved words and mistakes, kanji, a drawn kanji
+        self.assertIn('api.post("/api/review/undo"', SCRIPT)
+
     def test_sensei_can_be_asked_for_a_board_from_the_chat(self):
         self.assertIn('href="#board"', PAGE)
 

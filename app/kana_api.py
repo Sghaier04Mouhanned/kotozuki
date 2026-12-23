@@ -110,13 +110,11 @@ def get_examples(script: str, kana_text: str = Query(alias="kana", max_length=2)
 
 @router.get("/review")
 def get_review(limit: int = 50):
-    """Cards due now (both scripts), most overdue first."""
+    """Cards due now (both scripts), the likeliest to be remembered first."""
     now = time.time()
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT id, script, kana FROM kana_cards WHERE due_ts <= ? ORDER BY due_ts LIMIT ?",
-            (now, limit),
-        ).fetchall()
+        rows = srs.most_remembered_first(conn.execute(
+            "SELECT id, script, kana, fsrs FROM kana_cards WHERE due_ts <= ?", (now,)).fetchall(), limit)
         due_count = conn.execute(
             "SELECT COUNT(*) FROM kana_cards WHERE due_ts <= ?", (now,)
         ).fetchone()[0]
@@ -142,7 +140,7 @@ class ReviewAnswer(BaseModel):
 def post_review(ans: ReviewAnswer):
     with connect() as conn:
         row = conn.execute(
-            "SELECT id, script, kana, fsrs FROM kana_cards WHERE id = ?", (ans.card_id,)
+            "SELECT id, script, kana, state, stability, due_ts, fsrs FROM kana_cards WHERE id = ?", (ans.card_id,)
         ).fetchone()
         if row is None:
             raise HTTPException(404, "card not found")
@@ -157,14 +155,15 @@ def post_review(ans: ReviewAnswer):
             "UPDATE kana_cards SET state = ?, stability = ?, due_ts = ?, fsrs = ? WHERE id = ?",
             (new["state"], new["stability"], new["due_ts"], new["fsrs"], row["id"]),
         )
-        conn.execute(
-            """INSERT INTO kana_reviews (card_id, answer, correct, rating, elapsed_ms, reviewed_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
+        review_id = conn.execute(
+            """INSERT INTO kana_reviews (card_id, answer, correct, rating, elapsed_ms, reviewed_at, before)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
             (row["id"], ans.answer.strip().lower(), int(correct), int(rating),
-             ans.elapsed_ms, time.time()),
-        )
+             ans.elapsed_ms, time.time(), srs.snapshot(row)),
+        ).lastrowid
 
     return {
+        "review_id": review_id,
         "correct": correct,
         "romaji": item["romaji"],
         "accept": item["accept"],

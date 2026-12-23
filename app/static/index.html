@@ -210,6 +210,10 @@
           <a class="btn btn-ghost review-exit" href="#home" title="End the session (Esc)"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>End session</a>
           <h2 class="review-title">Review</h2>
           <div class="review-options">
+            <label class="toggle">Cards a session
+              <select id="opt-session-size" class="session-size">
+                <option value="10">10</option><option value="20">20</option><option value="50">50</option><option value="0">All due</option>
+              </select></label>
             <label class="toggle"><input type="checkbox" id="opt-write-kanji"> Write kanji from memory</label>
             <label class="toggle"><input type="checkbox" id="opt-autoplay" checked> Play sound after answering</label>
           </div>

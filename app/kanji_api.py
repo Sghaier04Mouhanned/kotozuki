@@ -71,8 +71,8 @@ def due_count(conn, now: float | None = None) -> int:
 def kanji_review(limit: int = 50):
     now = time.time()
     with connect() as conn:
-        rows = conn.execute("SELECT id, kanji FROM kanji_cards WHERE due_ts <= ? ORDER BY due_ts LIMIT ?",
-                            (now, limit)).fetchall()
+        rows = srs.most_remembered_first(conn.execute("SELECT id, kanji, fsrs FROM kanji_cards WHERE due_ts <= ?",
+                                                      (now,)).fetchall(), limit)
         count = due_count(conn, now)
         next_due = conn.execute("SELECT MIN(due_ts) FROM kanji_cards WHERE due_ts > ?", (now,)).fetchone()[0]
     cards = []
@@ -97,15 +97,17 @@ def kanji_answer(ans: KanjiAnswer):
     if rating is None:
         raise HTTPException(400, f"rating must be one of {list(_RATINGS)}")
     with connect() as conn:
-        row = conn.execute("SELECT id, fsrs FROM kanji_cards WHERE id = ?", (ans.card_id,)).fetchone()
+        row = conn.execute("SELECT id, state, stability, due_ts, fsrs FROM kanji_cards WHERE id = ?",
+                           (ans.card_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "card not found")
         new = srs.to_row(srs.review(row["fsrs"], rating, ans.elapsed_ms))
         conn.execute("UPDATE kanji_cards SET state = ?, stability = ?, due_ts = ?, fsrs = ? WHERE id = ?",
                      (new["state"], new["stability"], new["due_ts"], new["fsrs"], row["id"]))
-        conn.execute("INSERT INTO kanji_reviews (card_id, rating, elapsed_ms, reviewed_at) VALUES (?, ?, ?, ?)",
-                     (row["id"], int(rating), ans.elapsed_ms, time.time()))
-    return {"next_due": new["due_ts"]}
+        review_id = conn.execute(
+            "INSERT INTO kanji_reviews (card_id, rating, elapsed_ms, reviewed_at, before) VALUES (?, ?, ?, ?, ?)",
+            (row["id"], int(rating), ans.elapsed_ms, time.time(), srs.snapshot(row))).lastrowid
+    return {"next_due": new["due_ts"], "review_id": review_id}
 
 
 REVIEW_GAP = 12 * 3600  # don't re-grade a kanji that isn't due and was reviewed this recently

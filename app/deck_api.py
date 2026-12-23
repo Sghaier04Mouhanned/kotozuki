@@ -162,13 +162,17 @@ def due_count(conn, now: float | None = None) -> int:
 
 # A word is asked the other way (its meaning, for the word) once its meaning card is known: in the
 # review state and remembered for this many days. At most RECALL_PER_DAY such cards start each day,
-# so words known long ago don't all arrive at once.
+# so words known long ago don't all arrive at once; none start while more than RECALL_BACKLOG cards
+# are due (after days away, catching up comes first).
 RECALL_AFTER_DAYS = 3
 RECALL_PER_DAY = 10
+RECALL_BACKLOG = 30
 
 
 def add_recall_cards(conn) -> int:
     """Start today's recall cards; returns how many were added."""
+    if due_count(conn) > RECALL_BACKLOG:
+        return 0
     today = time.mktime(date.today().timetuple())
     started = conn.execute("SELECT COUNT(*) FROM deck_cards WHERE kind = 'recall' AND created_at >= ?",
                            (today,)).fetchone()[0]
@@ -190,16 +194,16 @@ def deck_review(limit: int = 50):
     with connect() as conn:
         add_recall_cards(conn)
         now = time.time()  # after them: they're due from the moment they're added
-        rows = conn.execute(
-            """SELECT c.id, c.kind, c.ref_id,
+        rows = srs.most_remembered_first(conn.execute(
+            """SELECT c.id, c.kind, c.ref_id, c.fsrs,
                       v.word, v.reading, v.meaning, v.entry_id,
                       m.wrong, m.correct, m.note
                FROM deck_cards c
                LEFT JOIN vocab v ON c.kind IN ('vocab', 'recall') AND v.id = c.ref_id
                LEFT JOIN mistakes m ON c.kind = 'mistake' AND m.id = c.ref_id
-               WHERE c.due_ts <= ? ORDER BY c.due_ts LIMIT ?""",
-            (now, limit),
-        ).fetchall()
+               WHERE c.due_ts <= ?""",
+            (now,),
+        ).fetchall(), limit)
         count = due_count(conn, now)
         next_due = conn.execute("SELECT MIN(due_ts) FROM deck_cards WHERE due_ts > ?", (now,)).fetchone()[0]
 
@@ -275,7 +279,8 @@ def deck_answer(ans: DeckAnswer):
     if rating is None:
         raise HTTPException(400, f"rating must be one of {list(_RATINGS)}")
     with connect() as conn:
-        row = conn.execute("SELECT id, fsrs FROM deck_cards WHERE id = ?", (ans.card_id,)).fetchone()
+        row = conn.execute("SELECT id, state, stability, due_ts, fsrs FROM deck_cards WHERE id = ?",
+                           (ans.card_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "card not found")
         new = srs.to_row(srs.review(row["fsrs"], rating, ans.elapsed_ms))
@@ -283,8 +288,32 @@ def deck_answer(ans: DeckAnswer):
             "UPDATE deck_cards SET state = ?, stability = ?, due_ts = ?, fsrs = ? WHERE id = ?",
             (new["state"], new["stability"], new["due_ts"], new["fsrs"], row["id"]),
         )
-        conn.execute(
-            "INSERT INTO deck_reviews (card_id, rating, elapsed_ms, reviewed_at) VALUES (?, ?, ?, ?)",
-            (row["id"], int(rating), ans.elapsed_ms, time.time()),
-        )
-    return {"next_due": new["due_ts"]}
+        review_id = conn.execute(
+            "INSERT INTO deck_reviews (card_id, rating, elapsed_ms, reviewed_at, before) VALUES (?, ?, ?, ?, ?)",
+            (row["id"], int(rating), ans.elapsed_ms, time.time(), srs.snapshot(row)),
+        ).lastrowid
+    return {"next_due": new["due_ts"], "review_id": review_id}
+
+
+# The review tables behind each kind of card, for undo (fixed names: never taken from the request).
+_REVIEW_TABLES = {"kana": ("kana_cards", "kana_reviews"), "deck": ("deck_cards", "deck_reviews"),
+                  "kanji": ("kanji_cards", "kanji_reviews")}
+
+
+class Undo(BaseModel):
+    kind: str
+    review_id: int
+
+
+@router.post("/review/undo")
+def undo_review(body: Undo):
+    """Take back the last answer to a card (pressed the wrong grade, or a typo in a kana): the card's
+    schedule goes back to what it was, and the review no longer counts."""
+    tables = _REVIEW_TABLES.get(body.kind)
+    if tables is None:
+        raise HTTPException(400, f"kind must be one of {list(_REVIEW_TABLES)}")
+    with connect() as conn:
+        card_id = srs.undo(conn, *tables, body.review_id)
+    if card_id is None:
+        raise HTTPException(409, "this answer can't be undone any more")
+    return {"card_id": card_id}

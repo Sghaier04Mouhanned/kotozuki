@@ -849,6 +849,9 @@ kbd {
 .write-section h3 { gap: .75rem; flex-wrap: wrap; }
 .write-note { font-size: .9rem; text-align: center; min-height: 1.2em; }
 .review-options { display: flex; gap: 1rem; flex-wrap: wrap; }
+.session-size { font: inherit; font-size: .85rem; padding: .2rem .4rem; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--deep); color: var(--text); }
+.session-bar .undo-btn { padding: .2rem .6rem; font-size: .85rem; white-space: nowrap; }
 
 /* ---------- review: focus mode while the cards are up ---------- */
 .review-exit, .review-keys:empty { display: none; }

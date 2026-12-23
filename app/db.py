@@ -222,6 +222,10 @@ MIGRATIONS = [
     ("chats", "scenario", "TEXT"),  # talk chats (app/talk.py): spoken, in a scene
     ("kanji_reviews", "source", "TEXT NOT NULL DEFAULT 'recall'"),  # 'recall' (self-graded) or 'writing'
     ("mistakes", "message_id", "INTEGER"),  # Sensei's reply that made the correction, to show it there again
+    # The card's scheduling before the review (JSON: state, stability, due_ts, fsrs), so it can be undone
+    ("kana_reviews", "before", "TEXT"),
+    ("deck_reviews", "before", "TEXT"),
+    ("kanji_reviews", "before", "TEXT"),
 ]
 
 
