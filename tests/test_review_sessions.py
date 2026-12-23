@@ -8,6 +8,7 @@ import json
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 from tests.support import isolate
 
@@ -71,7 +72,12 @@ class Order(unittest.TestCase):
                 kanji_api.add_card(conn, ch)
                 conn.execute("UPDATE kanji_cards SET fsrs = ?, due_ts = ? WHERE kanji = ?", (fsrs, time.time() - 60, ch))
         self.assertEqual([card["kana"] for card in c.get("/api/kana/review").json()["cards"]], ["い", "あ"])
-        self.assertEqual([card["kanji"] for card in c.get("/api/kanji/review").json()["cards"]], ["川", "山"])
+        # a stand-in for KANJIDIC2 (not on GitHub's runners): only the order is checked here
+        entry = lambda ch: {"kanji": ch, "meanings": ["x"], "on": [], "kun": [], "examples": []}  # noqa: E731
+        with mock.patch.object(kanji_api.kanji, "get", side_effect=entry), \
+                mock.patch.object(kanji_api.kanji, "strokes", return_value=[]), \
+                mock.patch.object(kanji_api, "cue", return_value=["x"]):
+            self.assertEqual([card["kanji"] for card in c.get("/api/kanji/review").json()["cards"]], ["川", "山"])
 
 
 class Backlog(unittest.TestCase):
