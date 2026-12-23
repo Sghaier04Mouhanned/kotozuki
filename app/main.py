@@ -45,7 +45,7 @@ app.add_middleware(edition.LearnerDatabase)
 
 @app.middleware("http")
 async def revalidate_ui_files(request, call_next):
-    # Without this, browsers keep running an old app.js after an update.
+    # Without this, browsers keep running an old copy of the page's script (static/js) after an update.
     response = await call_next(request)
     if request.url.path.startswith("/static/fonts/") and request.url.path.endswith(".woff2"):
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"  # a font file never changes

@@ -1,0 +1,1427 @@
+"use strict";
+
+// Kotozuki's page, part 6 of 13: practice, lessons, reading, listening, stories and shadowing. The parts are loaded in order by
+// index.html as plain scripts sharing one scope, as if they were one file.
+
+/* ================= practice ================= */
+
+async function renderPractice() {
+  const body = $("#practice-body");
+  const [hira, kata] = await Promise.all(
+    ["hiragana", "katakana"].map(s => api.get(`/api/kana/groups?script=${s}`)));
+  const byScript = { hiragana: hira.groups, katakana: kata.groups };
+
+  const saved = prefs.get("practice", null);
+  const unlockedIds = new Set(
+    [...hira.groups, ...kata.groups].filter(g => g.unlocked).map(g => g.id));
+  const settings = saved || {
+    scripts: ["hiragana"],
+    groups: unlockedIds.size ? [...unlockedIds] : ["a"],
+    mode: "type",
+  };
+
+  const scriptChips = ["hiragana", "katakana"].map(s =>
+    el("label", { class: "chip" },
+      el("input", { type: "checkbox", value: s, checked: settings.scripts.includes(s) }),
+      el("span", { lang: "ja" }, SCRIPT_LABEL[s])));
+
+  const groupChips = hira.groups.map(g =>
+    el("label", { class: "chip", title: g.items.map(i => i.kana).join(" ") },
+      el("input", { type: "checkbox", value: g.id, checked: settings.groups.includes(g.id) }),
+      g.label,
+      unlockedIds.has(g.id) ? null : el("span", { class: "muted" }, "· new")));
+
+  const modeToggle = el("div", { class: "segmented" },
+    el("button", { "data-mode": "type", type: "button" }, "Type the reading"),
+    el("button", { "data-mode": "pick", type: "button" }, "Pick the kana"),
+    el("button", { "data-mode": "write", type: "button" }, "Write it"));
+  const setMode = m => {
+    settings.mode = m;
+    modeToggle.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.mode === m));
+  };
+  modeToggle.addEventListener("click", e => e.target.dataset.mode && setMode(e.target.dataset.mode));
+  setMode(settings.mode);
+
+  const setAllGroups = on => groupChips.forEach(c => { c.querySelector("input").checked = on; });
+  const error = el("p", { class: "feedback bad" });
+
+  body.replaceChildren(
+    el("div", { class: "field" },
+      el("div", { class: "field-label" }, "Scripts"),
+      el("div", { class: "chips" }, scriptChips)),
+    el("div", { class: "field" },
+      el("div", { class: "field-label" }, "Sets",
+        el("span", {},
+          el("button", { class: "btn btn-ghost", type: "button", onclick: () => setAllGroups(true) }, "All"),
+          el("button", { class: "btn btn-ghost", type: "button", onclick: () => setAllGroups(false) }, "None"))),
+      el("div", { class: "chips" }, groupChips)),
+    el("div", { class: "field" },
+      el("div", { class: "field-label" }, "Mode"),
+      modeToggle),
+    error,
+    el("div", { class: "btn-row" },
+      el("button", { class: "btn btn-primary", onclick: start }, "Start practice")),
+  );
+
+  function start() {
+    settings.scripts = scriptChips.map(c => c.querySelector("input")).filter(i => i.checked).map(i => i.value);
+    settings.groups = groupChips.map(c => c.querySelector("input")).filter(i => i.checked).map(i => i.value);
+    let pool = settings.scripts.flatMap(s =>
+      byScript[s].filter(g => settings.groups.includes(g.id))
+        .flatMap(g => g.items.map(item => ({ ...item, script: s }))));
+    // Writing goes one character at a time; combos like きゃ are two characters already practised.
+    if (settings.mode === "write") pool = pool.filter(item => item.kana.length === 1);
+    if (pool.length < 4) {
+      error.textContent = settings.mode === "write"
+        ? "Pick at least one script and sets with 4+ single kana (combos aren't written here)."
+        : "Pick at least one script and enough sets for 4+ kana.";
+      return;
+    }
+    prefs.set("practice", settings);
+    runPractice(body, pool, settings.mode);
+  }
+}
+
+// Which kana comes next in free practice. Every kana in the session comes up once before any comes
+// back; after that each is drawn by its weight: a right answer halves it, a wrong one doubles it, and
+// the longer a kana hasn't come up the likelier it gets, so none is left out. The weights stay in the
+// browser, so the next session starts where this one ended; a kana not practised yet starts from its
+// review history (one you often miss starts higher).
+const PRACTICE_WEIGHT = { right: 0.5, wrong: 2, min: 0.2, max: 8 };
+
+function practiceDeck(pool, saved = {}, random = Math.random) {
+  const weights = { ...saved };
+  const key = item => `${item.script}:${item.kana}`;
+  const limit = w => Math.min(PRACTICE_WEIGHT.max, Math.max(PRACTICE_WEIGHT.min, w));
+  pool.forEach(item => {
+    if (weights[key(item)] != null) return;
+    weights[key(item)] = item.reviews >= 2 ? limit(1 + 2 * (1 - item.right / item.reviews)) : 1;
+  });
+  const lastTurn = new Map();
+  let turn = 0, prev = null;
+
+  function take(item) {
+    lastTurn.set(item, ++turn);
+    prev = item;
+    return item;
+  }
+
+  return {
+    take,
+    next() {
+      const unseen = pool.filter(item => !lastTurn.has(item));
+      const choices = unseen.length ? unseen : pool.filter(item => item !== prev);
+      const odds = choices.map(item => weights[key(item)] *
+        (lastTurn.has(item) ? 1 + (turn - lastTurn.get(item)) / pool.length : 1));
+      let r = random() * odds.reduce((a, b) => a + b, 0);
+      const i = odds.findIndex(w => (r -= w) < 0);
+      return take(choices[i === -1 ? choices.length - 1 : i]);
+    },
+    record(item, correct) {
+      weights[key(item)] = limit(weights[key(item)] * (correct ? PRACTICE_WEIGHT.right : PRACTICE_WEIGHT.wrong));
+    },
+    get seen() { return lastTurn.size; },
+    weights: () => weights,
+  };
+}
+
+function runPractice(body, pool, mode) {
+  const score = { right: 0, total: 0, streak: 0 };
+  const retry = []; // missed items, each with a countdown until it comes back
+  const deck = practiceDeck(pool, prefs.get("practice.weights", {}));
+  let last = null;
+
+  const scoreLabel = el("span");
+  const stage = el("div", { class: "card-stage" });
+
+  body.replaceChildren(
+    el("div", { class: "session-bar" },
+      scoreLabel,
+      el("span", { style: "flex:1" }),
+      el("button", { class: "btn", onclick: () => route() }, "Stop")),
+    stage,
+  );
+
+  // A missed kana comes back for another try a few questions later, but never two such tries in a
+  // row, so a run of misses can't keep the others out.
+  let retried = false;
+  function pickItem() {
+    retry.forEach(r => r.wait--);
+    const ready = retried ? -1 : retry.findIndex(r => r.wait <= 0);
+    retried = ready !== -1;
+    if (retried) return deck.take(retry.splice(ready, 1)[0].item);
+    return deck.next();
+  }
+
+  function record(item, correct) {
+    score.total++;
+    if (correct) { score.right++; score.streak++; }
+    else { score.streak = 0; retry.push({ item, wait: 3 }); }
+    deck.record(item, correct);
+    prefs.set("practice.weights", deck.weights());
+  }
+
+  function updateScore() {
+    scoreLabel.textContent = score.total
+      ? `${score.right} / ${score.total} correct · streak ${score.streak} · ${deck.seen} of ${pool.length} seen`
+      : "Let's go!";
+  }
+
+  function nextQuestion() {
+    cleanups.forEach(fn => fn());
+    cleanups = [];
+    updateScore();
+    const item = pickItem();
+    last = item;
+    ({ pick: askPick, write: askWrite }[mode] || askType)(item);
+  }
+
+  async function askWrite(item) {
+    const paths = (await kanaStrokes(item.kana))[item.kana];
+    if (last !== item) return;  // stopped or moved on while loading
+    if (!paths) {
+      stage.replaceChildren(el("p", { class: "muted" }, "Stroke data (KanjiVG) isn't installed, so writing can't be checked."));
+      return;
+    }
+    const feedback = el("div", { class: "feedback" });
+    const nextBtn = el("button", { class: "btn btn-primary", type: "button", hidden: true, onclick: nextQuestion },
+      el("span", { class: "arrow" }, "Next"));
+    const pad = writingPad(paths, { mode: "memory", onDone: (mistakes, info) => {
+      const ok = mistakes === 0 && !info.hinted;
+      record(item, ok);
+      updateScore();
+      speak(item.kana);
+      feedback.className = `feedback ${ok ? "ok" : "bad"}`;
+      feedback.textContent = ok ? `✓ ${item.kana}` : `${item.kana}: it comes back in a moment for another try.`;
+      nextBtn.hidden = false;
+      nextBtn.focus();
+    } });
+    addKeyHandler(e => { if (e.key === "Enter" && !nextBtn.hidden) { e.preventDefault(); nextQuestion(); } });
+    stage.replaceChildren(
+      el("div", { class: "card-meta" }, `Write it in ${SCRIPT_LABEL[item.script]}`),
+      el("div", { class: "big-romaji", style: "font-size:2.6rem;margin:.25rem 0 .75rem" }, item.romaji),
+      el("div", { class: "write-wrap" }, pad.canvas, pad.status, feedback,
+        el("div", { class: "btn-row" },
+          el("button", { class: "btn btn-ghost", type: "button", onclick: pad.showHint }, "Show hint"),
+          el("button", { class: "btn btn-ghost", type: "button", onclick: () => { feedback.textContent = ""; pad.reset(); } }, icon("replay"), "Start over"),
+          nextBtn)),
+    );
+  }
+
+  function askType(item) {
+    let answered = false;
+    const input = el("input", {
+      class: "answer", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+      placeholder: "romaji", "aria-label": "Reading in romaji",
+    });
+    const feedback = el("div", { class: "feedback" });
+
+    input.addEventListener("keydown", e => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      if (answered) return nextQuestion();
+      if (!input.value.trim()) return;
+      answered = true;
+      input.readOnly = true;
+      const ok = isCorrect(item, input.value);
+      record(item, ok);
+      updateScore();
+      speak(item.kana);
+      input.classList.add(ok ? "ok" : "bad");
+      feedback.className = `feedback ${ok ? "ok" : "bad"}`;
+      feedback.textContent = ok ? `✓ ${item.romaji}` : `✗ It's “${item.romaji}” — press Enter to continue`;
+      if (ok) later(nextQuestion, 600);
+    });
+
+    stage.replaceChildren(
+      el("div", { class: "card-meta" }, el("span", { lang: "ja" }, SCRIPT_LABEL[item.script])),
+      el("div", { class: "big-kana", lang: "ja" }, item.kana),
+      input,
+      feedback,
+    );
+    input.focus();
+  }
+
+  function askPick(item) {
+    // Distractors from the same script, never sharing the same reading (ぢ/じ, づ/ず).
+    const others = shuffle(pool.filter(p =>
+      p.script === item.script && p.romaji !== item.romaji));
+    const fallback = shuffle(pool.filter(p => p.romaji !== item.romaji && !others.includes(p)));
+    const options = shuffle([item, ...[...others, ...fallback].slice(0, 3)]);
+    let answered = false;
+
+    const feedback = el("div", { class: "feedback" });
+    const buttons = options.map((opt, n) =>
+      el("button", { class: "choice", lang: "ja", type: "button", onclick: () => choose(n) }, opt.kana));
+
+    function choose(n) {
+      if (answered) return;
+      answered = true;
+      const ok = options[n] === item;
+      record(item, ok);
+      updateScore();
+      speak(item.kana);
+      buttons.forEach((b, i) => {
+        b.disabled = true;
+        if (options[i] === item) b.classList.add("ok");
+        else if (i === n) b.classList.add("bad");
+      });
+      feedback.className = `feedback ${ok ? "ok" : "bad"}`;
+      feedback.textContent = ok ? "✓ Correct" : `✗ “${item.romaji}” is ${item.kana}`;
+      later(nextQuestion, ok ? 600 : 1600);
+    }
+
+    addKeyHandler(e => {
+      const n = Number(e.key) - 1;
+      if (n >= 0 && n < buttons.length) choose(n);
+    });
+
+    stage.replaceChildren(
+      el("div", { class: "card-meta" }, "Which kana is…"),
+      el("div", { class: "big-romaji", style: "font-size:3rem;margin:.5rem 0" }, item.romaji),
+      el("div", { class: "choices" }, buttons),
+      feedback,
+      el("p", { class: "hint" }, "Keys ", el("kbd", {}, "1"), "–", el("kbd", {}, "4"), " also work"),
+    );
+  }
+
+  nextQuestion();
+}
+
+/* ================= lessons ================= */
+
+/* Pages that list every level show one at a time, starting at the learner's level (that of
+   their first unfinished lesson). A picked level holds until the app is reloaded. */
+const LEVELS = ["N5", "N4", "N3", "N2", "N1"];
+const shownLevel = {};
+
+function learnerLevel(lessons) {
+  return lessons.find(l => l.status !== "done")?.level || LEVELS.at(-1);
+}
+
+function levelTabs(levels, active, onPick) {
+  return el("div", { class: "segmented level-tabs", role: "group", "aria-label": "JLPT level" }, levels.map(lvl =>
+    el("button", { type: "button", class: lvl === active ? "active" : "", "aria-pressed": String(lvl === active),
+      onclick: () => onPick(lvl) }, lvl)));
+}
+
+// One level's cards under a heading with its progress and the level tabs.
+function levelBlock({ page, levels, level, done, total, doneWord, intro, cards, rerender }) {
+  return el("section", { class: "level-block", "aria-labelledby": `${page}-${level}` },
+    el("div", { class: "level-head" },
+      el("h3", { id: `${page}-${level}` }, `JLPT ${level}`,
+        el("span", { class: "muted level-count" }, `${done} / ${total} ${doneWord}`)),
+      levelTabs(levels, level, lvl => { shownLevel[page] = lvl; rerender(); })),
+    intro ? el("p", { class: "muted level-intro" }, intro) : "",
+    el("div", { class: "lesson-grid" }, cards));
+}
+
+async function renderLessons() {
+  const body = $("#lessons-body");
+  if (routeArg) return renderLesson(body, routeArg);
+
+  const { lessons } = await api.get("/api/lessons");
+  const next = lessons.find(l => l.status !== "done");
+  const levels = [...new Set(lessons.map(l => l.level))];
+  const intro = {
+    N5: "The basics: polite sentences, particles, verbs, adjectives and counting.",
+    N4: "Builds on N5: plain forms, experience, ability, plans, obligations and conditions.",
+    N3: "Everyday intermediate grammar: timing, cause and effect, viewpoints, rules and decisions.",
+    N2: "Upper-intermediate grammar for news, notices and essays: formal contrasts, reasons, trends and certainty.",
+    N1: "Advanced, mostly written grammar for speeches, editorials and literature: emphasis, formal purpose, strong feeling.",
+  };
+  const level = shownLevel.lessons ||= learnerLevel(lessons);
+  const ofLevel = lessons.filter(l => l.level === level);
+  body.replaceChildren(
+    el("div", { class: "panel-head" },
+      el("h2", {}, "JLPT lessons"),
+      el("span", { class: "muted" }, "Read, practice with Sensei, then mark complete to add the words to your reviews")),
+    levelBlock({
+      page: "lessons", levels, level, total: ofLevel.length, doneWord: "complete", intro: intro[level],
+      done: ofLevel.filter(l => l.status === "done").length, rerender: renderLessons,
+      cards: ofLevel.map(l =>
+        el("a", { class: `lesson-card${l === next ? " next" : ""}`, href: `#lessons/${l.id}` },
+          el("div", { class: "num" }, `${l.level} · Lesson ${l.number}`,
+            l.status !== "new" && el("span", { class: `status-pill ${l.status}` }, l.status === "done" ? "Done ✓" : "In progress")),
+          el("div", { class: "jp", lang: "ja" }, l.jp_title),
+          el("div", { class: "title" }, l.title),
+          el("div", { class: "goal" }, l.goal))),
+    }));
+}
+
+// Shows which sounds of the target sentence were heard (green) or missed (red).
+function shadowFeedback(cmp, heardText) {
+  const who = browserHears() ? "your browser" : "Whisper";
+  const verdict = cmp.perfect ? "Excellent!"
+    : cmp.score >= 70 ? `Close! Compare what ${who} heard with the red parts.`
+    : "Keep practising. Listen again and repeat slowly.";
+  return el("div", {},
+    el("div", { class: "shadow-score" }, el("strong", {}, `${cmp.score}%`), ` ${verdict}`),
+    el("div", { class: "shadow-runs", lang: "ja" }, cmp.runs.map(r => el("span", { class: r.ok ? "ok" : "miss" }, r.t))),
+    el("div", { class: "muted", style: "font-size:.82rem" }, `${who[0].toUpperCase()}${who.slice(1)} heard: `, el("span", { lang: "ja" }, heardText)));
+}
+
+async function renderLesson(body, id) {
+  const lesson = await api.get(`/api/lessons/${id}`);
+  prefetchSpeech(lesson.examples.map(e => e.jp));
+  const showRomaji = prefs.get("lesson.romaji", true);
+  const romajiToggle = el("label", { class: "toggle" },
+    el("input", { type: "checkbox", checked: showRomaji, onchange: e => {
+      prefs.set("lesson.romaji", e.target.checked);
+      examples.classList.toggle("hide-romaji", !e.target.checked);
+    } }), "Romaji");
+
+  const examples = el("div", { class: showRomaji ? "" : "hide-romaji" }, lesson.examples.map(ex => {
+    const result = el("div", { class: "shadow-result" });
+    return el("div", { class: "example" },
+      richEl("div", { class: "jp-line", lang: "ja" }, ex.segments),
+      el("div", { class: "romaji" }, ex.romaji),
+      el("div", { class: "en" }, ex.en),
+      el("div", { class: "example-actions" },
+        speakButton(ex.jp),
+        micButton({
+          title: "Say this sentence (click again to stop)",
+          onInterim: text => result.replaceChildren(el("span", { class: "muted", lang: "ja" }, text)),
+          onText: async ({ text }) => {
+            if (!text) { result.replaceChildren(el("span", { class: "muted" }, "Didn't catch anything. Try again.")); return; }
+            const cmp = await api.post("/api/speech/compare", { target: ex.jp, heard: text });
+            result.replaceChildren(shadowFeedback(cmp, text));
+          },
+          onError: message => result.replaceChildren(el("span", { class: "feedback bad" }, message)),
+        })),
+      result);
+  }));
+
+  const unsaved = lesson.vocab.filter(v => !v.saved).length;
+  const complete = el("button", { class: "btn", type: "button", disabled: lesson.status === "done" && !unsaved },
+    lesson.status === "done" ? (unsaved ? `Add ${unsaved} words to reviews` : "Completed ✓")
+      : `✓ Mark complete${unsaved ? ` · add ${unsaved} words to reviews` : ""}`);
+  complete.addEventListener("click", async () => {
+    complete.disabled = true;
+    const res = await api.post(`/api/lessons/${id}/complete`, {});
+    complete.textContent = res.words_added ? `Completed ✓ · ${res.words_added} words added` : "Completed ✓";
+    refreshBadge();
+  });
+
+  const practice = el("button", { class: "btn btn-primary", type: "button" }, icon("chat"), "Practice with Sensei");
+  practice.addEventListener("click", async () => {
+    practice.disabled = true;
+    const { chat_id } = await api.post(`/api/lessons/${id}/practice`, {});
+    tutor.chatId = chat_id;
+    prefs.set("chat.current", chat_id);
+    tutor.autoStart = "I've read the lesson. Let's practice!";
+    location.hash = "#tutor";
+  });
+
+  body.replaceChildren(
+    el("div", { class: "lesson-head" },
+      el("a", { class: "back", href: "#lessons" }, "← All lessons"),
+      el("div", { class: "lesson-level" }, `JLPT ${lesson.level} · Lesson ${lesson.number}`),
+      el("h2", {}, lesson.title),
+      el("div", { class: "jp", lang: "ja" }, lesson.jp_title),
+      el("p", { class: "goal" }, `Goal: ${lesson.goal}`)),
+    el("div", { class: "lesson-section" },
+      el("h3", {}, "Key points"),
+      el("ul", { class: "lesson-points" }, lesson.points.map(segs => richEl("li", {}, segs)))),
+    el("div", { class: "lesson-section" },
+      el("h3", {}, "Examples", el("span", { class: "h3-tools" },
+        el("a", { class: "btn btn-ghost", href: `#pitch/${lesson.id}` }, "Pitch practice →"), romajiToggle)),
+      examples),
+    el("div", { class: "lesson-section" },
+      el("h3", {}, "Vocabulary"),
+      el("table", { class: "vocab-table" }, el("tbody", {}, lesson.vocab.map(v =>
+        el("tr", {},
+          el("td", {}, richEl("div", { class: "vw", lang: "ja" }, v.segments)),
+          el("td", { class: "vr", lang: "ja" }, v.reading !== v.word ? v.reading : ""),
+          el("td", { class: "vm" }, v.meaning),
+          el("td", {}, speakButton(v.reading))))))),
+    el("div", { class: "lesson-actions" },
+      practice,
+      complete,
+      lesson.next_id && el("a", { class: "btn btn-ghost", href: `#lessons/${lesson.next_id}` }, "Next lesson →")),
+    el("p", { class: "hint" }, "Tip: click any Japanese word to look it up."),
+  );
+  window.scrollTo(0, 0);
+}
+
+/* ================= reading practice ================= */
+
+const READING_INTRO = {
+  N5: "Very short notes, messages, diaries and a menu like the JLPT N5 reading section. The first step into reading Japanese.",
+  N4: "Short memos, emails, notices and simple essays like the JLPT N4 reading section. A step up from N5.",
+  N3: "Short notes, notices and essays like the JLPT N3 reading section. Read, answer every question, then check the explanations and the translation.",
+  N2: "Longer essays, formal notices and A/B opinion pieces like the JLPT N2 reading section. Look for the writer's main point.",
+  N1: "Dense, abstract essays, formal notices and a long passage like the JLPT N1 reading section. Follow the argument and watch for choices that go too far.",
+};
+
+async function renderReading() {
+  const body = $("#reading-body");
+  if (routeArg) return renderPassage(body, routeArg);
+
+  const [{ passages }, { lessons }] = await Promise.all([api.get("/api/reading"), api.get("/api/lessons")]);
+  const levels = [...new Set(passages.map(p => p.level))];
+  const level = shownLevel.reading ||= learnerLevel(lessons);
+  const ofLevel = passages.filter(p => p.level === level);
+  const next = ofLevel.find(p => !p.result);
+  body.replaceChildren(
+    el("div", { class: "panel-head" }, practiceTabs("reading"),
+      el("span", { class: "muted" }, "Tap any word to look it up")),
+    levelBlock({
+      page: "reading", levels, level, total: ofLevel.length, doneWord: "read", intro: READING_INTRO[level],
+      done: ofLevel.filter(p => p.result).length, rerender: renderReading,
+      cards: ofLevel.map(p =>
+        el("a", { class: `lesson-card${p === next ? " next" : ""}`, href: `#reading/${p.id}` },
+          el("div", { class: "num" }, `${p.level} · Passage ${p.number}`,
+            p.result && el("span", { class: `status-pill ${p.result.best === p.result.total ? "done" : "started"}` },
+              `Best ${p.result.best} / ${p.result.total}`)),
+          el("div", { class: "jp", lang: "ja" }, p.jp_title),
+          el("div", { class: "title" }, p.title),
+          el("div", { class: "goal" }, `${p.kind} · ${p.questions} question${p.questions > 1 ? "s" : ""} · about ${p.minutes} min`))),
+    }));
+}
+
+// Furigana inside an answer button: plain ruby, no clickable words, so a tap picks the answer.
+function inlineRuby(segments) {
+  const span = el("span", { class: "choice-text", lang: "ja" });
+  span.innerHTML = renderRich(segments).replace(/^<p>|<\/p>$/g, "");
+  return span;
+}
+
+// opts (from the mistakes page): only = the one question to ask, back = the back link,
+// next() = a promise of the "next mistake" link.
+async function renderPassage(body, id, opts = {}) {
+  const p = await api.get(`/api/reading/${id}`);
+  const startedAt = performance.now();
+  const retry = opts.only != null;
+  const shown = retry ? [opts.only] : p.questions.map((_, i) => i);
+  const chosen = shown.map(() => null);
+  let checked = false;
+
+  const furiganaOn = prefs.get("reading.furigana", true);
+  const page = el("div", { class: `reading-page${furiganaOn ? "" : " no-furigana"}` });
+  const furiganaToggle = el("label", { class: "toggle" },
+    el("input", { type: "checkbox", checked: furiganaOn, onchange: e => {
+      prefs.set("reading.furigana", e.target.checked);
+      page.classList.toggle("no-furigana", !e.target.checked);
+    } }), "Furigana");
+
+  const text = el("div", { class: "reading-text" }, p.text.map(t =>
+    el("div", { class: "reading-para" },
+      richEl("div", { class: "jp-line", lang: "ja" }, t.segments),
+      speakButton(t.jp.replace(/\n/g, "。")))));
+
+  const check = el("button", { class: "btn btn-primary", type: "button", disabled: true }, "Check answers");
+  const summary = el("div", { role: "status" });
+  const questions = shown.map((index, qi) => {
+    const q = p.questions[index];
+    const explain = el("div");
+    const buttons = q.choices.map((c, ci) =>
+      el("button", { class: "quiz-choice jp reading-choice", type: "button", "aria-pressed": "false",
+        onclick: () => pick(qi, ci) }, el("span", { class: "key" }, ci + 1), inlineRuby(c)));
+    return { buttons, explain, node: el("div", { class: "reading-q" },
+      el("div", { class: "reading-q-head" }, el("span", { class: "reading-q-num" }, `問${index + 1}`),
+        richEl("div", { class: "jp-line", lang: "ja" }, q.segments)),
+      el("div", { class: "quiz-choices reading-choices" }, buttons),
+      explain) };
+  });
+
+  function pick(qi, ci) {
+    if (checked) return;
+    chosen[qi] = ci;
+    questions[qi].buttons.forEach((b, i) => {
+      b.classList.toggle("picked", i === ci);
+      b.setAttribute("aria-pressed", String(i === ci));
+    });
+    check.disabled = chosen.includes(null);
+  }
+
+  check.addEventListener("click", async () => {
+    if (checked || chosen.includes(null)) return;
+    checked = true;
+    check.disabled = true;
+    const res = retry
+      ? await api.post(`/api/missed/reading/${id}/${opts.only}`, { answer: chosen[0] })
+      : await api.post(`/api/reading/${id}/answers`,
+        { answers: chosen, elapsed_ms: Math.round(performance.now() - startedAt) });
+    res.results.forEach((r, qi) => {
+      const q = questions[qi];
+      q.buttons.forEach((b, i) => {
+        b.disabled = true;
+        b.classList.remove("picked");
+        if (i === r.answer) b.classList.add("ok");
+        else if (i === r.chosen) b.classList.add("bad");
+      });
+      q.explain.replaceChildren(
+        el("p", { class: `feedback ${r.correct ? "ok" : "bad"}` }, r.correct ? "✓ Correct" : `✗ The answer is ${r.answer + 1}`),
+        el("div", { class: "quiz-explain" }, r.why));
+    });
+    const minutes = Math.max(1, Math.round((performance.now() - startedAt) / 60000));
+    if (!retry) summary.replaceChildren(el("p", { class: "reading-score" },
+      el("strong", {}, `${res.correct} / ${res.total} correct`), ` · ${minutes} min (suggested: about ${p.minutes} min)`));
+    check.hidden = true;
+    after.replaceChildren(...afterSections(res));
+  });
+
+  function afterSections(res) {
+    const unsaved = res.vocab.filter(v => !v.saved).length;
+    const addWords = el("button", { class: "btn", type: "button", disabled: !unsaved },
+      unsaved ? `＋ Add ${unsaved} key word${unsaved > 1 ? "s" : ""} to reviews` : "Key words are in your reviews ✓");
+    addWords.addEventListener("click", async () => {
+      addWords.disabled = true;
+      const r = await api.post(`/api/reading/${id}/words`, {});
+      addWords.textContent = `${r.words_added} word${r.words_added === 1 ? "" : "s"} added ✓`;
+      refreshBadge();
+    });
+    return [
+      el("details", { class: "lesson-section reading-translation" },
+        el("summary", {}, "English translation"),
+        res.translation.map(t => el("p", { class: "reading-en" }, t))),
+      el("div", { class: "lesson-section" },
+        el("h3", {}, "Key words"),
+        el("table", { class: "vocab-table" }, el("tbody", {}, res.vocab.map(v =>
+          el("tr", {},
+            el("td", {}, richEl("div", { class: "vw", lang: "ja" }, v.segments)),
+            el("td", { class: "vr", lang: "ja" }, v.reading !== v.word ? v.reading : ""),
+            el("td", { class: "vm" }, v.meaning),
+            el("td", {}, speakButton(v.reading))))))),
+      el("div", { class: "lesson-actions" },
+        addWords,
+        el("button", { class: "btn btn-ghost", type: "button", onclick: () => renderPassage(body, id, opts) }, icon("replay"), "Try again"),
+        opts.next ? nextSlot(opts.next())
+          : p.next_id && el("a", { class: "btn btn-primary", href: `#reading/${p.next_id}` }, "Next passage →")),
+    ];
+  }
+
+  addKeyHandler(e => {
+    if (checked || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+    if (e.key === "Enter" && !check.disabled) check.click();
+  });
+
+  const after = el("div");
+  page.append(
+    el("div", { class: "lesson-head" },
+      opts.back || el("a", { class: "back", href: "#reading" }, "← All passages"),
+      el("div", { class: "lesson-level" }, `JLPT ${p.level} · Passage ${p.number} · ${p.kind}`),
+      el("h2", {}, p.title),
+      el("div", { class: "jp", lang: "ja" }, p.jp_title),
+      el("p", { class: "goal" }, retry
+        ? `You missed question ${opts.only + 1}${p.questions.length > 1 ? ` of ${p.questions.length}` : ""} before. Read the passage again and answer it.`
+        : `${p.questions.length} question${p.questions.length > 1 ? "s" : ""} · about ${p.minutes} minutes`)),
+    el("div", { class: "reading-toolbar" }, furiganaToggle,
+      el("span", { class: "muted" }, "Kanji beyond the study lists keep their furigana, as on the JLPT.")),
+    text,
+    el("div", { class: "lesson-section" },
+      el("h3", {}, retry ? "Question" : "Questions"),
+      questions.map(q => q.node),
+      el("div", { class: "lesson-actions" }, check),
+      summary),
+    after);
+  body.replaceChildren(page);
+  window.scrollTo(0, 0);
+}
+
+/* ================= listening practice ================= */
+
+const LISTENING_INTRO = {
+  N5: "Short, slow conversations like the JLPT N5 listening section: plans, shopping, times and numbers, greetings and simple replies.",
+  N4: "Everyday conversations like the JLPT N4 listening section: what happens next, key details, what to say in a situation and quick replies.",
+  N3: "Conversations and short talks like the JLPT N3 listening section, read by a narrator, a woman and a man. Listen, answer, then check the transcript.",
+  N2: "Faster, longer conversations like the JLPT N2 listening section, including integrated comprehension: weigh several options against what people say.",
+  N1: "Lectures, reviews and formal conversations like the JLPT N1 listening section. Listen for the speaker's real point and for subtle replies.",
+};
+const LISTENING_HOWTO = {
+  task: "Listen and choose what the person will do. The question is asked before and after the conversation.",
+  point: "Listen for the detail the question asks about. The question is asked before and after the conversation.",
+  summary: "Listen to the whole talk. On the test the question and the choices are only spoken, so they appear here as numbers.",
+  quick: "Listen to one line and three replies, then choose the best reply. The replies are only spoken.",
+  utterance: "Listen to the situation and choose what you would say. On the test there is a picture; here the situation is spoken, and so are the three choices.",
+  integrated: "Listen to the explanation of the options, then to the conversation. Keep track of each person's conditions.",
+};
+
+// The Reading / Listening / Story / Mistakes switch at the top of the lists.
+function practiceTabs(active) {
+  const mistakes = el("a", { class: active === "missed" ? "active" : "", href: "#missed" }, "Mistakes");
+  api.get("/api/missed").then(d => {
+    if (d.questions.length) mistakes.textContent = `Mistakes (${d.questions.length})`;
+  }).catch(() => {});
+  return el("div", { class: "segmented" },
+    el("a", { class: active === "reading" ? "active" : "", href: "#reading" }, "Reading"),
+    el("a", { class: active === "listening" ? "active" : "", href: "#listening" }, "Listening"),
+    el("a", { class: active === "story" ? "active" : "", href: "#story" }, "Story"),
+    el("a", { class: active === "pitch" ? "active" : "", href: "#pitch" }, "Shadowing"),
+    mistakes);
+}
+
+// Plays a script line by line, each role in its own VOICEVOX voice (or the browser's
+// voice at a different pitch when VOICEVOX isn't running).
+function dialoguePlayer(script, voices, { onLine } = {}) {
+  let stopped = false;
+  let audio = null;
+  const pitch = { N: 1, F: 1.3, M: 0.75 };
+  const pause = ms => new Promise(r => setTimeout(r, ms));
+
+  function browserLine(line) {
+    return new Promise(resolve => {
+      if (!jaVoice) return resolve();
+      const u = new SpeechSynthesisUtterance(line.text);
+      u.voice = jaVoice;
+      u.lang = "ja-JP";
+      u.rate = 0.9;
+      u.pitch = pitch[line.who] ?? 1;
+      u.onend = resolve;
+      u.onerror = resolve;
+      speechSynthesis.speak(u);
+    });
+  }
+
+  function playLine(line) {
+    if (!voices) return browserLine(line);
+    return new Promise(resolve => {
+      audio = new Audio(dialogueUrl(line, voices));
+      currentAudio = audio;  // so other sound buttons stop it
+      audio.onended = resolve;
+      audio.onerror = () => browserLine(line).then(resolve);
+      audio.play().catch(() => browserLine(line).then(resolve));
+    });
+  }
+
+  return {
+    async play() {
+      stopped = false;
+      for (let i = 0; i < script.length; i++) {
+        if (stopped) return false;
+        onLine?.(i);
+        await playLine(script[i]);
+        // A longer pause after the narrator's opening, as on the test.
+        if (!stopped) await pause(i === 0 && script[0].who === "N" ? 1500 : 600);
+      }
+      onLine?.(-1);
+      return !stopped;
+    },
+    stop() {
+      stopped = true;
+      audio?.pause();
+      if ("speechSynthesis" in window) speechSynthesis.cancel();
+      onLine?.(-1);
+    },
+  };
+}
+
+function dialogueUrl(line, voices) {
+  return `/api/tts?text=${encodeURIComponent(line.text)}&speaker=${voices[line.who]}`;
+}
+
+async function renderListening() {
+  const body = $("#listening-body");
+  if (routeArg) return renderListeningItem(body, routeArg);
+
+  const [{ items }, { lessons }] = await Promise.all([api.get("/api/listening"), api.get("/api/lessons")]);
+  const levels = [...new Set(items.map(i => i.level))];
+  const level = shownLevel.listening ||= learnerLevel(lessons);
+  const ofLevel = items.filter(i => i.level === level);
+  const next = ofLevel.find(i => !i.result);
+  body.replaceChildren(
+    el("div", { class: "panel-head" }, practiceTabs("listening"),
+      el("span", { class: "muted" }, hasVoice() ? "Headphones recommended" : "No Japanese voice found: install VOICEVOX or a system voice")),
+    levelBlock({
+      page: "listening", levels, level, total: ofLevel.length, doneWord: "done", intro: LISTENING_INTRO[level],
+      done: ofLevel.filter(i => i.result).length, rerender: renderListening,
+      cards: ofLevel.map(i =>
+        el("a", { class: `lesson-card${i === next ? " next" : ""}`, href: `#listening/${i.id}` },
+          el("div", { class: "num" }, `${i.level} · Item ${i.number}`,
+            i.result && el("span", { class: `status-pill ${i.result.last ? "done" : "started"}` }, i.result.last ? "Correct ✓" : "Try again")),
+          el("div", { class: "jp", lang: "ja" }, i.kind_jp),
+          el("div", { class: "title" }, i.title),
+          el("div", { class: "goal" }, i.kind_en))),
+    }));
+}
+
+// opts (from the mistakes page): retry, back and next() as for renderPassage.
+async function renderListeningItem(body, id, opts = {}) {
+  await ttsChecked;
+  const item = await api.get(`/api/listening/${id}`);
+  let plays = 0;
+  let answered = false;
+  let playing = false;
+
+  const status = el("div", { class: "listen-status", role: "status" });
+  const playBtn = el("button", { class: "play-big", type: "button", "aria-label": "Play" }, icon("play"));
+  const player = dialoguePlayer(item.script, item.voices, {
+    onLine: i => {
+      status.textContent = i >= 0 ? `Playing… ${i + 1} / ${item.script.length}` : (plays ? `Played ${plays} time${plays > 1 ? "s" : ""}` : "");
+      if (answered) transcript.querySelectorAll(".listen-line").forEach((n, k) => n.classList.toggle("speaking", k === i));
+    },
+  });
+  onCleanup(() => player.stop());
+
+  async function togglePlay() {
+    if (playing) { player.stop(); return; }
+    playing = true;
+    plays++;
+    playBtn.replaceChildren(icon("stop"));
+    playBtn.setAttribute("aria-label", "Stop");
+    await player.play();
+    playing = false;
+    playBtn.replaceChildren(icon("play"));
+    playBtn.setAttribute("aria-label", "Play");
+  }
+  playBtn.addEventListener("click", togglePlay);
+
+  // Make every clip once before the first play, so lines follow each other without gaps.
+  async function prepare() {
+    if (!item.voices) { status.textContent = hasVoice() ? "Using the browser's voice (VOICEVOX isn't running)." : "No Japanese voice available."; return; }
+    playBtn.disabled = true;
+    for (let i = 0; i < item.script.length; i++) {
+      status.textContent = `Preparing audio… ${i + 1} / ${item.script.length}`;
+      try { await apiFetch(dialogueUrl(item.script[i], item.voices)); } catch { /* playing will fall back */ }
+      if (!body.isConnected) return;
+    }
+    playBtn.disabled = false;
+    status.textContent = "Ready. Press play when you're ready.";
+  }
+
+  const feedback = el("div");
+  const transcript = el("div");
+  const after = el("div");
+  const buttons = item.choices.map((c, n) =>
+    el("button", { class: `quiz-choice jp listen-choice${c ? "" : " number-only"}`, type: "button", onclick: () => choose(n) },
+      el("span", { class: "key" }, n + 1), c ? inlineRuby(c) : el("span", { class: "muted" }, `Choice ${n + 1}`)));
+
+  async function choose(n) {
+    if (answered) return;
+    answered = true;
+    buttons.forEach(b => { b.disabled = true; });
+    const res = await api.post(`/api/listening/${id}/answer`, { answer: n, plays, retry: !!opts.retry });
+    buttons.forEach((b, i) => {
+      // Reveal what the spoken-only choices said.
+      if (!item.choices[i]) b.replaceChildren(el("span", { class: "key" }, i + 1), inlineRuby(res.choices[i]));
+      if (i === res.answer) b.classList.add("ok");
+      else if (i === n) b.classList.add("bad");
+    });
+    feedback.replaceChildren(
+      el("p", { class: `feedback ${res.correct ? "ok" : "bad"}` }, res.correct ? "✓ Correct" : `✗ The answer is ${res.answer + 1}`),
+      el("div", { class: "quiz-explain" }, res.why));
+    transcript.replaceChildren(el("div", { class: "lesson-section" },
+      el("h3", {}, "Transcript"),
+      el("div", { class: "listen-transcript" }, res.transcript.map(line =>
+        el("div", { class: `listen-line role-${line.who}` },
+          el("span", { class: "listen-who" }, line.label),
+          el("div", { class: "listen-text" },
+            richEl("div", { class: "jp-line", lang: "ja" }, line.segments),
+            line.en && el("div", { class: "en" }, line.en)),
+          el("button", { class: "speak", type: "button", "aria-label": "Play this line",
+            onclick: () => dialoguePlayer([line].map(l => ({ who: l.who, text: l.jp })), item.voices).play() }, icon("sound")))))));
+    after.replaceChildren(...listeningAfter(res));
+  }
+
+  function listeningAfter(res) {
+    const unsaved = res.vocab.filter(v => !v.saved).length;
+    const addWords = el("button", { class: "btn", type: "button", disabled: !unsaved },
+      unsaved ? `＋ Add ${unsaved} key word${unsaved > 1 ? "s" : ""} to reviews` : "Key words are in your reviews ✓");
+    addWords.addEventListener("click", async () => {
+      addWords.disabled = true;
+      const r = await api.post(`/api/listening/${id}/words`, {});
+      addWords.textContent = `${r.words_added} word${r.words_added === 1 ? "" : "s"} added ✓`;
+      refreshBadge();
+    });
+    return [
+      el("div", { class: "lesson-section" },
+        el("h3", {}, "Key words"),
+        el("table", { class: "vocab-table" }, el("tbody", {}, res.vocab.map(v =>
+          el("tr", {},
+            el("td", {}, richEl("div", { class: "vw", lang: "ja" }, v.segments)),
+            el("td", { class: "vr", lang: "ja" }, v.reading !== v.word ? v.reading : ""),
+            el("td", { class: "vm" }, v.meaning),
+            el("td", {}, speakButton(v.reading))))))),
+      el("div", { class: "lesson-actions" },
+        addWords,
+        el("button", { class: "btn btn-ghost", type: "button", onclick: () => renderListeningItem(body, id, opts) }, icon("replay"), "Try again"),
+        opts.next ? nextSlot(opts.next())
+          : item.next_id && el("a", { class: "btn btn-primary", href: `#listening/${item.next_id}` }, "Next item →")),
+    ];
+  }
+
+  addKeyHandler(e => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+    if (e.key === " " && !playBtn.disabled) { e.preventDefault(); togglePlay(); return; }
+    const n = Number(e.key) - 1;
+    if (!answered && n >= 0 && n < buttons.length) choose(n);
+  });
+
+  body.replaceChildren(
+    el("div", { class: "lesson-head" },
+      opts.back || el("a", { class: "back", href: "#listening" }, "← All listening"),
+      el("div", { class: "lesson-level" }, `JLPT ${item.level} · Item ${item.number} · ${item.kind_en} (${item.kind_jp})`),
+      el("h2", {}, item.title),
+      el("p", { class: "goal" }, LISTENING_HOWTO[item.kind])),
+    el("div", { class: "listen-player" }, playBtn, status),
+    el("div", { class: "lesson-section" },
+      el("h3", {}, "Question"),
+      item.choices_printed && item.question_segments.length
+        ? richEl("div", { class: "jp-line listen-question", lang: "ja" }, item.question_segments)
+        : el("p", { class: "muted" }, item.kind === "quick" ? "Which reply is best?" : item.kind === "utterance" ? "What would you say?" : "Listen for the question at the end."),
+      el("div", { class: "quiz-choices listen-choices" }, buttons),
+      feedback),
+    transcript,
+    after);
+  window.scrollTo(0, 0);
+  prepare();
+}
+
+/* ================= mistakes (reading and listening questions to try again) ================= */
+
+const MISSED_SOURCE = { practice: "practice", mock: "a mock test", retry: "a retry" };
+const missedKey = q => q.kind === "reading" ? `reading/${q.ref}/${q.question}` : `listening/${q.ref}`;
+
+// A placeholder that turns into the link once the promise gives it.
+function nextSlot(promise) {
+  const slot = el("span");
+  promise.then(link => slot.replaceWith(link)).catch(() => slot.remove());
+  return slot;
+}
+
+/* ================= daily stories ================= */
+
+// "Written by" switch: Gemini writes far better Japanese than small local models.
+function storyWriterRow(info) {
+  const select = el("select", { "aria-label": "Story writer", onchange: e => {
+    api.post("/api/story/writer", { writer: e.target.value }).catch(showError);
+  } },
+    el("option", { value: "gemini", disabled: !info.gemini_ready, selected: info.writer === "gemini" },
+      info.gemini_ready ? "Gemini (recommended)" : "Gemini (add GEMINI_API_KEY to .env)"),
+    el("option", { value: "chat", selected: info.writer === "chat" }, `Same as chat · ${info.chat_model}`));
+  return el("label", { class: "story-writer muted" }, "Written by ", select);
+}
+
+function storyDate(ts, opts = { month: "short", day: "numeric" }) {
+  return new Date(ts * 1000).toLocaleDateString(undefined, opts);
+}
+
+function storyCard(s) {
+  return el("a", { class: "lesson-card", href: `#story/${s.id}` },
+    el("div", { class: "num" }, `${s.level} · ${storyDate(s.created_at)}`,
+      s.read_at && el("span", { class: "status-pill done" }, s.total ? `${s.correct} / ${s.total}` : "Read ✓")),
+    s.title_jp && el("div", { class: "jp", lang: "ja" }, s.title_jp),
+    el("div", { class: "title" }, s.title),
+    el("div", { class: "goal" },
+      `You knew ${Math.round(s.coverage * 100)}% · ${s.new_words} new word${s.new_words === 1 ? "" : "s"}`));
+}
+
+async function renderStory() {
+  const body = $("#story-body");
+  if (routeArg) return renderStoryPage(body, Number(routeArg));
+  const [info] = await Promise.all([api.get("/api/story"), refreshAllowance()]);
+  const head = el("div", { class: "panel-head" }, practiceTabs("story"),
+    el("span", { class: "muted" }, "Written by Sensei from the words you know"));
+  const main = el("div", { class: "story-start" });
+
+  if (!info.ready) {
+    main.append(
+      el("h2", {}, "Your daily story"),
+      el("p", {}, "Every day Sensei writes a short story using only words you've studied, plus 3 new ones. " +
+        "The app checks every word, so you can understand almost all of it."),
+      el("div", { class: "meter" },
+        el("div", { class: "meter-label" }, el("span", {}, "Words saved"),
+          el("span", { class: "value" }, `${info.known} / ${info.needed}`)),
+        el("div", { class: "meter-track" },
+          el("div", { class: "meter-fill", style: `width:${Math.min(100, info.known / info.needed * 100)}%` }))),
+      el("p", { class: "muted" },
+        `Stories unlock at ${info.needed} saved words. Finish lessons or add words from the word lists to get there.`),
+      el("div", { class: "btn-row" },
+        el("a", { class: "btn btn-primary", href: "#words" }, "Add words"),
+        el("a", { class: "btn", href: "#lessons" }, "Lessons")));
+  } else if (!info.ai) {
+    main.append(el("h2", {}, "Your daily story"),
+      el("p", {}, "Sensei needs an AI model to write stories. Add GEMINI_API_KEY to your .env file, or start Ollama, then reload."));
+  } else {
+    const topic = el("input", { type: "text", maxlength: 120, placeholder: "Or type your own topic…", class: "story-topic" });
+    const write = el("button", { class: "btn btn-primary", type: "button" },
+      info.today ? "Write another story" : "Write today's story");
+    const status = el("div", { class: "story-status", role: "status" });
+    const chips = el("div", { class: "topic-chips" }, info.topics.map(t =>
+      el("button", { class: "chip", type: "button", onclick: e => {
+        const on = !e.target.classList.contains("active");
+        chips.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+        e.target.classList.toggle("active", on);
+        topic.value = on ? t : "";
+      } }, t)));
+    topic.addEventListener("input", () => chips.querySelectorAll(".chip").forEach(c => c.classList.remove("active")));
+    write.addEventListener("click", async () => {
+      write.disabled = true;
+      topic.disabled = true;
+      status.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }),
+        el("span", {}, `Sensei is writing, then the app checks every word against the ${info.known} you know. ` +
+          "This takes about a minute (a few with a local model)."));
+      try {
+        const res = await api.post("/api/story", { topic: topic.value.trim() || null });
+        location.hash = `#story/${res.id}`;
+      } catch (err) {
+        status.replaceChildren(err.upgrade ? upgradeCard(err.message) : el("p", { class: "feedback bad" }, err.message));
+        write.disabled = false;
+        topic.disabled = false;
+      }
+    });
+    const storyNote = el("p", { class: "allowance", hidden: true });
+    showAllowance(storyNote, "story");
+    main.append(
+      el("h2", {}, info.today ? "Today's story is ready" : "Your daily story"),
+      info.today
+        ? el("div", { class: "lesson-grid" }, storyCard(info.today))
+        : el("p", {}, `A short story using only the ${info.known} words you've studied, plus 3 new ones. ` +
+            "Pick a topic or let Sensei choose."),
+      chips, topic,
+      el("div", { class: "btn-row" }, write, info.choose_writer ? storyWriterRow(info) : ""),
+      storyNote, status);
+  }
+
+  const past = info.stories.filter(s => !info.today || s.id !== info.today.id);
+  body.replaceChildren(head, main,
+    past.length ? el("section", { class: "level-block" },
+      el("div", { class: "level-head" }, el("h3", {}, "Earlier stories"), el("span", { class: "muted" }, `${past.length}`)),
+      el("div", { class: "lesson-grid" }, past.map(storyCard))) : "");
+}
+
+async function renderStoryPage(body, id) {
+  await ttsChecked;
+  const s = await api.get(`/api/story/${id}`);
+  const opt = (key, def) => prefs.get(key, def);
+  const page = el("div", { class: ["reading-page", "story-page",
+    opt("reading.furigana", true) ? "" : "no-furigana",
+    opt("story.romaji", false) ? "" : "no-romaji",
+    opt("story.english", false) ? "" : "no-english"].filter(Boolean).join(" ") });
+  const toggle = (label, key, def, cls) => el("label", { class: "toggle" },
+    el("input", { type: "checkbox", checked: opt(key, def), onchange: e => {
+      prefs.set(key, e.target.checked);
+      page.classList.toggle(cls, !e.target.checked);
+    } }), label);
+
+  const script = s.lines.map(l => ({ who: l.who, text: l.jp }));
+  const lineNodes = s.lines.map((l, i) => el("div", { class: `listen-line story-line role-${l.who}` },
+    el("div", { class: "listen-who", lang: "ja" }, l.name || ""),
+    el("div", { class: "listen-text" },
+      richEl("div", { class: "jp-line", lang: "ja" }, l.segments),
+      el("div", { class: "story-romaji" }, l.romaji),
+      el("div", { class: "en story-en" }, l.en)),
+    el("button", { class: "btn btn-ghost story-say", type: "button", "aria-label": "Play this line",
+      title: "Play this line", onclick: () => playOne(i) }, icon("sound"))));
+
+  const player = dialoguePlayer(script, s.voices, {
+    onLine: i => lineNodes.forEach((n, k) => n.classList.toggle("speaking", k === i)),
+  });
+  onCleanup(() => player.stop());
+  let playing = false;
+  const playBtn = el("button", { class: "btn", type: "button" }, icon("play"), "Play story");
+  playBtn.addEventListener("click", async () => {
+    if (playing) { player.stop(); return; }
+    playing = true;
+    playBtn.replaceChildren(icon("stop"), "Stop");
+    await player.play();
+    playing = false;
+    playBtn.replaceChildren(icon("play"), "Play story");
+  });
+  function playOne(i) {
+    player.stop();
+    if (!s.voices) return speak(script[i].text);
+    currentAudio?.pause();
+    currentAudio = new Audio(dialogueUrl(script[i], s.voices));
+    currentAudio.play().catch(() => speak(script[i].text));
+  }
+
+  // New words: the ones Sensei was asked to use, then other list words the story needed.
+  const allNew = [...s.new_words, ...s.extra_words];
+  const unsaved = allNew.filter(w => !w.saved).length;
+  const addWords = el("button", { class: "btn", type: "button", disabled: !unsaved },
+    unsaved ? `＋ Add ${unsaved} new word${unsaved > 1 ? "s" : ""} to reviews` : "New words are in your reviews ✓");
+  addWords.addEventListener("click", async () => {
+    addWords.disabled = true;
+    const r = await api.post(`/api/story/${id}/words`, {});
+    addWords.textContent = `${r.words_added} word${r.words_added === 1 ? "" : "s"} added ✓`;
+    refreshBadge();
+  });
+  const wordsSection = allNew.length ? el("div", { class: "lesson-section" },
+    el("h3", {}, "New words"),
+    el("p", { class: "muted" }, "Highlighted in the story. Tap any word for its meaning."),
+    el("table", { class: "vocab-table" }, el("tbody", {}, allNew.map(w =>
+      el("tr", {},
+        el("td", {}, el("div", { class: "vw", lang: "ja" }, w.parts ? wordRuby(w.word, w.parts) : w.word)),
+        el("td", { class: "vr", lang: "ja" }, w.reading !== w.word ? w.reading : ""),
+        el("td", { class: "vm" }, w.meaning),
+        el("td", {}, speakButton(w.reading)))))),
+    el("div", { class: "lesson-actions" }, addWords)) : "";
+
+  // Questions are in English: they test understanding of the Japanese, not more reading.
+  const chosen = s.questions.map(() => null);
+  let checked = !!s.read_at && !s.questions.length;
+  const check = el("button", { class: "btn btn-primary", type: "button", disabled: s.questions.length > 0 || checked },
+    s.questions.length ? "Check answers" : (checked ? "Read ✓" : "Mark as read"));
+  const summary = el("div", { role: "status" });
+  const qNodes = s.questions.map((q, qi) => {
+    const explain = el("div");
+    const buttons = q.choices.map((c, ci) => el("button", { class: "quiz-choice reading-choice", type: "button",
+      "aria-pressed": "false", onclick: () => {
+        if (checked) return;
+        chosen[qi] = ci;
+        buttons.forEach((b, i) => { b.classList.toggle("picked", i === ci); b.setAttribute("aria-pressed", String(i === ci)); });
+        check.disabled = chosen.includes(null);
+      } }, el("span", { class: "key" }, ci + 1), el("span", {}, c)));
+    return { buttons, explain, node: el("div", { class: "reading-q" },
+      el("div", { class: "reading-q-head" }, el("span", { class: "reading-q-num" }, `Q${qi + 1}`), el("div", {}, q.q)),
+      el("div", { class: "quiz-choices reading-choices" }, buttons), explain) };
+  });
+  check.addEventListener("click", async () => {
+    if (checked || chosen.includes(null)) return;
+    checked = true;
+    check.disabled = true;
+    const res = await api.post(`/api/story/${id}/answers`, { answers: chosen });
+    res.results.forEach((r, qi) => {
+      const q = qNodes[qi];
+      q.buttons.forEach((b, i) => {
+        b.disabled = true;
+        b.classList.remove("picked");
+        if (i === r.answer) b.classList.add("ok");
+        else if (i === r.chosen) b.classList.add("bad");
+      });
+      q.explain.replaceChildren(
+        el("p", { class: `feedback ${r.correct ? "ok" : "bad"}` }, r.correct ? "✓ Correct" : `✗ The answer is ${r.answer + 1}`),
+        r.why ? el("div", { class: "quiz-explain" }, r.why) : "");
+    });
+    summary.replaceChildren(res.total
+      ? el("p", { class: "reading-score" }, el("strong", {}, `${res.correct} / ${res.total} correct`))
+      : el("p", { class: "feedback ok" }, "Marked as read ✓"));
+    if (!res.total) check.textContent = "Read ✓";
+  });
+
+  const remove = el("button", { class: "btn btn-ghost", type: "button" }, "Delete this story");
+  remove.addEventListener("click", async () => {
+    if (!confirm("Delete this story? You can write a new one any time.")) return;
+    await api.delete(`/api/story/${id}`);
+    location.hash = "#story";
+  });
+
+  page.append(
+    el("div", { class: "lesson-head" },
+      el("a", { class: "back", href: "#story" }, "← Stories"),
+      el("div", { class: "lesson-level" }, `Daily story · JLPT ${s.level} · ${storyDate(s.created_at, {})}`),
+      el("h2", {}, s.title),
+      s.title_jp && el("div", { class: "jp", lang: "ja" }, s.title_jp),
+      el("p", { class: "goal" }, `You know ${Math.round(s.coverage * 100)}% of the words (${s.known} of ${s.total})` +
+        (allNew.length ? ` · ${allNew.length} new word${allNew.length > 1 ? "s" : ""}, highlighted` : ""))),
+    el("div", { class: "reading-toolbar" },
+      playBtn,
+      toggle("Furigana", "reading.furigana", true, "no-furigana"),
+      toggle("Romaji", "story.romaji", false, "no-romaji"),
+      toggle("English", "story.english", false, "no-english"),
+      !s.voices && hasVoice() && el("span", { class: "muted" }, "Browser voice (VOICEVOX isn't running)")),
+    el("div", { class: "reading-text listen-transcript" }, lineNodes),
+    wordsSection,
+    el("div", { class: "lesson-section" },
+      el("h3", {}, s.questions.length ? "Questions" : "Done reading?"),
+      qNodes.map(q => q.node),
+      el("div", { class: "lesson-actions" }, check),
+      summary),
+    el("div", { class: "lesson-actions" },
+      el("a", { class: "btn btn-primary", href: "#story" }, "Write another story"),
+      remove),
+    el("p", { class: "hint" }, `Story and translation by ${s.model} (AI). The app checked every word against your list.`));
+  body.replaceChildren(page);
+  window.scrollTo(0, 0);
+}
+
+/* ================= pitch-accent shadowing ================= */
+
+async function renderPitch() {
+  const body = $("#pitch-body");
+  if (routeArg) return renderPitchSet(body, routeArg);
+  const [data] = await Promise.all([api.get("/api/pitch"), ttsChecked]);
+  const levels = [...new Set(data.lessons.map(l => l.level))];
+  const level = shownLevel.pitch ||= learnerLevel(data.lessons);
+  const ofLevel = data.lessons.filter(l => l.level === level);
+  const progress = s => s.practised
+    ? el("span", { class: `status-pill ${s.best >= 80 ? "done" : "started"}` }, `${s.practised}/${s.count} · ${s.best}%`) : "";
+  body.replaceChildren(
+    el("div", { class: "panel-head" }, practiceTabs("pitch"), el("span", { class: "muted" }, "Copy the model's melody")),
+    serverVoice() ? "" : el("p", { class: "feedback bad" },
+      "Shadowing needs the VOICEVOX voice engine, which isn't running. Restart the app, or check data/voicevox."),
+    el("div", { class: "pitch-intro" },
+      el("h3", {}, "Pitch accent"),
+      el("p", {}, "Japanese words have a melody of high and low pitch, and it can change the meaning: ",
+        el("span", { lang: "ja" }, "雨"), " (rain) starts high and falls, ", el("span", { lang: "ja" }, "飴"),
+        " (candy) starts low and rises. Listen to a line, say it into the microphone, and see your melody over the model's.")),
+    el("section", { class: "level-block" },
+      el("div", { class: "level-head" }, el("h3", {}, "Word pairs")),
+      el("p", { class: "muted level-intro" }, "Words that differ only in pitch, said with が so you can hear where they fall."),
+      el("div", { class: "lesson-grid" }, data.pairs.map(p =>
+        el("a", { class: "lesson-card", href: `#pitch/${p.id}` },
+          el("div", { class: "num" }, `${p.count} words`, progress(p)),
+          el("div", { class: "jp", lang: "ja" }, p.words.join("・")),
+          el("div", { class: "title" }, p.title))))),
+    levelBlock({
+      page: "pitch", levels, level, total: ofLevel.length, doneWord: "practised", rerender: renderPitch,
+      done: ofLevel.filter(l => l.practised).length, intro: "The example sentences of every lesson.",
+      cards: ofLevel.map(l =>
+        el("a", { class: "lesson-card", href: `#pitch/${l.id}` },
+          el("div", { class: "num" }, `${l.level} · Lesson ${l.number}`, progress(l)),
+          el("div", { class: "jp", lang: "ja" }, l.jp_title),
+          el("div", { class: "title" }, l.title),
+          el("div", { class: "goal" }, `${l.count} sentence${l.count === 1 ? "" : "s"}`))),
+    }),
+  );
+}
+
+async function renderPitchSet(body, id) {
+  let set;
+  try {
+    set = await api.get(`/api/pitch/set/${encodeURIComponent(id)}`);
+  } catch (err) {
+    body.replaceChildren(el("a", { class: "back", href: "#pitch" }, "← Shadowing"), el("p", { class: "feedback bad" }, err.message));
+    return;
+  }
+  prefetchSpeech(set.units.map(u => u.text));
+  body.replaceChildren(
+    el("div", { class: "lesson-head" },
+      el("a", { class: "back", href: "#pitch" }, "← Shadowing"),
+      el("h2", {}, set.title),
+      el("p", { class: "muted" }, set.lesson
+        ? ["Example sentences from ", el("a", { href: `#lessons/${set.lesson}` }, "the lesson"), ". Listen, then record yourself copying the melody."]
+        : "Listen to each word, then record yourself. Notice where the pitch falls."),
+      pitchLegend()),
+    ...set.units.map(pitchUnit),
+    el("p", { class: "hint" }, "Speak in your normal voice, in one breath. Only the shape of the melody counts, not how high your voice is. ",
+      "The model voice's peak often comes a moment late, just after the last high mora. ",
+      "Both the melody and the dictionary line come from VOICEVOX: usually the standard Tokyo accent, but not always."),
+  );
+}
+
+function pitchLegend() {
+  return el("div", { class: "legend pitch-legend" },
+    el("span", {}, el("i", { class: "dot pitch-model" }), "Model voice"),
+    el("span", {}, el("i", { class: "dot pitch-you" }), "You"),
+    el("span", {}, el("i", { class: "pitch-rule-key" }), "Dictionary pattern: the line marks high moras and drops where the pitch falls"));
+}
+
+async function pitchCheck(key, blob) {
+  const form = new FormData();
+  form.append("audio", blob, "voice.webm");
+  const r = await apiFetch(`/api/pitch/${encodeURIComponent(key)}/check`, { method: "POST", body: form });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}
+
+// One line to copy: the text, the melody chart, listen / record / play back, and the verdict.
+function pitchUnit(u) {
+  const chart = el("div", { class: "pitch-chart" }, pitchChart(u.phrases));
+  const result = el("div", { class: "pitch-result", "aria-live": "polite" });
+  const best = el("span", { class: "muted pitch-best" }, u.best != null ? `Best ${u.best}%` : "");
+  let recording = null;
+  let mine = null;  // object URL of the last recording
+  const playMine = el("button", { class: "btn btn-ghost", type: "button", hidden: true,
+    onclick: () => { currentAudio?.pause(); currentAudio = new Audio(mine); currentAudio.play(); } }, icon("play"), "My voice");
+  const rec = el("button", { class: "btn btn-primary", type: "button" }, icon("mic"), "Record");
+  rec.addEventListener("click", async () => {
+    if (recording) {
+      const r = recording;
+      recording = null;
+      rec.classList.remove("recording");
+      rec.disabled = true;
+      rec.textContent = "Comparing…";
+      try {
+        const blob = await r.stop();
+        if (mine) URL.revokeObjectURL(mine);
+        mine = URL.createObjectURL(blob);
+        playMine.hidden = false;
+        const res = await pitchCheck(u.key, blob);
+        chart.replaceChildren(pitchChart(res.phrases, res));
+        result.replaceChildren(pitchFeedback(res));
+        best.textContent = res.best != null ? `Best ${res.best}%` : "";
+      } catch (err) {
+        result.replaceChildren(el("p", { class: "feedback bad" }, err.message));
+      } finally {
+        rec.disabled = false;
+        rec.replaceChildren(icon("mic"), "Record");
+      }
+      return;
+    }
+    try {
+      currentAudio?.pause();
+      recording = await startRecording();
+      rec.classList.add("recording");
+      rec.replaceChildren(icon("stop"), "Stop");
+    } catch (err) {
+      recording = null;
+      result.replaceChildren(el("p", { class: "feedback bad" }, err.name === "NotAllowedError"
+        ? "Microphone access was blocked. Allow it in the browser's address bar." : err.message));
+    }
+  });
+  onCleanup(() => { recording?.stop(); if (mine) URL.revokeObjectURL(mine); });
+  return el("div", { class: "pitch-unit" },
+    el("div", { class: "pitch-line" },
+      el("div", {},
+        richEl("div", { class: "jp-line", lang: "ja" }, u.segments),
+        el("div", { class: "en" }, u.en)),
+      best),
+    chart,
+    el("div", { class: "pitch-actions" },
+      el("button", { class: "btn", type: "button", onclick: () => speak(u.text) }, icon("sound"), "Listen"), rec, playMine),
+    result);
+}
+
+// The model's melody (grey dots) above the kana, with the dictionary's high/low line over them.
+// After a recording, the learner's melody (lavender) is drawn on top, each phrase moved to the
+// model's average height: only the shape is compared, as on the server. Moras where the learner
+// was 2 semitones or more off are marked.
+function pitchChart(phrases, result = null) {
+  // mora width: up to 44px, narrower (down to 26px) when the line wouldn't fit the screen
+  const count = phrases.reduce((n, ph) => n + ph.moras.length, 0);
+  const room = Math.min(window.innerWidth - 100, 880) - 24;
+  const W = Math.max(26, Math.min(44, room / (count + (phrases.length - 1) / 2)));
+  const GAP = W / 2, PX = 10;                 // gap between phrases, pixels per semitone
+  const TOP = 10, H = 104, MID = 54;          // melody area; MID is the model's average
+  const RULE_Y = H + 8, KANA_Y = H + 30;
+  const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const y = st => Math.max(TOP, Math.min(H - 6, MID - st * PX));
+
+  const cols = [];
+  let x = 12;
+  phrases.forEach((ph, p) => {
+    if (p) x += GAP;
+    ph.moras.forEach(m => { cols.push({ m, p, x: x + W / 2 }); x += W; });
+  });
+  const width = x + 12;
+  const root = svg("svg", { viewBox: `0 0 ${width} ${KANA_Y + 10}`, width, height: KANA_Y + 10, role: "img",
+    "aria-label": result ? `Your melody over the model's: ${result.score ?? "?"}% match` : "The model's melody" });
+
+  const shift = phrases.map(ph => {
+    const both = ph.moras.filter(m => m.st != null && m.you != null);
+    return both.length ? mean(both.map(m => m.st)) - mean(both.map(m => m.you)) : 0;
+  });
+
+  phrases.forEach((ph, p) => {
+    const cs = cols.filter(c => c.p === p);
+    const pts = cs.filter(c => c.m.st != null).map(c => [c.x, y(c.m.st)]);
+    if (pts.length > 1) root.append(svg("polyline", { class: "pitch-model-line", points: pts.map(q => q.join(",")).join(" ") }));
+    pts.forEach(([cx, cy]) => root.append(svg("circle", { class: "pitch-model-dot", cx, cy, r: 5 })));
+    // the dictionary pattern: a line over each run of high moras, with a tick where it falls
+    let run = null;
+    cs.forEach((c, i) => {
+      if (c.m.high && !run) run = c;
+      const last = i === cs.length - 1 || !cs[i + 1].m.high;
+      if (c.m.high && last) {
+        const x1 = run.x - W / 2 + 4, x2 = c.x + W / 2 - 4;
+        root.append(svg("line", { class: "pitch-rule", x1, x2, y1: RULE_Y, y2: RULE_Y }));
+        if (!ph.flat) root.append(svg("line", { class: "pitch-rule", x1: x2, x2, y1: RULE_Y, y2: RULE_Y + 7 }));
+        run = null;
+      }
+    });
+    cs.forEach(c => root.append(svg("text", { class: `pitch-kana${c.m.st == null ? " devoiced" : ""}`,
+      x: c.x, y: KANA_Y, "text-anchor": "middle" }, c.m.kana)));
+  });
+
+  if (result) {
+    // the learner's pitch track, placed by the time each mora takes in the model's reading
+    const segs = cols.map(c => ({ t0: c.m.start, t1: c.m.end, x0: c.x - W / 2, x1: c.x + W / 2, p: c.p }));
+    const place = t => {
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        if (t >= s.t0 && t <= s.t1) return { x: s.x0 + (t - s.t0) / (s.t1 - s.t0) * W, p: s.p };
+        const n = segs[i + 1];
+        if (n && t > s.t1 && t < n.t0) return { x: s.x1 + (t - s.t1) / (n.t0 - s.t1) * (n.x0 - s.x1), p: s.p };
+      }
+      return null;
+    };
+    let line = [], prev = null;
+    const flush = () => {
+      if (line.length > 1) root.append(svg("polyline", { class: "pitch-you-line", points: line.map(q => q.join(",")).join(" ") }));
+      line = [];
+    };
+    for (const [t, st] of result.contour) {
+      const at = place(t);
+      if (!at) continue;
+      if (prev && (t - prev.t > 0.06 || at.p !== prev.p)) flush();
+      line.push([at.x.toFixed(1), y(st + shift[at.p]).toFixed(1)]);
+      prev = { t, p: at.p };
+    }
+    flush();
+    cols.forEach(c => {
+      if (c.m.you == null) return;
+      const off = c.m.off != null && Math.abs(c.m.off) >= 2;
+      root.append(svg("circle", { class: `pitch-you-dot${off ? " off" : ""}`, cx: c.x, cy: y(c.m.you + shift[c.p]), r: 5 },
+        svg("title", {}, off ? `${c.m.kana}: too ${c.m.off > 0 ? "high" : "low"}` : c.m.kana)));
+    });
+  }
+  return root;
+}
+
+function pitchFeedback(res) {
+  if (res.score == null) return el("p", { class: "muted" }, "I couldn't hear enough of the melody to compare. Try again, a little louder.");
+  const says = { match: "matches the model", close: "close to the model", off: "a different melody" };
+  const mark = { match: "✓", close: "≈", off: "✗" };
+  return el("div", {},
+    el("div", { class: "pitch-score" }, el("strong", {}, `${res.score}%`), " melody match"),
+    el("ul", { class: "pitch-notes" }, res.phrases.filter(ph => ph.moras.length > 1).map(ph => {
+      const word = ph.moras.map(m => m.kana).join("");
+      if (!ph.verdict) return el("li", { class: "muted" }, "? ", el("span", { lang: "ja" }, word), ": couldn't hear it clearly");
+      const worst = ph.moras.filter(m => m.off != null && Math.abs(m.off) >= 2)
+        .sort((a, b) => Math.abs(b.off) - Math.abs(a.off))[0];
+      const tip = ph.too_flat ? "your voice stayed too level: make the ups and downs bigger"
+        : ph.verdict !== "match" && worst ? `${worst.kana} was too ${worst.off > 0 ? "high" : "low"}` : "";
+      return el("li", { class: `verdict-${ph.verdict}` }, el("span", { class: "mark" }, mark[ph.verdict]), " ",
+        el("span", { lang: "ja" }, word), `: ${says[ph.verdict]}`, tip ? ` (${tip})` : "");
+    })));
+}
+
+async function renderMissed() {
+  const body = $("#missed-body");
+  if (routeArg) {
+    const [kind, ref, question] = routeArg.split("/");
+    const nav = missedNav(routeArg);
+    if (kind === "reading") return renderPassage(body, ref, { only: Number(question), ...nav });
+    return renderListeningItem(body, ref, { retry: true, ...nav });
+  }
+  const { questions, cleared } = await api.get("/api/missed");
+  const levels = [...new Set(questions.map(q => q.level))];
+  body.replaceChildren(
+    el("div", { class: "panel-head" }, practiceTabs("missed"),
+      el("span", { class: "muted" }, cleared ? `${cleared} cleared so far` : "")),
+    el("p", { class: "muted" },
+      "Reading and listening questions you got wrong, in practice or in a mock test. Answer one right and it leaves the list; ",
+      "get it wrong again and it stays."),
+    questions.length
+      ? el("div", { class: "lesson-actions" },
+        el("a", { class: "btn btn-primary", href: `#missed/${missedKey(questions[0])}` },
+          el("span", { class: "arrow" }, `Start (${questions.length} to go)`)))
+      : el("p", { class: "empty" }, cleared
+        ? "All clear: every question you missed has since been answered right."
+        : "No mistakes yet. Reading and listening questions you get wrong, in practice or a mock test, will show up here."),
+    ...levels.map(level => {
+      const ofLevel = questions.filter(q => q.level === level);
+      return el("section", { class: "level-block", "aria-labelledby": `missed-${level}` },
+        el("div", { class: "level-head" },
+          el("h3", { id: `missed-${level}` }, `JLPT ${level}`),
+          el("span", { class: "muted" }, `${ofLevel.length} to try again`)),
+        el("div", { class: "list" }, ofLevel.map(q =>
+          el("a", { class: "list-row missed-row", href: `#missed/${missedKey(q)}` },
+            el("span", { class: `tag missed-kind ${q.kind}`, lang: "ja" }, q.kind === "reading" ? "読解" : "聴解"),
+            el("div", { class: "list-main" },
+              el("div", { class: "list-title", lang: "ja" }, q.prompt),
+              el("div", { class: "list-sub" },
+                `${q.label} · ${q.title}${q.of > 1 ? ` · question ${q.question + 1}` : ""} · missed `,
+                q.times_wrong > 1 ? `${q.times_wrong} times, last in ` : "in ", MISSED_SOURCE[q.source])),
+            el("span", { class: "muted", "aria-hidden": "true" }, "→")))));
+    }));
+}
+
+// The back link, and after an answer, a link to the next question still on the list.
+function missedNav(current) {
+  const before = api.get("/api/missed");  // the list as it was when this question opened
+  return {
+    back: el("a", { class: "back", href: "#missed" }, "← All mistakes"),
+    async next() {
+      const old = (await before).questions.map(missedKey);
+      const now = (await api.get("/api/missed")).questions;
+      const at = old.indexOf(current);
+      const after = now.find(q => old.indexOf(missedKey(q)) > at) || now.find(q => missedKey(q) !== current);
+      if (after) return el("a", { class: "btn btn-primary", href: `#missed/${missedKey(after)}` }, "Next mistake →");
+      return el("a", { class: "btn btn-primary", href: "#missed" }, now.length ? "Back to the list" : "All clear ✓");
+    },
+  };
+}

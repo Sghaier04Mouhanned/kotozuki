@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.49 |
+| **Document version** | 1.50 |
 | **Document date** | 18 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -70,6 +70,7 @@
 | 1.47 | 2026-12-23 | Project maintainer | Review sessions (Article 4, Reviews): a chosen size (10, 20, 50 or all), *Keep going* when more are due; due cards the likeliest to be remembered first (better after days away than oldest-due first), new cards last; recall cards wait while more than 30 are due; the last answer can be undone (`POST /api/review/undo`, a `before` snapshot kept with each review). |
 | 1.48 | 2026-12-23 | Project maintainer | Card care and what to review (Article 4, Reviews): in the Notebook a word's meaning or a correction can be edited, paused (`deck_cards.suspended`; also from its review card) or started again; the Review page reviews everything due or one part: kana, saved words, one JLPT level's words, corrections or kanji (`GET /api/deck/review?only=&level=`); `PATCH /api/vocab/{vocab_id}`, `PATCH /api/mistakes/{mistake_id}`, `POST /api/deck/suspend`, `POST /api/deck/reset`. |
 | 1.49 | 2026-12-23 | Project maintainer | Sentence cards (Article 4, Reviews): the example sentences of finished lessons, five a day, become listening cards (hear it, type what you heard if you like, grade) and grammar cards (a particle or a verb ending left out, the lesson's own point first); `app/sentence_cards.py`, table `sentences`, card kinds `listen` and `grammar` (`deck_cards` made again for its `CHECK`, keeping every column), `POST /api/deck/check-blank`, `GET /api/sentences`; the Review page's *Sentences* and the Notebook's tab. |
+| 1.50 | 2026-12-23 | Project maintainer | The page's script, until then a single file of 7,915 lines (`app.js`), cut along its sections into 13 parts (`app/static/js/`, Article 6.1), loaded in order by `index.html` as plain scripts sharing one scope: no code changed, except that the table of views moved to the last part; a test loads the parts in order against a stand-in for the browser (`tests/page_load.js`). |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -330,7 +331,7 @@ flowchart LR
 
 ### 1.6 Main request and data flows
 
-1. **Page load.** `GET /` returns `app/static/index.html`; the browser loads `app.js` and `style.css` from `/static`. A middleware (`app/main.py::revalidate_ui_files`) marks these responses `Cache-Control: no-cache` so that browsers revalidate after an update. Routing is client-side by URL hash (`#lessons/n5-03`), see Article 3.8.
+1. **Page load.** `GET /` returns `app/static/index.html`; the browser loads the page's script (the 13 parts in `/static/js/`, in order) and `style.css` from `/static`. A middleware (`app/main.py::revalidate_ui_files`) marks these responses `Cache-Control: no-cache` so that browsers revalidate after an update. Routing is client-side by URL hash (`#lessons/n5-03`), see Article 3.8.
 2. **Study request** (e.g. answering a kana card). The page calls `POST /api/kana/review`; the router validates the body with Pydantic, opens the learner's database through `connect()`, asks `app/srs.py` for the next FSRS schedule, writes the card and a review row, and returns the result as JSON. All such endpoints are synchronous functions executed in Starlette's worker thread pool.
 3. **Sensei reply.** `POST /api/chats/{id}/messages` stores the learner's message, assembles a system prompt from the learner's progress, streams the model's reply to the browser as Server-Sent Events, strips the hidden mistake log, then saves the reply and any corrections (Article 4.8).
 4. **Audio.** Japanese text is spoken through `GET /api/tts?text=…`, which returns a pre-rendered MP3 (fixed content, `app/audio.py`) or a cached or freshly synthesised WAV from VOICEVOX; recordings are posted as multipart uploads to `/api/speech/transcribe` (Whisper), `/api/speech/hear` (Talk on the website: Gemini) or `/api/pitch/{key}/check` (pitch analysis) and are never stored. On the website the 🎤 buttons use the browser's Web Speech API (`SpeechRecognition`, `ja-JP`) and send only the text.
@@ -660,8 +661,20 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 
 | File | Lines | Role |
 |---|---|---|
-| `app/static/index.html` | 376 | Shell: top bar (with the website's account slot), 25 `<section class="view">` containers, footer; loads the fonts (`static/fonts/fonts.css`) and `app.js` |
-| `app/static/app.js` | 7,347 | All behaviour: 206 top-level functions in 33 sections (helpers, speech, microphone, routing, views, charts, sign-in and account) |
+| `app/static/index.html` | 382 | Shell: top bar (with the website's account slot), 25 `<section class="view">` containers, footer; loads the fonts (`static/fonts/fonts.css`) and the script's 13 parts, in order |
+| `app/static/js/base.js` | 367 | Part 1 of 13: helpers (`el`, `api`, `prefs`, icons), speech and the microphone |
+| `app/static/js/shell.js` | 167 | Part 2 of 13: routing helpers, sections and their menus, the night and daylight switch |
+| `app/static/js/home.js` | 473 | Part 3 of 13: the home page, progress, today's plan, backups, the progress dashboard |
+| `app/static/js/kana.js` | 365 | Part 4 of 13: learning kana and the kana chart |
+| `app/static/js/review.js` | 706 | Part 5 of 13: the Review tab |
+| `app/static/js/practice.js` | 1,427 | Part 6 of 13: practice, lessons, reading, listening, retried questions, stories, pitch shadowing |
+| `app/static/js/words.js` | 679 | Part 7 of 13: the JLPT word lists and kanji |
+| `app/static/js/tests.js` | 654 | Part 8 of 13: mock tests and the quiz |
+| `app/static/js/notebook.js` | 162 | Part 9 of 13: the Notebook |
+| `app/static/js/sensei.js` | 1,057 | Part 10 of 13: the chat with Sensei (and its reading aloud) and talk mode |
+| `app/static/js/board.js` | 1,064 | Part 11 of 13: Sensei's whiteboard |
+| `app/static/js/account.js` | 775 | Part 12 of 13: about you, the welcome page, legal pages, credits, sign-in, account and plans |
+| `app/static/js/boot.js` | 72 | Part 13 of 13: the table of views (`views`), and starting the page (`boot`) |
 | `app/static/style.css` | 1,732 | "Quiet study room" theme, night (night, wisteria, seal red, moonlight) and daylight (washi paper, ink, deeper wisteria and seal red, gold moon, `:root[data-theme="daylight"]`), colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 | `app/static/manifest.webmanifest` | 27 | Installing as an app (v1.21): name, colours, icons, shortcuts |
@@ -834,7 +847,7 @@ Figure 8 shows a text-chat turn. The same endpoint serves Talk chats; the differ
 ```mermaid
 sequenceDiagram
   autonumber
-  participant B as Browser (app.js)
+  participant B as Browser (static/js)
   participant C as chat_api.post_message
   participant D as Learner DB
   participant T as tutor / lessons
@@ -1008,7 +1021,7 @@ The learner asks a question ("why は and not が here?", "how do I write 曜?")
 
 **Asking** (`board.write`). The prompt (`board.prompt`) carries the same learner lines, progress, level and romaji rules as Sensei's chat (Article 10.3), then the format, limits and rules; the `kanji` step is offered only when the app has the data to draw it. The model answers in JSON mode. A board with problems goes back once with the list; what is still wrong after that is left off (`left_off` in the answer), and a board with nothing left to draw is a `502`. A reply cut off halfway is asked for once more, then from the fallback model. One board counts as one Sensei reply (usage feature `board`); the fix-up round (`board-fix`) counts only in tokens.
 
-**The player** (`renderBoard`, `boardPlayer` in `app/static/app.js`, v1.24). Sensei's header has a ✎ Board button that opens `#board`: a question box, six example questions, the sample boards (below) and, on the website, the allowance line; a free learner sees the upgrade card in place of the question box (below). The answer starts playing as soon as it arrives. Each step is drawn while Sensei says its `say` line, and the next starts half a second after both have finished:
+**The player** (`renderBoard`, `boardPlayer` in `app/static/js/board.js`, v1.24). Sensei's header has a ✎ Board button that opens `#board`: a question box, six example questions, the sample boards (below) and, on the website, the allowance line; a free learner sees the upgrade card in place of the question box (below). The answer starts playing as soon as it arrives. Each step is drawn while Sensei says its `say` line, and the next starts half a second after both have finished:
 
 - `write`: the line is written on from left to right (a clip-path animation), with the app's furigana, then its romaji and English; each character is its own `<span data-c>`, so circles and arrows find it by the offsets the server computed, and words open the dictionary popup as in the chat; 🔊 reads the line;
 - `circle` and `arrow`: SVG over the line, drawn with a stroke-dash animation around or between the characters (furigana included), with their label under the circle or over the arrow; a label that would touch another moves a row down; both are placed again when the board's width changes or furigana is switched;
@@ -1819,7 +1832,7 @@ Edition-level permissions are declarative: routes with `dependencies=[Depends(lo
 |---|---|---|
 | Creation | Implemented | On first sign-in by link (`find_or_create_user`): idempotent; email unique, case-insensitive |
 | Learner database creation | Implemented | Lazily, on the learner's first API request (`db.ready_database`) |
-| Sign-in / sign-out | Implemented | `auth_api.verify` / `auth_api.logout`; sign-in page and account menu in `app.js` |
+| Sign-in / sign-out | Implemented | `auth_api.verify` / `auth_api.logout`; sign-in page and account menu in `app/static/js/account.js` |
 | Session expiry | Implemented | Expired sessions rejected; expired rows deleted when a session starts (`start_session`) |
 | Other devices | Implemented | `end_other_sessions`: every session but the current one |
 | Deletion | Implemented | `delete_user`: sessions, pending links, `users` row, then the learner's database files (a file still open is logged and left; the account is already gone) |
@@ -2190,9 +2203,9 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** 32 test files under `tests/` (323 tests, all passing at v1.49), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
+**Automated tests.** 32 test files under `tests/` (324 tests, all passing at v1.50), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (323 in 32 files, all passing at v1.49).*
+*Table 48 — Automated tests (324 in 32 files, all passing at v1.50).*
 
 | File | Tests | Verifies |
 |---|---|---|
@@ -2221,7 +2234,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 | `tests/test_talk.py` | 4 | Talk's tips: one for the learner is kept, a note about them (as gemma3:4b wrote them) is left out, the rest of the reply unchanged, the prompt's rule |
 | `tests/test_corrections.py` | 3 | A correction that changes nothing but punctuation, or only writes romaji again in Japanese script, isn't kept; a chat opened again shows each reply's corrections (not once deleted from the notebook); corrections saved before the link find their reply |
 | `tests/test_board.py` | 41 | Whiteboards: the twenty recorded boards pass untouched, the checks, words written as a step of their own said with the step before, readings from the app (romaji at a small っ), the fix-up round, the route; part of Plus on the website; the sample boards (public, default voice); saved boards (checked again, each learner their own) |
-| `tests/test_page.py` | 15 | The page: every view has its section, the Review page's session size and undo, the fonts come from the app with their licences, `app.js` parses, the whiteboard's voice split between English and Japanese, a reply read aloud whole and in order in growing pieces and its layout (notes beside their line), free practice's picker (every kana once, more of what you miss) (Node.js; skipped without it) |
+| `tests/test_page.py` | 16 | The page: every view has its section, the Review page's session size and undo, the fonts come from the app with their licences, the script's parts parse and load in order with none left out (`tests/page_load.js`), the whiteboard's voice split between English and Japanese, a reply read aloud whole and in order in growing pieces and its layout (notes beside their line), free practice's picker (every kana once, more of what you miss) (Node.js; skipped without it) |
 | `tests/test_evals.py` | 30 | Measuring Sensei: the command itself, corrections asked for again as in the chat, corrections graded by sound from the mistake log as the learner sees the reply, boards drawn, sent back once and judged step by step, the review page (every answered case, escaped, tidied) and its marks read back and compared, only for a saved run, the app's checks on every reply (English, romaji told from glosses), the judge's verdict read safely, a run with stand-in models, the scratch learner, stopping after repeated failures, saving, comparing and regrading runs |
 | `tests/test_reviews.py` | 6 | The Review tab: a word typed in romaji, kana or as written; your fix of a mistake compared with Sensei's; a known word asked from its meaning (with its example, the word left out), at most 10 a day, counted at once on the home page, deleted with the word; a deck made before recall cards upgraded with its reviews |
 | `tests/test_review_sessions.py` | 10 | Review sessions: due words, kana and kanji the likeliest to be remembered first, new cards last; recall cards wait during a backlog; the last answer to a word, a kana typo and a kanji grade taken back (schedule as before, review no longer counted), once, only a card's latest, and only answers saved with their schedule; a word's meaning and a correction edited (schedule kept, a non-fix refused), a word paused both ways and resumed as it was, a word started again without its recall card (no undo over it); words, corrections or one level's words alone |
@@ -2253,7 +2266,7 @@ The automated suite covers the riskiest property of the website edition, data is
 ### 13.3 Known testing gaps
 
 - No unit tests for domain logic (`srs`, `quiz`, `mock.score`, `plan`, `story.check_text`, `furigana` rules) beyond the content self-checks.
-- No front-end tests (the 5,446-line `app.js` is verified manually).
+- Few front-end tests: the script's parts parse and load in order, and some of its functions run in Node (speech runs, a reply read aloud, the board's layout, practice weights); the views themselves are checked by hand in a browser.
 - No end-to-end browser tests, and no tests of audio paths (Whisper, VOICEVOX, pitch) in the automated suite.
 - AI behaviour is tested only with stub models in the suite; real model output is measured separately and by hand with `python -m app.evals` (Article 10.5), which needs a model and is not run in CI.
 - Continuous integration runs the tests on GitHub's Linux machines only, not on Windows, where the local edition runs (Article 15.3).
@@ -2399,7 +2412,7 @@ None of these caches holds learner data, which matters for the website edition: 
 
 | Item | Impact | Suggested direction |
 |---|---|---|
-| `app/static/app.js` is a single 5,969-line file | Harder navigation and review | Split into ES modules per view (still no build step) |
+| The page's script shares one scope across its 13 parts (v1.50) | A name defined in two parts clashes; a part can't hide its helpers | ES modules with imports, once the parts' shared names are listed (still no build step) |
 | Responses are untyped dictionaries | No generated client types; API drift possible | Pydantic response models for stable routes |
 | Logging by `print` | No diagnosis in production | Done in v1.17: `logging` with one JSON line per event (`app/logs.py`) |
 | Backup routes tied to `DB_PATH` in the local edition | Website backup needs a separate design | Done in v1.15: `app/offsite.py` |
@@ -2565,7 +2578,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── logs.py, errors.py              JSON logs, error tracking (website)
 │   ├── pages.py                        public kanji, word and grammar pages, sitemap, robots.txt
 │   ├── health_api.py                   /api/health
-│   └── static/            index.html, app.js, style.css, pages.css, logo.svg, manifest.webmanifest, sw.js, offline.html, icons/
+│   └── static/            index.html, js/ (the script, 13 parts), style.css, pages.css, logo.svg, manifest.webmanifest, sw.js, offline.html, icons/
 ├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_pages.py, test_install.py, test_annex.py, test_board.py, test_page.py, test_kana_writing.py, test_corrections.py, test_talk.py; support.py; boards.json (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7

@@ -72,7 +72,7 @@ class WebsiteEdition(unittest.TestCase):
         self.assertEqual(client.post("/api/chats").status_code, 401)
         # The page, its files, the credits and the app info are public.
         self.assertEqual(client.get("/").status_code, 200)
-        self.assertEqual(client.get("/static/app.js").status_code, 200)
+        self.assertEqual(client.get("/static/js/base.js").status_code, 200)
         self.assertEqual(client.get("/api/credits").status_code, 200)
         self.assertEqual(client.get("/api/app").json(), {"edition": "website", "signed_in": False, "email": None, "plan": None})
 

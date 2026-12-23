@@ -14,8 +14,10 @@ import unittest
 from pathlib import Path
 
 STATIC = Path(__file__).resolve().parent.parent / "app" / "static"
-SCRIPT = (STATIC / "app.js").read_text(encoding="utf-8")
 PAGE = (STATIC / "index.html").read_text(encoding="utf-8")
+# The page's script, in the parts index.html loads in order (they share one scope, as one file would).
+PARTS = [STATIC / "js" / name for name in re.findall(r'<script src="/static/js/([\w.]+)"></script>', PAGE)]
+SCRIPT = "\n".join(part.read_text(encoding="utf-8") for part in PARTS)
 NODE = shutil.which("node")
 
 
@@ -67,8 +69,18 @@ class Page(unittest.TestCase):
 @unittest.skipUnless(NODE, "Node.js isn't installed")
 class Script(unittest.TestCase):
     def test_the_script_parses(self):
-        done = subprocess.run([NODE, "--check", str(STATIC / "app.js")], capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0, done.stderr)
+        for part in PARTS:
+            done = subprocess.run([NODE, "--check", str(part)], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_the_parts_load_in_order_and_none_is_left_out(self):
+        self.assertEqual(sorted(p.name for p in PARTS), sorted(p.name for p in (STATIC / "js").glob("*.js")))
+        self.assertEqual((PARTS[0].name, PARTS[-1].name), ("base.js", "boot.js"))
+        # Run in order against a stand-in for the browser: code that runs while the page loads may
+        # only use what an earlier part (or its own) defines, as in the browser.
+        done = subprocess.run([NODE, str(Path(__file__).parent / "page_load.js"), *map(str, PARTS)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
     def runs(self, say: str) -> list[list[str]]:
         start, end = SCRIPT.index("const JA_RUN"), SCRIPT.index("let enVoice")

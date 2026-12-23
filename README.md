@@ -542,7 +542,7 @@ app/
   billing.py    website: Plus payments with Polar (checkout, webhook, portal)
   story.py      daily stories: prompt, word check against your saved words, question check
   story_api.py  write, read, answer and save words from daily stories
-  board.py      Sensei's whiteboard: board format, checks, prompt (played in the page by app.js)
+  board.py      Sensei's whiteboard: board format, checks, prompt (played in the page by static/js/board.js)
   board_api.py  POST /api/board: a checked board for a question; the sample boards; saved boards
   board_samples.json  the sample boards anyone can play
   evals.py      measures Sensei: corrections, explanations and boards graded against fixed cases
@@ -562,7 +562,7 @@ app/
   kana.py       kana tables and answer checking
   srs.py        FSRS spaced-repetition wrapper
   db.py         SQLite schema; which database the current request uses
-  static/       web UI (HTML/CSS/JS, no build step), pages.css, the app's manifest, service worker and icons
+  static/       web UI (HTML/CSS/JS, no build step; the script in js/, 13 parts loaded in order), pages.css, the app's manifest, service worker and icons
 data/           your progress database (git-ignored)
 tests/          tests for the two editions (python -m unittest)
 docs/           technical annex (TECHNICAL_ANNEX.md and .pdf), roadmap, DEPLOY.md, RESTORE.md, LAUNCH.md, diagrams, screenshots, build tools

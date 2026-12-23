@@ -1,0 +1,367 @@
+"use strict";
+
+// Kotozuki's page, part 1 of 13: helpers, speech and the microphone. The parts are loaded in order by
+// index.html as plain scripts sharing one scope, as if they were one file.
+
+/* ================= helpers ================= */
+
+const $ = (sel, root = document) => root.querySelector(sel);
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+
+/* Line icons (24×24, drawn in the text colour): the interface has no emoji. */
+const ICONS = {
+  sound: '<path d="M4 9.5h3l5-4v13l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none"/>',
+  play: '<path d="M8 5.5l11 6.5-11 6.5z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M9 5.5v13M15 5.5v13" stroke-width="2.2"/>',
+  prev: '<path d="M18 6l-8 6 8 6zM6 6v12"/>',
+  next: '<path d="M6 6l8 6-8 6zM18 6v12"/>',
+  replay: '<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5"/>',
+  trash: '<path d="M4.5 7h15M10 11v6M14 11v6M6.5 7l1 12.5h9L17.5 7M9.5 7V4.5h5V7"/>',
+  star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.8z"/>',
+  chat: '<path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>',
+  talk: '<path d="M4 12h.5M7.5 8.5v7M11 5.5v13M14.5 8.5v7M18 10.5v3M20.5 12h-.5"/>',
+  board: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M12 16v4M8 20h8"/>',
+  user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>',
+  settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  book: '<path d="M3 5.5c2.5-1 5.5-1 9 1 3.5-2 6.5-2 9-1V19c-2.5-1-5.5-1-9 1-3.5-2-6.5-2-9-1z"/><path d="M12 6.5V20"/>',
+  hint: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
+  pen: '<path d="M14.5 5.5l4 4L9 19H5v-4z"/>',
+  headphones: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><path d="M4 15h3v5H5a1 1 0 0 1-1-1zM20 15h-3v5h2a1 1 0 0 0 1-1z"/>',
+  warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>',
+  tea: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16M8.5 3.5c0 1.5 1.5 1.5 1.5 3M12 3.5c0 1.5 1.5 1.5 1.5 3"/>',
+  full: '<circle cx="12" cy="12" r="8" fill="currentColor"/>',
+  half: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  mute: '<path d="M4 9.5h3l5-4v13l-5-4H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/>',
+  text: '<path d="M4 18l5-12 5 12M5.8 14h6.4"/><path d="M15.5 12.5c.6-1 1.6-1.5 2.8-1.5 1.7 0 2.7 1 2.7 2.7V18M21 15.2c-.8-.3-1.6-.4-2.5-.4-1.7 0-3 .8-3 2 0 1.1.9 1.7 2 1.7 1.6 0 3.5-1 3.5-3.3"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  crescent: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16a4 8 0 0 0 0-16z" fill="currentColor" stroke="none"/>',
+};
+
+function icon(name, label = null) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", class: `icon icon-${name}`, fill: "none", stroke: "currentColor",
+    "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round" })) node.setAttribute(k, v);
+  if (label) { node.setAttribute("role", "img"); node.setAttribute("aria-label", label); }
+  else node.setAttribute("aria-hidden", "true");
+  node.innerHTML = ICONS[name];
+  return node;
+}
+
+// The large mark on a finished or empty page: a full moon when it went well.
+const bigMark = name => el("div", { class: "big" }, icon(name));
+
+// The website edition needs a signed-in learner; the local app has no accounts (see boot()).
+const account = { website: false, signedIn: true, email: null, plan: null, notice: null };
+
+// Every call to the server goes through here, so an ended session is noticed wherever it happens.
+async function apiFetch(path, options) {
+  const r = await fetch(path, options);
+  if (r.status === 401 && account.website) sessionEnded();
+  return r;
+}
+
+async function request(method, path, body) {
+  const r = await apiFetch(path, body === undefined ? { method } : {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) {
+    const err = new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    err.status = r.status;
+    err.signedOut = r.status === 401 && account.website;  // the sign-in page says so already
+    err.upgrade = r.headers.get(UPGRADE_HEADER) === "plus";  // the free plan's daily taste is used up
+    throw err;
+  }
+  return r.json();
+}
+
+const api = {
+  get: path => request("GET", path),
+  post: (path, body) => request("POST", path, body),
+  put: (path, body) => request("PUT", path, body),
+  patch: (path, body) => request("PATCH", path, body),
+  delete: path => request("DELETE", path),
+};
+
+// Per-browser conveniences only (chosen tab, toggles). Real progress lives in SQLite.
+const prefs = {
+  get(key, fallback) {
+    try {
+      const v = localStorage.getItem(key);
+      return v === null ? fallback : JSON.parse(v);
+    } catch { return fallback; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* ignore */ }
+  },
+};
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function timeUntil(ts) {
+  const s = ts - Date.now() / 1000;
+  if (s < 60) return "in under a minute";
+  if (s < 3600) return `in ${Math.round(s / 60)} min`;
+  if (s < 86400) return `in ${Math.round(s / 3600)} h`;
+  const d = Math.round(s / 86400);
+  return d === 1 ? "tomorrow" : `in ${d} days`;
+}
+
+const isCorrect = (item, answer) => item.accept.includes(answer.trim().toLowerCase());
+
+const SCRIPT_LABEL = { hiragana: "ひらがな", katakana: "カタカナ" };
+
+/* ================= speech ================= */
+
+let jaVoice = null;
+
+function pickVoice() {
+  const voices = speechSynthesis.getVoices().filter(v => v.lang.replace("_", "-").startsWith("ja"));
+  // Prefer the higher quality "Natural"/"Online" voices when the browser offers them.
+  jaVoice = voices.find(v => /natural|online|google/i.test(v.name)) || voices[0] || null;
+}
+
+if ("speechSynthesis" in window) {
+  pickVoice();
+  speechSynthesis.addEventListener("voiceschanged", pickVoice);
+}
+
+// VOICEVOX (natural voices, run locally by the server) when it's available,
+// otherwise the browser's built-in Japanese voice.
+let tts = { running: false, installed: false };
+let currentAudio = null;
+
+async function refreshTts() {
+  try { tts = await api.get("/api/tts/status"); } catch { tts = { running: false, installed: false }; }
+  return tts;
+}
+
+// Resolves once we know whether VOICEVOX is up. The engine needs a little
+// while to start with the app, so keep checking for a bit.
+const ttsChecked = (async () => {
+  for (let i = 0; i < 24; i++) {
+    const s = await refreshTts();
+    if (s.running || !s.installed) break;
+    await new Promise(r => setTimeout(r, 5000));
+  }
+})();
+
+// tts.prerendered: the server has fixed content (lessons, words, listening...) recorded ahead of time.
+const serverVoice = () => tts.running || tts.prerendered;
+const hasVoice = () => serverVoice() || !!jaVoice;
+
+function browserSpeak(text) {
+  if (!jaVoice) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = jaVoice;
+  u.lang = "ja-JP";
+  u.rate = 0.8;
+  speechSynthesis.speak(u);
+}
+
+function speak(text) {
+  if (!text) return;
+  reading?.stop();  // a reply being read aloud (readAloud)
+  currentAudio?.pause();
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  if (!serverVoice() || text.length > 300) return browserSpeak(text);  // unrecorded text falls back below
+  const audio = new Audio(`/api/tts?text=${encodeURIComponent(text)}`);
+  currentAudio = audio;
+  let fellBack = false;
+  const fallback = () => { if (!fellBack) { fellBack = true; browserSpeak(text); } };
+  audio.addEventListener("error", fallback);
+  audio.play().catch(fallback);
+}
+
+// Generate audio ahead of time (one sentence at a time, the engine is single-file),
+// so 🔊 plays instantly from the server's cache when pressed. `url` and `ready` default to
+// VOICEVOX's Japanese; the whiteboard passes the English voice's too.
+let prefetchQueue = Promise.resolve();
+function prefetchSpeech(texts, url = text => `/api/tts?text=${encodeURIComponent(text)}`, ready = serverVoice) {
+  for (const text of texts) {
+    if (!text || text.length > 300) continue;
+    prefetchQueue = prefetchQueue
+      .then(() => ttsChecked)  // pages can open before we know whether the engine is up
+      .then(() => ready() && apiFetch(url(text)))
+      .catch(() => {});
+  }
+}
+
+function speakButton(text) {
+  return el("button", {
+    class: "speak",
+    type: "button",
+    title: hasVoice() ? "Play sound" : "No Japanese voice available",
+    "aria-label": "Play sound",
+    onclick: e => { e.stopPropagation(); speak(text); },
+  }, icon("sound"));
+}
+
+/* ================= microphone + speech recognition ================= */
+
+let speechStatus = null;
+
+async function refreshSpeechStatus() {
+  try { speechStatus = await api.get("/api/speech/status"); } catch { speechStatus = null; }
+  return speechStatus;
+}
+
+let activeRecording = null;
+
+async function startRecording() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  const type = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"]
+    .find(t => window.MediaRecorder?.isTypeSupported(t)) || "";
+  const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  const chunks = [];
+  recorder.addEventListener("dataavailable", e => { if (e.data.size) chunks.push(e.data); });
+  recorder.start();
+  const stopped = new Promise(resolve => recorder.addEventListener("stop", () => {
+    stream.getTracks().forEach(t => t.stop());
+    resolve(new Blob(chunks, { type: recorder.mimeType }));
+  }));
+  // Safety net: never record forever if the learner forgets to stop.
+  const timer = setTimeout(() => recorder.state === "recording" && recorder.stop(), 30000);
+  activeRecording = { stop: () => { clearTimeout(timer); if (recorder.state === "recording") recorder.stop(); return stopped; } };
+  return activeRecording;
+}
+
+// Whisper on the server (the local app), or Gemini for Talk on the website (path "/api/speech/hear").
+async function transcribeBlob(blob, path = "/api/speech/transcribe") {
+  const form = new FormData();
+  form.append("audio", blob, "speech.webm");
+  const r = await apiFetch(path, { method: "POST", body: form });
+  if (!r.ok) {
+    const err = new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    err.upgrade = r.headers.get(UPGRADE_HEADER) === "plus";
+    throw err;
+  }
+  return r.json();
+}
+
+// The browser's own speech recognition, used by the 🎤 buttons on the website so the server
+// needs no speech model. Chrome and Edge send the sound to Google or Microsoft to do it, Safari
+// to Apple or on the device; Firefox has none (Whisper then, if the server has it).
+const BrowserRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const browserHears = () => speechStatus?.mic === "browser" && !!BrowserRecognition;
+const RECOGNITION_ERRORS = {
+  "not-allowed": "Microphone access was blocked. Allow it in the browser's address bar.",
+  "service-not-allowed": "This browser doesn't allow speech recognition here. Try Chrome, Edge or Safari.",
+  "audio-capture": "No microphone was found.",
+  network: "Your browser couldn't reach its speech recognition service. Check the connection, or try Chrome, Edge or Safari.",
+  "language-not-supported": "This browser can't recognise Japanese. Try Chrome, Edge or Safari.",
+};
+
+// Like startRecording, but the browser writes down what it hears. `ended` settles when it stops,
+// also by itself after a long silence; result() stops it and gives { text } like transcribeBlob.
+function startListening(onInterim) {
+  const rec = new BrowserRecognition();
+  rec.lang = "ja-JP";
+  rec.continuous = true;
+  rec.interimResults = true;
+  let heard = "", failure = null, done = false;
+  const ended = new Promise(resolve => {
+    rec.onresult = e => {
+      if (done) return;
+      heard = Array.from(e.results, r => r[0].transcript).join("");
+      onInterim?.(heard);
+    };
+    rec.onerror = e => { if (e.error !== "no-speech" && e.error !== "aborted") failure = e.error; };
+    rec.onend = () => { done = true; resolve(); };
+  });
+  rec.start();
+  const timer = setTimeout(() => rec.stop(), 30000);  // as with recordings: never listen forever
+  const stop = () => { clearTimeout(timer); rec.stop(); return ended; };
+  return {
+    ended,
+    stop,
+    async result() {
+      await stop();
+      if (failure) throw new Error(RECOGNITION_ERRORS[failure] || `Speech recognition stopped (${failure}). Try again.`);
+      return { text: heard.trim() };
+    },
+  };
+}
+
+// A mic button: click to record, click again to stop. `onText(result)` gets the transcript;
+// `onInterim(text)` the words so far, when the browser writes them down as the learner speaks.
+function micButton({ onText, onError, onInterim, label = null, title = "Speak (click again to stop)" }) {
+  const face = () => label ?? icon("mic");
+  const button = el("button", { class: "mic", type: "button", title, "aria-label": title }, face());
+  let recording = null;
+  const finish = async () => {
+    const rec = recording;
+    recording = null;
+    button.classList.remove("recording");
+    button.classList.add("busy");
+    button.textContent = "…";
+    try {
+      onText(await rec.result());
+    } catch (err) {
+      onError(err.message);
+    } finally {
+      button.classList.remove("busy");
+      button.replaceChildren(face());
+    }
+  };
+  button.addEventListener("click", async () => {
+    if (button.classList.contains("busy")) return;
+    if (recording) return finish();
+    const status = speechStatus?.model_ready || speechStatus?.mic === "browser" ? speechStatus : await refreshSpeechStatus();
+    try {
+      if (browserHears()) {
+        const rec = recording = startListening(onInterim);
+        rec.ended.then(() => { if (recording === rec) finish(); });  // it stopped by itself
+      } else {
+        if (status?.mic === "browser" && !status.model_ready) {
+          return onError("This browser can't turn speech into text. Chrome, Edge and Safari can.");
+        }
+        if (!status?.available) return onError("Speech recognition isn't installed on the server yet.");
+        if (!status.model_ready) {
+          api.post("/api/speech/prepare", {});
+          return onError("The speech model is downloading (about 480 MB, one time). Try again in a few minutes.");
+        }
+        const rec = await startRecording();
+        recording = { stop: rec.stop, result: async () => transcribeBlob(await rec.stop()) };
+      }
+      button.classList.add("recording");
+      button.replaceChildren(icon("stop"));
+    } catch (err) {
+      recording = null;
+      onError(err.name === "NotAllowedError" ? "Microphone access was blocked. Allow it in the browser's address bar." : err.message);
+    }
+  });
+  onCleanup(() => { if (recording) recording.stop(); });
+  return button;
+}

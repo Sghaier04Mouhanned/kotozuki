@@ -16,7 +16,7 @@ no JavaScript, so search engines can read them, each linking into the app to stu
 The pages are built from the same data as the app (app/kanji.py, app/words.py, app/lessons.py) and change only
 with it, so browsers and Caddy may keep them for an hour. Links into the app ("/#kanji/日") open
 it there for signed-in learners; visitors see the landing page, and the app remembers where they
-were going until they have signed in (app.js). Canonical addresses use TUTOR_PUBLIC_URL.
+were going until they have signed in (static/js/account.js). Canonical addresses use TUTOR_PUBLIC_URL.
 """
 
 from __future__ import annotations
@@ -442,7 +442,7 @@ def word_page(name: str, request: Request, page_no: str = Query("1", alias="page
 
 # --- Grammar (the lessons) ---------------------------------------------------------------------
 
-LEVEL_INTROS = {  # as on the app's lesson list (app.js, renderLessons)
+LEVEL_INTROS = {  # as on the app's lesson list (static/js/practice.js, renderLessons)
     "N5": "The basics: polite sentences, particles, verbs, adjectives and counting.",
     "N4": "Builds on N5: plain forms, experience, ability, plans, obligations and conditions.",
     "N3": "Everyday intermediate grammar: timing, cause and effect, viewpoints, rules and decisions.",
@@ -453,7 +453,7 @@ LEVEL_INTROS = {  # as on the app's lesson list (app.js, renderLessons)
 
 
 def rich(text: str) -> str:
-    """A lesson point: furigana over its kanji, **bold** and *italic* as in the app (app.js, markdown)."""
+    """A lesson point: furigana over its kanji, **bold** and *italic* as in the app (static/js/sensei.js, markdown)."""
     html = sentence(text)
     html = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", html)
     return re.sub(r"(^|[^*])\*([^*\n]+)\*", r"\1<em>\2</em>", html)
