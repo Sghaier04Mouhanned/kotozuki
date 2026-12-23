@@ -6,7 +6,7 @@ from datetime import date
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from . import checks, dictionary, furigana, srs, words
+from . import checks, dictionary, furigana, lessons, sentence_cards, srs, words
 from .db import connect
 from .srs import Rating
 
@@ -230,9 +230,54 @@ def add_recall_cards(conn) -> int:
     return len(ready)
 
 
+# The example sentences of finished lessons become sentence cards, in lesson order, at most
+# SENTENCES_PER_DAY sentences a day (each a listening card, and a grammar card when it has a part
+# to leave out), and none while there's a backlog.
+SENTENCES_PER_DAY = 5
+
+
+def add_sentence_cards(conn) -> int:
+    """Start today's sentence cards; returns how many sentences were added."""
+    if due_count(conn) > RECALL_BACKLOG:
+        return 0
+    today = time.mktime(date.today().timetuple())
+    left = SENTENCES_PER_DAY - conn.execute("SELECT COUNT(*) FROM sentences WHERE created_at >= ?",
+                                            (today,)).fetchone()[0]
+    done = {r[0] for r in conn.execute("SELECT lesson_id FROM lesson_progress WHERE status = 'done'")}
+    if left <= 0 or not done:
+        return 0
+    have = {(r[0], r[1]) for r in conn.execute("SELECT lesson_id, idx FROM sentences")}
+    added = 0
+    for lesson in lessons.LESSONS:
+        if lesson["id"] not in done:
+            continue
+        focus = sentence_cards.lesson_focus(lesson)
+        for idx, ex in enumerate(lesson["examples"]):
+            if (lesson["id"], idx) in have:
+                continue
+            if added == left:
+                return added
+            sentence_id = conn.execute(
+                """INSERT INTO sentences (lesson_id, idx, jp, kana, romaji, en, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (lesson["id"], idx, ex["jp"], ex["kana"], ex["romaji"], ex["en"], time.time())).lastrowid
+            add_card(conn, "listen", sentence_id)
+            if sentence_cards.blank(furigana.annotate(ex["jp"]), focus):
+                add_card(conn, "grammar", sentence_id)
+            added += 1
+    return added
+
+
+def start_new_cards(conn) -> None:
+    """Today's new cards that start on their own: recall cards and sentence cards."""
+    add_recall_cards(conn)
+    add_sentence_cards(conn)
+
+
 # What the Review page may ask for alone: saved words (both ways) or corrections; a JLPT level
 # means that level's words.
-_ONLY = {None: ("vocab", "recall", "mistake"), "words": ("vocab", "recall"), "mistakes": ("mistake",)}
+_ONLY = {None: ("vocab", "recall", "mistake", "listen", "grammar"), "words": ("vocab", "recall"),
+         "mistakes": ("mistake",), "sentences": ("listen", "grammar")}
 LEVELS = ("N5", "N4", "N3", "N2", "N1")
 
 
@@ -243,21 +288,24 @@ def _level(r) -> str | None:
 
 @router.get("/deck/review")
 def deck_review(limit: int = 50, only: str | None = None, level: str | None = None):
-    """Due word and correction cards, the likeliest to be remembered first; paused ones never.
-    `only=words` or `only=mistakes` asks for one kind, `level=N5` (...N1) for one level's words."""
+    """Due word, correction and sentence cards, the likeliest to be remembered first; paused ones
+    never. `only=words`, `mistakes` or `sentences` asks for one kind, `level=N5` (...N1) for one
+    level's words."""
     if only not in _ONLY or (level is not None and level not in LEVELS):
-        raise HTTPException(400, f"only is words or mistakes; level one of {list(LEVELS)}")
+        raise HTTPException(400, f"only is words, mistakes or sentences; level one of {list(LEVELS)}")
     kinds = _ONLY["words" if level else only]
     with connect() as conn:
-        add_recall_cards(conn)
+        start_new_cards(conn)
         now = time.time()  # after them: they're due from the moment they're added
         rows = conn.execute(
             f"""SELECT c.id, c.kind, c.ref_id, c.fsrs, c.due_ts,
                        v.word, v.reading, v.meaning, v.entry_id,
-                       m.wrong, m.correct, m.note
+                       m.wrong, m.correct, m.note,
+                       s.lesson_id, s.jp, s.kana, s.romaji, s.en
                 FROM deck_cards c
                 LEFT JOIN vocab v ON c.kind IN ('vocab', 'recall') AND v.id = c.ref_id
                 LEFT JOIN mistakes m ON c.kind = 'mistake' AND m.id = c.ref_id
+                LEFT JOIN sentences s ON c.kind IN ('listen', 'grammar') AND s.id = c.ref_id
                 WHERE NOT c.suspended AND c.kind IN ({','.join('?' * len(kinds))})""",
             kinds,
         ).fetchall()
@@ -286,6 +334,17 @@ def deck_review(limit: int = 50, only: str | None = None, level: str | None = No
         elif r["kind"] == "mistake" and r["wrong"]:
             cards.append({"id": r["id"], "kind": "mistake", "wrong": r["wrong"],
                           "correct": r["correct"], "note": r["note"]})
+        elif r["kind"] in ("listen", "grammar") and r["jp"]:
+            lesson = lessons.get(r["lesson_id"])
+            segments = furigana.annotate(r["jp"])
+            card = {"id": r["id"], "kind": r["kind"], "jp": r["jp"], "kana": r["kana"], "romaji": r["romaji"],
+                    "en": r["en"], "segments": segments, "lesson": lesson and f"{lessons.label(lesson)}: {lesson['title']}"}
+            if r["kind"] == "grammar":
+                b = sentence_cards.blank(segments, sentence_cards.lesson_focus(lesson))
+                if b is None:  # the sentence was split differently since: nothing to leave out
+                    continue
+                card |= {"blanked": sentence_cards.blanked(segments, b), "blank": b["kind"]}
+            cards.append(card)
     return {"cards": cards, "due_count": count, "next_due": next_due}
 
 
@@ -317,15 +376,40 @@ class CorrectionCheck(BaseModel):
 
 @router.post("/deck/check-correction")
 def check_correction(body: CorrectionCheck):
-    """The learner's own fix of a mistake card against Sensei's: "same", "same sounds" or
-    "different" (which may still be right, said another way), and where they differ."""
+    """The learner's own fix of a mistake card against Sensei's, or what they heard on a listening
+    card against the sentence: "same", "same sounds" or "different" (a fix may still be right, said
+    another way), and where they differ (against the sentence's kana when they typed kana)."""
     with connect() as conn:
-        row = conn.execute("""SELECT m.correct FROM deck_cards c JOIN mistakes m ON m.id = c.ref_id
-                              WHERE c.id = ? AND c.kind = 'mistake'""", (body.card_id,)).fetchone()
+        row = conn.execute("""SELECT c.kind, m.correct, s.jp, s.kana FROM deck_cards c
+                              LEFT JOIN mistakes m ON c.kind = 'mistake' AND m.id = c.ref_id
+                              LEFT JOIN sentences s ON c.kind = 'listen' AND s.id = c.ref_id
+                              WHERE c.id = ? AND c.kind IN ('mistake', 'listen')""", (body.card_id,)).fetchone()
     if row is None:
         raise HTTPException(404, "card not found")
-    return {"verdict": checks.same_sentence(body.answer, row["correct"]),
-            "diff": checks.sentence_diff(body.answer, row["correct"])}
+    if row["kind"] == "mistake":
+        return {"verdict": checks.same_sentence(body.answer, row["correct"]),
+                "diff": checks.sentence_diff(body.answer, row["correct"])}
+    heard = row["jp"] if any("㐀" <= ch <= "鿿" or ch == "々" for ch in body.answer) else row["kana"]
+    return {"verdict": checks.same_sentence(body.answer, row["jp"]), "diff": checks.sentence_diff(body.answer, heard)}
+
+
+class BlankCheck(BaseModel):
+    card_id: int
+    answer: str = Field(max_length=30)
+
+
+@router.post("/deck/check-blank")
+def check_blank(body: BlankCheck):
+    """A grammar card's typed answer (kana or romaji): {correct, fits (another particle that fits
+    there too), answer (what the sentence has)}."""
+    with connect() as conn:
+        row = conn.execute("""SELECT s.jp, s.lesson_id FROM deck_cards c JOIN sentences s ON s.id = c.ref_id
+                              WHERE c.id = ? AND c.kind = 'grammar'""", (body.card_id,)).fetchone()
+    b = row and sentence_cards.blank(furigana.annotate(row["jp"]),
+                                     sentence_cards.lesson_focus(lessons.get(row["lesson_id"])))
+    if not b:
+        raise HTTPException(404, "card not found")
+    return sentence_cards.check(b["answer"], body.answer)
 
 
 class DeckAnswer(BaseModel):
@@ -382,12 +466,21 @@ def undo_review(body: Undo):
 
 # ---------- card care: pause, start again ----------
 
-def _item(conn, card_id: int) -> tuple[str, int]:
-    """What a card reviews: ('vocab', vocab id) for both cards of a word, ('mistake', mistake id)."""
+# The cards that review the same thing: both of a word, the one of a correction, both of a sentence.
+_ITEM_KINDS = {"vocab": ("vocab", "recall"), "recall": ("vocab", "recall"), "mistake": ("mistake",),
+               "listen": ("listen", "grammar"), "grammar": ("listen", "grammar")}
+
+
+def _item(conn, card_id: int) -> tuple[tuple[str, ...], int]:
+    """What a card reviews: the kinds of its item's cards, and their ref_id."""
     row = conn.execute("SELECT kind, ref_id FROM deck_cards WHERE id = ?", (card_id,)).fetchone()
     if row is None:
         raise HTTPException(404, "card not found")
-    return ("mistake" if row["kind"] == "mistake" else "vocab"), row["ref_id"]
+    return _ITEM_KINDS[row["kind"]], row["ref_id"]
+
+
+def _in(kinds: tuple[str, ...]) -> str:
+    return f"kind IN ({','.join('?' * len(kinds))})"
 
 
 class Suspend(BaseModel):
@@ -397,12 +490,11 @@ class Suspend(BaseModel):
 
 @router.post("/deck/suspend")
 def suspend_card(body: Suspend):
-    """Pause a word (both its cards) or a correction: it no longer comes up, until it is resumed with
-    its schedule as it was (due at once if its day has passed meanwhile)."""
+    """Pause a word or a sentence (both its cards) or a correction: it no longer comes up, until it is
+    resumed with its schedule as it was (due at once if its day has passed meanwhile)."""
     with connect() as conn:
-        kind, ref_id = _item(conn, body.card_id)
-        kinds = ("vocab", "recall") if kind == "vocab" else ("mistake",)
-        changed = conn.execute(f"UPDATE deck_cards SET suspended = ? WHERE ref_id = ? AND kind IN ({','.join('?' * len(kinds))})",
+        kinds, ref_id = _item(conn, body.card_id)
+        changed = conn.execute(f"UPDATE deck_cards SET suspended = ? WHERE ref_id = ? AND {_in(kinds)}",
                                (int(body.suspended), ref_id, *kinds)).rowcount
     return {"cards": changed, "suspended": body.suspended}
 
@@ -413,18 +505,37 @@ class CardRef(BaseModel):
 
 @router.post("/deck/reset")
 def reset_card(body: CardRef):
-    """Learn a word or a correction again from the start: a new card, due now, and no longer paused.
-    A word's recall card goes (with its reviews): it starts again once the word is known again.
-    The card's own past reviews stay in the statistics."""
+    """Learn a word, a correction or a sentence again from the start: new cards, due now, and no
+    longer paused. A word's recall card goes (with its reviews): it starts again once the word is
+    known again. The cards' own past reviews stay in the statistics."""
     new = srs.to_row(srs.new_card())
     with connect() as conn:
-        kind, ref_id = _item(conn, body.card_id)
-        if kind == "vocab":
+        kinds, ref_id = _item(conn, body.card_id)
+        if "recall" in kinds:
             conn.execute("DELETE FROM deck_cards WHERE kind = 'recall' AND ref_id = ?", (ref_id,))
-        conn.execute("""UPDATE deck_cards SET state = ?, stability = ?, due_ts = ?, fsrs = ?, suspended = 0
-                        WHERE kind = ? AND ref_id = ?""",
-                     (new["state"], new["stability"], new["due_ts"], new["fsrs"], kind, ref_id))
+            kinds = ("vocab",)
+        conn.execute(f"""UPDATE deck_cards SET state = ?, stability = ?, due_ts = ?, fsrs = ?, suspended = 0
+                         WHERE ref_id = ? AND {_in(kinds)}""",
+                     (new["state"], new["stability"], new["due_ts"], new["fsrs"], ref_id, *kinds))
         # an answer from before can't be undone over it any more
-        conn.execute("""UPDATE deck_reviews SET before = NULL
-                        WHERE card_id IN (SELECT id FROM deck_cards WHERE kind = ? AND ref_id = ?)""", (kind, ref_id))
+        conn.execute(f"""UPDATE deck_reviews SET before = NULL
+                         WHERE card_id IN (SELECT id FROM deck_cards WHERE ref_id = ? AND {_in(kinds)})""",
+                     (ref_id, *kinds))
     return {"due_ts": new["due_ts"]}
+
+
+@router.get("/sentences")
+def list_sentences():
+    """The sentences in the reviews (from finished lessons), newest first, for the Notebook."""
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT s.*, c.id AS card_id, c.state, c.stability, c.suspended FROM sentences s
+               JOIN deck_cards c ON c.kind = 'listen' AND c.ref_id = s.id
+               ORDER BY s.created_at DESC, s.id DESC""").fetchall()
+    out = []
+    for r in rows:
+        lesson = lessons.get(r["lesson_id"])
+        out.append({"id": r["id"], "card_id": r["card_id"], "jp": r["jp"], "romaji": r["romaji"], "en": r["en"],
+                    "lesson": lesson and f"{lessons.label(lesson)}: {lesson['title']}",
+                    "suspended": bool(r["suspended"]), "status": srs.status(r["state"], r["stability"])})
+    return {"sentences": out}

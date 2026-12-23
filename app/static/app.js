@@ -1476,7 +1476,7 @@ async function renderReview() {
   // Order: kana, then saved words and mistakes, then kanji.
   async function loadBatch() {
     const level = /^N\d$/.test(what) ? what : null;
-    const only = level || what === "words" ? "words" : what === "mistakes" ? "mistakes" : null;
+    const only = level || what === "words" ? "words" : ["mistakes", "sentences"].includes(what) ? what : null;
     const none = { cards: [], due_count: 0, next_due: null };
     const [kanaData, deckData, kanjiData] = await Promise.all([
       what === "all" || what === "kana" ? api.get("/api/kana/review") : none,
@@ -1629,6 +1629,8 @@ async function renderReview() {
       const missKey = rating !== "again" ? null
         : card.kind === "vocab" ? miss(`deck:${card.id}`, card.word, `${card.reading} · ${card.meaning}`, card.reading)
         : card.kind === "recall" ? miss(`deck:${card.id}`, card.meaning, card.word === card.reading ? card.word : `${card.word} (${card.reading})`, card.reading)
+        : card.kind === "listen" ? miss(`deck:${card.id}`, card.jp, card.en, card.jp)
+        : card.kind === "grammar" ? miss(`deck:${card.id}`, card.blanked.map(s => s.t).join(""), card.jp, card.jp)
         : miss(`deck:${card.id}`, card.wrong, card.correct, card.correct);
       answered("deck", res.review_id, () => showDeckCard(cards, idx, dueCount), rating !== "again", missKey);
       updateBadge(Math.max(0, remaining - 1));
@@ -1647,6 +1649,13 @@ async function renderReview() {
     const gradeKeysOrGood = e => {
       if (e.key === "Enter") { e.preventDefault(); grade("good"); } else gradeKeys(e);
     };
+    // Where a typed sentence differs from the right one: struck isn't in it, underlined is missing.
+    const diffView = (diff, theirs) => !diff?.length ? [] : [
+      el("div", { class: "fix-diff", lang: "ja" }, ...diff.map(([part, text]) => part === "same" ? text
+        : el(part === "extra" ? "del" : "ins", { title: part === "extra" ? `Not in ${theirs}` : "Missing from yours" }, text))),
+      el("div", { class: "muted fix-diff-key" },
+        el("del", {}, "struck"), ` isn't in ${theirs} · `, el("ins", {}, "underlined"), " is missing from yours")];
+    const sentence = ["listen", "grammar"].includes(card.kind);
     const example = (english = true) => !card.example ? "" : el("div", { class: "review-example" },
       richEl("div", { class: "jp-line", lang: "ja" }, card.example.segments),
       english ? el("div", { class: "muted" }, card.example.en) : "");
@@ -1742,6 +1751,92 @@ async function renderReview() {
           el("div", { class: "muted" }, card.example.en)) : "",
         input, feedback, reveal);
       later(() => input.focus(), 0);
+    } else if (card.kind === "listen") {
+      // Hear the sentence; type what you heard if you like (checked by its sounds), then see it.
+      const play = () => speak(card.jp);
+      const attempt = el("input", { class: "answer", lang: "ja", autocomplete: "off", autocapitalize: "off",
+        spellcheck: "false", placeholder: "what you heard (optional)", "aria-label": "What you heard, in kana or romaji (optional)" });
+      const reveal = el("div", { class: "reveal" });
+      const showAnswer = async () => {
+        if (attempt.readOnly) return;
+        attempt.readOnly = true;
+        attempt.blur(); // so the 1–4 grading keys work
+        const typed = attempt.value.trim();
+        const check = typed
+          ? await api.post("/api/deck/check-correction", { card_id: card.id, answer: typed }).catch(() => null)
+          : null;
+        const same = check && check.verdict !== "different";
+        reveal.replaceChildren(
+          !check ? "" : el("div", { class: `feedback ${same ? "ok" : "bad"}` },
+            same ? "✓ That's what was said." : check.diff.length ? "Not quite. Where yours differs:" : "Not quite what was said."),
+          ...(check && !same ? diffView(check.diff, "the sentence") : []),
+          richEl("div", { class: "jp-line review-sentence", lang: "ja" }, card.segments),
+          el("div", { class: "muted" }, card.romaji),
+          el("div", { class: "meaning" }, card.en),
+          card.lesson ? el("div", { class: "muted word-level" }, card.lesson) : "",
+          el("div", { class: "btn-row", style: "justify-content:center" },
+            el("button", { class: "btn btn-ghost", type: "button", onclick: play }, icon("sound"), " Hear it again")),
+          gradeButtons());
+        setKeys(same ? gradeKeysOrGood : gradeKeys);
+      };
+      const show = el("button", { class: "btn btn-primary", type: "button", onclick: showAnswer }, "Show the sentence");
+      reveal.append(show);
+      attempt.addEventListener("input", () => { show.textContent = attempt.value.trim() ? "Check what I heard" : "Show the sentence"; });
+      attempt.addEventListener("keydown", e => {
+        if (e.key === "Enter" && !e.isComposing && !attempt.readOnly) {
+          e.preventDefault();
+          e.stopPropagation(); // don't let this Enter also grade the card
+          showAnswer();
+        }
+      });
+      keys(["Enter", "check what you heard, or show the sentence"], ["1–4", "how well you understood"], ["Esc", "end session"]);
+      stage.append(
+        el("div", { class: "prompt-label" }, "Listen. What is said, and what does it mean?"),
+        el("button", { class: "btn listen-play", type: "button", onclick: play, "aria-label": "Play the sentence" },
+          icon("sound"), " Play"),
+        attempt, reveal);
+      later(play, 250);
+      later(() => attempt.focus(), 0);
+    } else if (card.kind === "grammar") {
+      // The sentence with a particle or a verb ending left out, and its English: type what goes there.
+      const input = el("input", { class: "answer", lang: "ja", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+        placeholder: "kana or romaji", "aria-label": "The missing part, in kana or romaji" });
+      const feedback = el("div", { class: "feedback" });
+      const reveal = el("div", { class: "reveal" });
+      const showAnswer = res => {
+        reveal.replaceChildren(
+          richEl("div", { class: "jp-line review-sentence", lang: "ja" }, card.segments),
+          el("div", { class: "muted" }, card.romaji),
+          card.lesson ? el("div", { class: "muted word-level" }, card.lesson) : "",
+          res.correct
+            ? gradeButtons()
+            : el("div", { class: "btn-row", style: "justify-content:center" },
+                el("button", { class: "btn btn-primary", type: "button", onclick: () => grade("again") }, "Continue"),
+                res.fits ? el("button", { class: "btn btn-ghost", type: "button", onclick: () => grade("hard"),
+                  title: "Count it: yours fits this sentence too" }, "Mine fits too") : ""));
+        speak(card.jp);
+        setKeys(res.correct ? gradeKeysOrGood : e => { if (e.key === "Enter") { e.preventDefault(); grade("again"); } });
+      };
+      input.addEventListener("keydown", async e => {
+        if (e.key !== "Enter" || e.isComposing || input.readOnly || !input.value.trim()) return;
+        e.preventDefault();
+        e.stopPropagation(); // don't let this Enter also grade the card
+        input.readOnly = true;
+        const res = await api.post("/api/deck/check-blank", { card_id: card.id, answer: input.value });
+        input.classList.add(res.correct ? "ok" : "bad");
+        feedback.className = `feedback ${res.correct ? "ok" : "bad"}`;
+        feedback.textContent = res.correct ? "✓ Right. How easily did it come?"
+          : res.fits ? `The sentence has 「${res.answer}」. Yours can fit there too.`
+          : `✗ It's 「${res.answer}」. It comes back soon.`;
+        showAnswer(res);
+      });
+      keys(["Enter", "check, then Good"], ["1–4", "how well you knew it"], ["Esc", "end session"]);
+      stage.append(
+        el("div", { class: "prompt-label" }, card.blank === "particle" ? "Which particle goes in the blank?" : "Which ending goes in the blank?"),
+        richEl("div", { class: "jp-line review-sentence", lang: "ja" }, card.blanked),
+        el("div", { class: "quiz-meaning" }, `“${card.en}”`),
+        input, feedback, reveal);
+      later(() => input.focus(), 0);
     } else {
       const attempt = el("textarea", { class: "answer", rows: 2, lang: "ja",
         placeholder: "Your corrected version (optional)", style: "font-size:1.1rem" });
@@ -1762,11 +1857,7 @@ async function renderReview() {
             check.verdict === "same" ? "✓ That's it: the same as Sensei's version."
               : same ? "✓ That's it: the same sounds as Sensei's version, written another way."
               : check.diff.length ? "Not quite Sensei's version. Where they differ:" : "Not quite Sensei's version."),
-          check && !same && check.diff.length ? el("div", { class: "fix-diff", lang: "ja" },
-            ...check.diff.map(([part, text]) => part === "same" ? text
-              : el(part === "extra" ? "del" : "ins", { title: part === "extra" ? "Not in Sensei's version" : "Missing from yours" }, text))) : "",
-          check && !same && check.diff.length ? el("div", { class: "muted fix-diff-key" },
-            el("del", {}, "struck"), " isn't in Sensei's version · ", el("ins", {}, "underlined"), " is missing from yours") : "",
+          ...(check && !same ? diffView(check.diff, "Sensei's version") : []),
           el("div", { class: "fix", style: "font-size:1.3rem" }, el("span", { class: "new" }, card.correct)),
           card.note ? el("div", { class: "note" }, card.note) : "",
           check && !same ? el("p", { class: "muted" }, "Said the same thing another way? Then grade it as if you knew it.") : "",
@@ -1796,16 +1887,16 @@ async function renderReview() {
     async function pause() {
       setKeys(null);
       await api.post("/api/deck/suspend", { card_id: card.id, suspended: true });
-      const same = c => card.kind === "mistake" ? c.id === card.id
-        : c.kind !== "mistake" && c.word === card.word && c.reading === card.reading;
-      const rest = cards.slice(idx + 1).filter(c => !same(c));
-      toast(`Paused: ${card.kind === "mistake" ? "this correction" : card.word} won't come up. Resume it in your Notebook.`);
+      // its other card goes too: a word's or a sentence's other way
+      const item = c => c.kind === "mistake" ? `m${c.id}` : ["listen", "grammar"].includes(c.kind) ? `s${c.jp}` : `w${c.word}|${c.reading}`;
+      const rest = cards.slice(idx + 1).filter(c => item(c) !== item(card));
+      toast(`Paused: ${card.kind === "mistake" ? "this correction" : sentence ? "this sentence" : card.word} won't come up. Resume it in your Notebook.`);
       showDeckCard([...cards.slice(0, idx + 1), ...rest], idx + 1, dueCount - (cards.length - idx - 1 - rest.length));
     }
     const tools = el("div", { class: "card-tools" },
       el("button", { class: "btn btn-ghost", type: "button", onclick: () => pause().catch(showError),
         title: "It stops coming up in your reviews; resume it in your Notebook" },
-        card.kind === "mistake" ? "Stop reviewing this correction" : "Stop reviewing this word"));
+        card.kind === "mistake" ? "Stop reviewing this correction" : sentence ? "Stop reviewing this sentence" : "Stop reviewing this word"));
     body.replaceChildren(sessionBar(remaining), stage, tools);
   }
 
@@ -4843,6 +4934,23 @@ async function renderNotebook() {
             if (whiteboard.result?.savedId === b.id) delete whiteboard.result.savedId;
             renderNotebook();
           } }, icon("trash"))))));
+  } else if (tab === "sentences") {
+    const { sentences } = await api.get("/api/sentences");
+    $("#notebook-hint").textContent = `${sentences.length} in your reviews · a few a day from the lessons you finish`;
+    if (!sentences.length) {
+      body.replaceChildren(el("div", { class: "empty" },
+        bigMark("headphones"),
+        el("p", {}, "No sentences yet. When you finish a lesson, its example sentences come into your reviews a few a day: you hear each one, and fill in its particle or ending."),
+        el("div", { class: "btn-row" }, el("a", { class: "btn btn-primary", href: "#lessons" }, "Go to the lessons"))));
+      return;
+    }
+    body.replaceChildren(el("div", { class: "list" }, sentences.map(s =>
+      el("div", { class: `list-row${s.suspended ? " suspended" : ""}` },
+        statusDot(s.status),
+        el("div", { class: "list-main" },
+          el("div", { class: "list-title", lang: "ja" }, s.jp),
+          el("div", { class: "list-sub" }, s.en, s.lesson ? ` · ${s.lesson}` : "", pausedTag(s))),
+        el("div", { class: "list-tools" }, speakButton(s.jp), ...care(s, "this sentence"))))));
   } else {
     const { mistakes } = await api.get("/api/mistakes");
     $("#notebook-hint").textContent = `${mistakes.length} logged · Sensei saves them when correcting you`;

@@ -1507,6 +1507,10 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .edit-field { flex: 1 1 12rem; min-width: 0; font: inherit; font-size: .95rem; padding: .4rem .6rem; border-radius: 8px;
   border: 1px solid var(--border-strong); background: var(--deep); color: var(--text); }
 .card-tools { display: flex; justify-content: center; margin-top: .75rem; }
+.review-sentence { font-family: var(--jp); font-size: 1.45rem; line-height: 2.1; margin: .4rem 0 .2rem; }
+.review-sentence p { margin: 0; }
+.listen-play { margin: .5rem auto 1rem; padding: .7rem 1.4rem; font-size: 1rem; gap: .5rem; }
+.listen-play .icon { width: 1.4em; height: 1.4em; }
 .card-tools .btn { font-size: .85rem; }
 @media (max-width: 640px) { .list-tools .icon-btn { padding: .2rem .25rem; } }
 .fix { font-family: var(--jp); }

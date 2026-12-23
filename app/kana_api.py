@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from . import kana, kanji, srs, words
 from .db import connect
-from .deck_api import add_recall_cards
+from .deck_api import start_new_cards
 
 router = APIRouter(prefix="/api/kana", tags=["kana"])
 
@@ -200,7 +200,7 @@ def get_stats():
             per_script[script] = {**counts, "unlocked": len(rows), "total": total}
 
         # Due counts cover everything in the Review tab: kana, words (both ways), mistakes and kanji.
-        add_recall_cards(conn)
+        start_new_cards(conn)
         now = time.time()  # after them: they're due from the moment they're added
         due_count = conn.execute(
             """SELECT (SELECT COUNT(*) FROM kana_cards WHERE due_ts <= :now)

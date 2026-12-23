@@ -80,12 +80,27 @@ CREATE TABLE IF NOT EXISTS mistakes (
     created_at  REAL    NOT NULL
 );
 
--- Spaced-repetition cards for vocab and mistakes (kana have their own table). A saved word has a
--- 'vocab' card (the word, for its meaning) and, once that one is known, a 'recall' card (the
--- meaning, for the word); both have the word's vocab id as ref_id.
+-- Example sentences of the lessons the learner finished, reviewed as sentence cards
+-- (app/sentence_cards.py); a copy, so a card stays as it was learned if a lesson is rewritten.
+CREATE TABLE IF NOT EXISTS sentences (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    lesson_id   TEXT    NOT NULL,
+    idx         INTEGER NOT NULL,   -- the example's place in its lesson
+    jp          TEXT    NOT NULL,
+    kana        TEXT    NOT NULL,
+    romaji      TEXT    NOT NULL,
+    en          TEXT    NOT NULL,
+    created_at  REAL    NOT NULL,
+    UNIQUE (lesson_id, idx)
+);
+
+-- Spaced-repetition cards for vocab, mistakes and sentences (kana have their own table). A saved
+-- word has a 'vocab' card (the word, for its meaning) and, once that one is known, a 'recall' card
+-- (the meaning, for the word); both have the word's vocab id as ref_id. A sentence has a 'listen'
+-- card and, when it has a part to leave out, a 'grammar' card; both have its sentences id.
 CREATE TABLE IF NOT EXISTS deck_cards (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind        TEXT    NOT NULL CHECK (kind IN ('vocab', 'mistake', 'recall')),
+    kind        TEXT    NOT NULL CHECK (kind IN ('vocab', 'mistake', 'recall', 'listen', 'grammar')),
     ref_id      INTEGER NOT NULL,
     state       INTEGER NOT NULL,
     stability   REAL,
@@ -241,20 +256,25 @@ def _link_mistakes(conn) -> None:
                     WHERE message_id IS NULL AND chat_id IS NOT NULL""")
 
 
-def _allow_recall_cards(conn) -> None:
-    """deck_cards made before 'recall' cards: SQLite can't change a CHECK, so the table is made
-    again with the same rows and ids (deck_reviews points at them), as SQLite's documentation
-    describes; foreign keys are off meanwhile, or dropping the old table would delete the reviews."""
+def _deck_kinds(sql: str) -> str:
+    return re.search(r"CHECK \(kind IN \(([^)]*)\)\)", sql).group(1)
+
+
+def _allow_new_card_kinds(conn) -> None:
+    """deck_cards made before its newer kinds of card ('recall' in v1.44, 'listen' and 'grammar' in
+    v1.49): SQLite can't change a CHECK, so the table is made again with the same rows and ids
+    (deck_reviews points at them), as SQLite's documentation describes; foreign keys are off
+    meanwhile, or dropping the old table would delete the reviews."""
     made = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'deck_cards'").fetchone()[0]
-    if "'recall'" in made:
+    if _deck_kinds(made) == _deck_kinds(SCHEMA):
         return
     columns = re.search(r"CREATE TABLE IF NOT EXISTS deck_cards \((.*?)\n\);", SCHEMA, re.S).group(1)
+    kept = ", ".join(r["name"] for r in conn.execute("PRAGMA table_info(deck_cards)"))  # every column it has
     conn.execute("PRAGMA foreign_keys = OFF")
     try:
         conn.executescript(f"""BEGIN;
             CREATE TABLE deck_cards_new ({columns});
-            INSERT INTO deck_cards_new (id, kind, ref_id, state, stability, due_ts, fsrs, created_at)
-                SELECT id, kind, ref_id, state, stability, due_ts, fsrs, created_at FROM deck_cards;
+            INSERT INTO deck_cards_new ({kept}) SELECT {kept} FROM deck_cards;
             DROP TABLE deck_cards;
             ALTER TABLE deck_cards_new RENAME TO deck_cards;
             CREATE INDEX IF NOT EXISTS idx_deck_cards_due ON deck_cards (due_ts);
@@ -335,7 +355,7 @@ def init_db(path: Path | None = None) -> None:
                     if (table, column) == ("mistakes", "message_id"):
                         _link_mistakes(conn)
             conn.commit()
-            _allow_recall_cards(conn)
+            _allow_new_card_kinds(conn)
         finally:
             conn.close()
         _ready.add(path)

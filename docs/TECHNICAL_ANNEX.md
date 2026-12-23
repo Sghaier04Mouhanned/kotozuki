@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.48 |
+| **Document version** | 1.49 |
 | **Document date** | 18 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -69,6 +69,7 @@
 | 1.46 | 2026-12-22 | Project maintainer | Sensei's voice (Article 4.8): the chat's *Listen* reads a reply with one voice that speaks English and Japanese (Gemini's speech model, voice Charon, `app/reply_voice.py`), in parts, recordings checked for length (never read twice) and kept; `GET /api/tts/reply/{message_id}` and `/{part}`. Without a key, offline, or when the allowance is used up, the app's two voices read it, a part at a time. On the website part of Plus: a `listen` allowance (free 0, Plus 40 recordings a day), and speech priced apart in the cost report. |
 | 1.47 | 2026-12-23 | Project maintainer | Review sessions (Article 4, Reviews): a chosen size (10, 20, 50 or all), *Keep going* when more are due; due cards the likeliest to be remembered first (better after days away than oldest-due first), new cards last; recall cards wait while more than 30 are due; the last answer can be undone (`POST /api/review/undo`, a `before` snapshot kept with each review). |
 | 1.48 | 2026-12-23 | Project maintainer | Card care and what to review (Article 4, Reviews): in the Notebook a word's meaning or a correction can be edited, paused (`deck_cards.suspended`; also from its review card) or started again; the Review page reviews everything due or one part: kana, saved words, one JLPT level's words, corrections or kanji (`GET /api/deck/review?only=&level=`); `PATCH /api/vocab/{vocab_id}`, `PATCH /api/mistakes/{mistake_id}`, `POST /api/deck/suspend`, `POST /api/deck/reset`. |
+| 1.49 | 2026-12-23 | Project maintainer | Sentence cards (Article 4, Reviews): the example sentences of finished lessons, five a day, become listening cards (hear it, type what you heard if you like, grade) and grammar cards (a particle or a verb ending left out, the lesson's own point first); `app/sentence_cards.py`, table `sentences`, card kinds `listen` and `grammar` (`deck_cards` made again for its `CHECK`, keeping every column), `POST /api/deck/check-blank`, `GET /api/sentences`; the Review page's *Sentences* and the Notebook's tab. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -499,7 +500,7 @@ All runtime data lives under `data/`, which is excluded from version control (`.
 
 | Path | Content | Created by | Size (dev machine) |
 |---|---|---|---|
-| `tutor.db` | Local learner database (20 tables) | `db.init_db()` | 172 KB |
+| `tutor.db` | Local learner database (21 tables) | `db.init_db()` | 172 KB |
 | `backups/` | Daily copies `tutor-YYYY-MM-DD.db` (14 kept) and pre-restore copies (5 kept) | `backup_api` | 628 KB |
 | `users/<id>.db` | Website learner databases | `db.ready_database()` on first request | n/a (not deployed) |
 | `accounts.db` | Website users and sessions | `accounts.connect()` | n/a |
@@ -524,7 +525,7 @@ Two environments: the maintainer's PC, for development and as the local edition'
 |---|---|---|---|---|
 | `main.py` (67 lines) | FastAPI | App assembly, lifespan, middleware, router registration, `GET /` | all routers, `edition`, `tts`, `db` | Stateless |
 | `config.py` (21) | python-dotenv | Paths and edition switch from the environment | — | Read at import |
-| `db.py` (334) | sqlite3 | Learner schema, migrations, per-request database, `connect()` | `config` | Context variable, `_ready` set |
+| `db.py` (422) | sqlite3 | Learner schema, migrations, per-request database, `connect()` | `config` | Context variable, `_ready` set |
 | `edition.py` (57) | Starlette ASGI | `LearnerDatabase` middleware, `local_only` dependency, `GET /api/app` | `accounts`, `db` | Stateless |
 | `accounts.py` (109) | sqlite3, `secrets`, `hashlib` | Website users and sessions | `config` | `accounts.db` |
 | `chat_api.py` (291) | FastAPI, SSE | Chats, Talk chats, streaming replies, model settings, furigana endpoint | `llm`, `tutor`, `talk`, `story`, `deck_api`, `checks` | Learner DB; in-memory busy-model cooldown |
@@ -542,7 +543,7 @@ Two environments: the maintainer's PC, for development and as the local edition'
 | `srs.py` (83) | fsrs 6.3 | FSRS wrapper: new card, rating, review, row mapping, review order (likeliest remembered first), undo | fsrs | Stateless |
 | `kana.py` / `kana_api.py` (117 / 260) | — | Kana tables, unlock order, reviews, stats | `srs` | Learner DB |
 | `lessons.py` / `lessons_api.py` (3,972 / 102) | Python data | 150 lessons; progress, practice chats, completion | `furigana`, `deck_api` | Learner DB |
-| `deck_api.py` (430) | — | Dictionary lookup, saved words, mistakes (edit, pause, start again), word/mistake reviews (all, one kind or one level), undo of any review | `dictionary`, `srs`, `words` | Learner DB |
+| `deck_api.py` (541) | — | Dictionary lookup, saved words, mistakes (edit, pause, start again), word, mistake and sentence reviews (all, one kind or one level), recall and sentence cards started, undo of any review | `dictionary`, `srs`, `words` | Learner DB |
 | `kanji_api.py` (231) | — | Kanji lists, reviews, handwriting grades, learning | `kanji`, `srs` | Learner DB |
 | `reading.py` / `listening.py` (5,538 / 4,769) | Python data | Passages and listening items with questions | — | Static |
 | `reading_api.py` / `listening_api.py` (114 / 122) | — | Serve items without answers; check answers; add words | `furigana`, `db.record_attempts` | Learner DB |
@@ -553,6 +554,7 @@ Two environments: the maintainer's PC, for development and as the local edition'
 | `pitch.py` / `pitch_api.py` (444 / 132) | NumPy, PyAV | Model melody, pitch tracking, DTW alignment, scoring | `tts`, `speech._decode` | Learner DB; LRU cache |
 | `speech.py` / `speech_api.py` (153 / 60) | faster-whisper, PyAV | Transcription and pronunciation comparison | `furigana` | Model in memory |
 | `tts.py` / `tts_api.py` (176 / 174) | httpx, subprocess | VOICEVOX process control and cached synthesis; the English voice's and Sensei's voice's routes | VOICEVOX, `english_voice` | Disk cache, child process |
+| `sentence_cards.py` (84) | — | Sentence cards: the part a grammar card leaves out (the lesson's point first), the check of a typed part | `checks`, `quiz` | Stateless |
 | `reply_voice.py` (172) | httpx | Sensei's reply read by one bilingual voice (Gemini's speech model, Charon): parts, length check, rest after a refusal | `tts` (cache folder) | WAV cache `data/tts_cache/gemini-<sha256>.wav` |
 | `english_voice.py` (164) | kokoro-onnx, onnxruntime, numpy | Sensei's English on the whiteboard, made on the computer with Kokoro-82M (`data/kokoro/kokoro-v1.0.onnx`, `voices-v1.0.bin`), loaded on first use, one sentence at a time | — | WAV cache `data/tts_cache/en-<sha256>.wav` |
 | `backup_api.py` (171) | sqlite3 backup API | Daily copies, download, restore | `db` | `data/backups` |
@@ -569,7 +571,7 @@ Two environments: the maintainer's PC, for development and as the local edition'
 
 **`app/config.py`.** Reads `.env`, validates `TUTOR_MODE` (raises `SystemExit` for unknown values), and derives `DATA_DIR`, `DB_PATH`, `USERS_DIR` and `ACCOUNTS_DB`. Other modules read `config.CLOUD` at call time, which lets tests switch editions with `unittest.mock.patch.object`.
 
-**`app/db.py`.** Owns the learner schema (20 tables, Article 5) and the only path to learner data:
+**`app/db.py`.** Owns the learner schema (21 tables, Article 5) and the only path to learner data:
 
 - `_database: ContextVar[Path | None]`: the database of the current request; set by `learner_database(path)`.
 - `database_path()`: the request's database, or `config.DB_PATH` in the local edition; raises `NoLearner` in the website edition when no learner is set, so code that forgets the request context fails instead of writing to a shared file.
@@ -725,6 +727,8 @@ All reviewable items share one scheduler (`app/srs.py`, FSRS 6.3, `Scheduler(des
 | Kana | Server | Wrong → `Again`; right in > 6,000 ms → `Hard`; otherwise `Good` | `srs.rating_for`, `SLOW_ANSWER_MS = 6000` |
 | Word (meaning) | Learner | Self-rating `again`, `hard`, `good` or `easy`; a word with kanji asks its reading first, checked by sound (a wrong reading → `Again`) | `deck_api.deck_answer`, `/api/deck/check-reading` |
 | Word (recall) | Browser, then learner | The word typed from its meaning, checked (romaji, kana or as written, `checks.reading_answer`): wrong → `Again`, or `Hard` if the learner says their word means this too; right → self-rating (Enter is `Good`) | `/api/deck/check-reading`, `deck_api.deck_answer` |
+| Sentence (listening) | Learner, helped | The sentence is played; the learner may type what they heard, checked by its sounds (`same`, `same sounds`, `different`, with the differences marked); then grades how well they understood (Enter is `Good` when it matched) | `/api/deck/check-correction`, `deck_api.deck_answer` |
+| Sentence (grammar) | Browser, then learner | The missing particle or ending typed, checked (kana or romaji, `sentence_cards.check`): wrong → `Again`, or `Hard` if the learner says theirs fits too (an `ALSO_OK` particle); right → self-rating (Enter is `Good`) | `/api/deck/check-blank`, `deck_api.deck_answer` |
 | Mistake | Learner, helped | The learner may type their own fix first; it is compared with Sensei's (`same`, `same sounds`, `different`, with the differences marked); a different one may still be right, so the learner grades (Enter is `Good` when it matched) | `/api/deck/check-correction`, `deck_api.deck_answer` |
 | Kanji (recall) | Learner | Self-rating as above | `kanji_api.kanji_answer` |
 | Kanji (writing) | Browser stroke checker | 0 mistakes → `Good`; 1–2 → `Hard`; ≥3 or hint → `Again`; ignored if the card is not due and was reviewed < 12 h ago | `kanji_api.rating_for_writing`, `REVIEW_GAP` |
@@ -742,6 +746,10 @@ The last answer can be taken back (*↶ Undo* in the session bar or on the end s
 **Card care and what to review (v1.48).** In the Notebook each saved word and correction can be edited, paused or started again, besides being removed. *Edit* changes a word's meaning as its cards show it (the dictionary's can be long, or not the sense meant) or Sensei's version of a correction and its note (Sensei can be wrong, and a teacher or a native speaker may say it better; a "fix" equal to what was written, punctuation aside, is refused: the card should be removed instead); the schedule doesn't change. *Pause* (`deck_cards.suspended`) takes a word, both ways, or a correction out of the reviews and of every due count (home, today's plan, the badge) until it is resumed with its schedule as it was; a paused word gets no recall card. It can also be paused from its review card (*Stop reviewing this word*), for a card that keeps slipping or isn't worth learning. *Start again* makes it a new card, due at once and no longer paused; a word's recall card goes, with its reviews, and starts again once the word is known; the card's own past reviews stay in the statistics, but none of them can be undone over the fresh start any more (their `before` is cleared). Kana and kanji have none of this: a kana is never worth pausing, and kanji are managed in the Kanji section.
 
 The Review page asks what to review (*Review*, kept in the browser as `review.what`): everything due (the default), kana, saved words, one JLPT level's words (`GET /api/deck/review?only=words&level=N5`, the level of the list word each saved word stands for, `words.match`), corrections (`only=mistakes`) or kanji. The session, its count of cards left and the next review then cover that part only, while the badge still counts everything due; when the part is done, *Review everything due* switches back.
+
+**Sentence cards (v1.49).** The example sentences of the lessons the learner finished become review cards of two kinds (`app/sentence_cards.py`). A *listening* card (`listen`) plays the sentence; the learner may type what they heard, in kana or romaji, checked by its sounds against the sentence (`checks.same_sentence`, the differences marked against its kana when kana was typed), then sees it with furigana, romaji, its English and its lesson, and grades how well they understood (Enter is `Good` when what they typed matched). A *grammar* card (`grammar`) shows the sentence with one part left out and its English, and the learner types the part (`POST /api/deck/check-blank`: を as o or wo, は as wa, へ as e); a particle that would fit there too (が for は, as in the practice quiz) is not counted right but offers *Mine fits too* (`Hard`). The part left out is, first, the lesson's own point when the sentence has it (the bold words of its points and its Japanese title: ました in the lesson on the polite past, に in the one on あります・います), then a particle that carries meaning (を, に, で, へ, と, から, まで, が), then a verb's whole ending, the one the sentence ends on (ました, ません, たいです; not なけれ of なければ, nor the ます of ています), then の, も, か or は. Set phrases (おはようございます, いただきます: the verb ござる, or a plain ます in a sentence without a particle) have no part left out. Of the 596 lesson sentences, 483 leave out a particle, 86 an ending and 27 nothing (a listening card only).
+
+They start on their own, as recall cards do (`add_sentence_cards`, with recall cards in `start_new_cards`, called by the Review tab, the home page and today's plan): the finished lessons' sentences in lesson order, at most `SENTENCES_PER_DAY = 5` sentences a day (each a listening card, and a grammar card when it has a part to leave out), none while more than 30 cards are due. Each sentence is copied into `sentences` when it starts, so its cards stay as they were learned if a lesson is rewritten. They are reviewed, ordered, paused, started again and undone like the other cards (a sentence's two cards together, as a word's); the Review page can review them alone (*Sentences*, `only=sentences`), and the Notebook lists them (*Sentences*, `GET /api/sentences`).
 
 For progress displays, `srs.status()` buckets cards as **learning** (not yet in FSRS `Review` state), **known** (`Review`, stability < 21 days) or **mastered** (stability ≥ 21 days).
 
@@ -1034,7 +1042,7 @@ All mutable data is stored in **SQLite** through Python's standard `sqlite3` mod
 
 | Store | Engine | Contents | Access | Lifecycle |
 |---|---|---|---|---|
-| Learner database (`tutor.db` or `users/<id>.db`) | SQLite | 20 tables of progress (5.3–5.4) | Read/write via `db.connect()` | Created on first use; never deleted automatically |
+| Learner database (`tutor.db` or `users/<id>.db`) | SQLite | 21 tables of progress (5.3–5.4) | Read/write via `db.connect()` | Created on first use; never deleted automatically |
 | Accounts database (`accounts.db`) | SQLite (WAL) | `users`, `sessions` (5.5) | Read/write via `accounts.connect()` | Website edition only |
 | Dictionary index (`dict/jmdict.db`) | SQLite | JMdict entries and forms (5.6) | Read-only, cached connection | Built by `python -m app.dictionary` |
 | Kanji index (`dict/kanji.json`) | JSON file | 2,138 kanji records | Read-only, cached | Rebuilt automatically when inputs change |
@@ -1093,6 +1101,12 @@ erDiagram
     INTEGER id PK
     INTEGER card_id FK
     INTEGER rating
+  }
+  sentences {
+    INTEGER id PK
+    TEXT lesson_id
+    INTEGER idx
+    TEXT jp
   }
   chats {
     INTEGER id PK
@@ -1196,15 +1210,17 @@ All primary keys below are `INTEGER PRIMARY KEY AUTOINCREMENT` unless stated oth
 | `reviewed_at` | REAL | NN; index `idx_kana_reviews_time` | |
 | `before` | TEXT | NULL (added by `MIGRATIONS`, v1.47) | The card's schedule before this review (JSON: `state`, `stability`, `due_ts`, `fsrs`), to undo it |
 
-*Table 19 — `deck_cards`: review cards for saved words and Sensei's corrections.*
+*Table 19 — `deck_cards`: review cards for saved words, Sensei's corrections and lesson sentences.*
 
 | Field | Type | Constraints | Description |
 |---|---|---|---|
 | `id` | INTEGER | PK | |
-| `kind` | TEXT | NN; CHECK `kind IN ('vocab','mistake','recall')`; UNIQUE (`kind`, `ref_id`) | What the card reviews: a word for its meaning, a correction, or a word from its meaning (v1.44) |
-| `ref_id` | INTEGER | NN | `vocab.id` (`vocab`, `recall`) or `mistakes.id` (polymorphic, not a foreign key) |
+| `kind` | TEXT | NN; CHECK `kind IN ('vocab','mistake','recall','listen','grammar')`; UNIQUE (`kind`, `ref_id`) | What the card reviews: a word for its meaning, a correction, a word from its meaning (v1.44), a sentence heard or a sentence with a part left out (v1.49) |
+| `ref_id` | INTEGER | NN | `vocab.id` (`vocab`, `recall`), `mistakes.id` or `sentences.id` (`listen`, `grammar`) (polymorphic, not a foreign key) |
 | `state`, `stability`, `due_ts`, `fsrs`, `created_at` | | as in `kana_cards`; index `idx_deck_cards_due` | FSRS state |
 | `suspended` | INTEGER | NN DEFAULT 0 (added by `MIGRATIONS`, v1.48) | 1: paused by the learner; never due, counted nowhere as due |
+
+**`sentences`** (v1.49): the example sentences of finished lessons in the reviews, copied when they start: `id` (PK), `lesson_id` and `idx` (the lesson and the example's place in it; UNIQUE together), `jp`, `kana`, `romaji`, `en` (all TEXT NN) and `created_at` (REAL NN; counts the day's new sentences). The part a grammar card leaves out isn't stored: it is worked out from `jp` and the lesson each time.
 
 *Table 20 — `deck_reviews` and `kanji_reviews`: one row per self-rated review.*
 
@@ -1303,7 +1319,7 @@ erDiagram
     REAL expires_at
   }
   LEARNER_DB_FILE {
-    file schema "same 20 tables as tutor.db"
+    file schema "same 21 tables as tutor.db"
   }
 ```
 
@@ -1359,7 +1375,7 @@ There is no migration framework. `db.init_db(path)` runs, under a process-wide l
 2. the full `SCHEMA` script (idempotent);
 3. a one-time backfill of `question_attempts` from older result tables when that table did not exist before (`_backfill_attempts`);
 4. each `MIGRATIONS` entry `(table, column, definition)` as `ALTER TABLE … ADD COLUMN` if `PRAGMA table_info` shows the column missing. Current entries: `chats.lesson_id`, `chats.scenario`, `kanji_reviews.source`, `mistakes.message_id`, `kana_reviews.before`, `deck_reviews.before`, `kanji_reviews.before`, `deck_cards.suspended` (when it is added, `_link_mistakes` links corrections saved before to the last reply in their chat written at or before them);
-5. `_allow_recall_cards` (v1.44): a `deck_cards` table whose `CHECK` doesn't allow `'recall'` yet is made again, since SQLite can't change a `CHECK`: following SQLite's documented procedure, with foreign keys off, a new table is created from the `SCHEMA` definition, the rows are copied with their ids (so `deck_reviews` still points at them), the old table dropped, the new one renamed and its index made again, in one transaction (rolled back on error).
+5. `_allow_new_card_kinds` (v1.44 for `'recall'`, v1.49 for `'listen'` and `'grammar'`): a `deck_cards` table whose `CHECK` allows other kinds than `SCHEMA`'s is made again, with every column it has (so `suspended` is kept), since SQLite can't change a `CHECK`: following SQLite's documented procedure, with foreign keys off, a new table is created from the `SCHEMA` definition, the rows are copied with their ids (so `deck_reviews` still points at them), the old table dropped, the new one renamed and its index made again, in one transaction (rolled back on error).
 
 It runs at start-up for the local database, lazily on each website learner's first request (`ready_database`), and after a restore. Migrations are additive only; renames, type changes or drops are not supported by this mechanism, apart from the one table rebuild above.
 
@@ -1431,7 +1447,7 @@ sequenceDiagram
 
 ### 6.3 Endpoint summary
 
-The following tables list all 121 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
+The following tables list all 123 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
 
 *Table 28 — Platform, credits and Sensei (`app/edition.py`, `app/credits_api.py`, `app/chat_api.py`, `app/board_api.py`).*
 
@@ -1485,9 +1501,11 @@ The following tables list all 121 API routes, grouped by domain. "Website" gives
 | GET | `/api/mistakes` | `list_mistakes` | Sensei's corrections with status, card id and whether paused | Session |
 | DELETE | `/api/mistakes/{mistake_id}` | `delete_mistake` | Delete correction and its card | Session |
 | PATCH | `/api/mistakes/{mistake_id}` | `edit_mistake` | Change Sensei's version and note `{correct, note}`; `422` if it is what was written | Session |
-| GET | `/api/deck/review?limit=50&only=&level=` | `deck_review` | Due word (both ways) and correction cards, not paused, the likeliest to be remembered first; `only=words\|mistakes`, `level=N5`…`N1` (words of that level); starts today's recall cards (none during a backlog) | Session |
+| GET | `/api/deck/review?limit=50&only=&level=` | `deck_review` | Due word (both ways) and correction cards, not paused, the likeliest to be remembered first; `only=words\|mistakes\|sentences`, `level=N5`…`N1` (words of that level); starts today's recall cards (none during a backlog) | Session |
 | POST | `/api/deck/check-reading` | `check_reading` | Compare a typed answer `{reading, answer, word?}` with a word: by sound in romaji or kana, or as written | Session |
-| POST | `/api/deck/check-correction` | `check_correction` | Compare the learner's fix `{card_id, answer}` with Sensei's: `verdict` and `diff` | Session |
+| POST | `/api/deck/check-correction` | `check_correction` | Compare the learner's fix `{card_id, answer}` with Sensei's, or what they heard on a listening card with the sentence: `verdict` and `diff` | Session |
+| POST | `/api/deck/check-blank` | `check_blank` | A grammar card's typed part `{card_id, answer}`: `{correct, fits, answer}` | Session |
+| GET | `/api/sentences` | `list_sentences` | The lesson sentences in the reviews, with status and whether paused (the Notebook) | Session |
 | POST | `/api/deck/review` | `deck_answer` | Rate a card `{card_id, rating, elapsed_ms}`; returns `next_due` and `review_id` | Session |
 | POST | `/api/deck/suspend` | `suspend_card` | Pause or resume a word (both its cards) or a correction `{card_id, suspended}`; its schedule is kept | Session |
 | POST | `/api/deck/reset` | `reset_card` | Start a word or a correction again `{card_id}`: a new card due now, not paused; a word's recall card goes | Session |
@@ -2172,9 +2190,9 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** 31 test files under `tests/` (317 tests, all passing at v1.48), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
+**Automated tests.** 32 test files under `tests/` (323 tests, all passing at v1.49), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (317 in 31 files, all passing at v1.48).*
+*Table 48 — Automated tests (323 in 32 files, all passing at v1.49).*
 
 | File | Tests | Verifies |
 |---|---|---|
@@ -2207,6 +2225,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 | `tests/test_evals.py` | 30 | Measuring Sensei: the command itself, corrections asked for again as in the chat, corrections graded by sound from the mistake log as the learner sees the reply, boards drawn, sent back once and judged step by step, the review page (every answered case, escaped, tidied) and its marks read back and compared, only for a saved run, the app's checks on every reply (English, romaji told from glosses), the judge's verdict read safely, a run with stand-in models, the scratch learner, stopping after repeated failures, saving, comparing and regrading runs |
 | `tests/test_reviews.py` | 6 | The Review tab: a word typed in romaji, kana or as written; your fix of a mistake compared with Sensei's; a known word asked from its meaning (with its example, the word left out), at most 10 a day, counted at once on the home page, deleted with the word; a deck made before recall cards upgraded with its reviews |
 | `tests/test_review_sessions.py` | 10 | Review sessions: due words, kana and kanji the likeliest to be remembered first, new cards last; recall cards wait during a backlog; the last answer to a word, a kana typo and a kanji grade taken back (schedule as before, review no longer counted), once, only a card's latest, and only answers saved with their schedule; a word's meaning and a correction edited (schedule kept, a non-fix refused), a word paused both ways and resumed as it was, a word started again without its recall card (no undo over it); words, corrections or one level's words alone |
+| `tests/test_sentence_cards.py` | 6 | Sentence cards: the part left out (the lesson's point, then a telling particle, a whole ending, nothing in a set phrase), a part typed as said (wa, o, e) and one that fits too; a finished lesson's sentences five a day in order, counted as due on the home page; what was heard checked by its sounds, the part checked, a sentence paused and started again with both its cards; a deck made before them upgraded with its paused cards |
 | `tests/test_reply_voice.py` | 8 | Sensei's bilingual voice with a stand-in Gemini: the reply as it is read, first paragraph alone, long ones cut between sentences; recordings read twice or cut refused; parts recorded once and kept; the text alone sent (no instruction to be read out); after a refusal not asked again for a while; without a key the app's voices; on the website Plus only, counted as `listen`, priced as speech |
 | `tests/test_annex.py` | 4 | This annex against the code: every API route, page route and file it names, one version |
 

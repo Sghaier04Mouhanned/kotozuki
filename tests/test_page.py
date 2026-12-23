@@ -40,8 +40,8 @@ class Page(unittest.TestCase):
         self.assertEqual(sizes, ["10", "20", "50", "0"])  # 0: every card due
         start = PAGE.index('id="opt-review-what"')
         parts = re.findall(r'<option value="(\w+)">', PAGE[start:PAGE.index("</select>", start)])
-        self.assertEqual(parts, ["all", "kana", "words", "N5", "N4", "N3", "N2", "N1", "mistakes", "kanji"])
-        for path in ("/api/deck/suspend", "/api/deck/reset", "api.patch(`/api/vocab/", "api.patch(`/api/mistakes/"):
+        self.assertEqual(parts, ["all", "kana", "words", "N5", "N4", "N3", "N2", "N1", "mistakes", "sentences", "kanji"])
+        for path in ("/api/deck/suspend", "/api/deck/reset", "/api/deck/check-blank", "/api/sentences", "api.patch(`/api/vocab/", "api.patch(`/api/mistakes/"):
             self.assertIn(path, SCRIPT)
         self.assertIn('prefs.get("review.size", 20)', SCRIPT)
         self.assertEqual(SCRIPT.count('answered("'), 4)  # kana, saved words and mistakes, kanji, a drawn kanji
