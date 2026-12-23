@@ -29,23 +29,63 @@ function showLevel(progress) {
   const f = total ? done / total : 0;
   levelShown = true;
   $("#side-level").hidden = false;
-  // It waxes from the phase last seen in this browser to today's.
+  // It waxes from the phase last seen in this browser to today's. A level finished since then
+  // (the page has moved on to the next one) first fills to its full moon, then the next one rises.
   const seen = prefs.get("moon.seen", null);
-  const from = seen?.level === level && seen.f < f ? seen.f : f;
+  const before = seen && progress.lessons[seen.level];
+  const finished = seen && seen.level !== level && seen.f < 1 && before?.total && before.done >= before.total;
   prefs.set("moon.seen", { level, f });
+  if (finished) {
+    moonFilling = true;  // the sidebar's moon is everywhere: a plain timer, not one a page change clears
+    drawMoon(seen.level, before.done, before.total, seen.f, () => setTimeout(() => {
+      moonFilling = false;
+      drawMoon(level, done, total, 0);
+    }, 2400));
+  } else if (!moonFilling) {
+    drawMoon(level, done, total, seen?.level === level && seen.f < f ? seen.f : f);
+  }
+  return level;
+}
+
+let moonFilling = false;  // a finished level's full moon is being shown: the next one waits
+
+// One level's moon (sidebar and Today) and its words, waxing from the fraction `from`; a moon that
+// becomes full on the way gets its halo (fullMoon), then `then` runs.
+function drawMoon(level, done, total, from, then = null) {
+  const f = total ? done / total : 0;
   tween(from === f ? 0 : 1100, e => {
     const now = from + (f - from) * e;
     $("#side-moon").setAttribute("d", moonPath(24, 24, 20, now));
     $("#moon-lit").setAttribute("d", moonPath(100, 100, 62, now));
+    if (e === 1) {
+      if (f >= 1 && from < 1) fullMoon();
+      then?.();
+    }
   });
   $("#side-level-name").textContent = `JLPT ${level}`;
   $("#side-level-sub").textContent = `${done} of ${total} lessons`;
   $("#moon-caption").textContent = f >= 1 ? `Your ${level} moon is full: every lesson done`
     : `Your ${level} moon · ${Math.round(f * 100)}% full. It grows with every lesson you finish.`;
-  return level;
 }
 
 async function refreshLevel() { showLevel(await api.get("/api/progress")); }
+
+// A level's moon has just become full (every lesson done): a halo spreads from it, and on Today
+// a few petals fall.
+function fullMoon() {
+  for (const lit of [$("#side-moon"), $("#moon-lit")]) {
+    const svg = lit.ownerSVGElement;
+    if (!svg?.getClientRects().length) continue;
+    const halo = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    for (const [k, v] of Object.entries({ class: "moon-halo", cx: lit === $("#side-moon") ? 24 : 100,
+      cy: lit === $("#side-moon") ? 24 : 100, r: lit === $("#side-moon") ? 20 : 62 })) halo.setAttribute(k, v);
+    svg.append(halo);
+    anim(halo, motionOK() ? [{ transform: "scale(1)", opacity: .8 }, { transform: "scale(1.45)", opacity: 0 }]
+      : [{ opacity: .8 }, { opacity: 0 }], { duration: 1600, delay: 150, easing: "ease-out", fill: "both" })
+      .finished.then(() => halo.remove());
+  }
+  if (!$("#view-home").hidden) petalsOn($(".today-hero"), 12);
+}
 
 const WEEKDAYS_JA = "日月火水木金土";
 
@@ -152,6 +192,15 @@ async function renderPlan() {
   const { steps } = plan;
   const done = steps.filter(s => s.done).length;
   const next = steps.find(s => !s.done);
+  // What was done since Today was last shown (today): its tick is drawn in ink, and the whole
+  // plan done gets a 済 seal stamped.
+  const fresh = newSince("plan.seen", [...steps.filter(s => s.done).map(s => s.id), ...(plan.complete ? ["complete"] : [])],
+    new Date().toDateString());
+  const tick = s => {
+    const node = el("span", { class: `plan-check${fresh.has(s.id) ? " fresh" : ""}`, "aria-hidden": "true" }, s.done ? icon("check") : "");
+    node.querySelector("path")?.setAttribute("pathLength", "1");
+    return node;
+  };
 
   if (next) {
     $("#hero-primary").href = next.href;
@@ -175,13 +224,14 @@ async function renderPlan() {
       el("li", {},
         el("a", { class: `plan-step${s.done ? " done" : ""}${s === next ? " next" : ""}`, href: s.href,
           onclick: () => PLAN_PREFS[s.id]?.(s) },
-          el("span", { class: "plan-check", "aria-hidden": "true" }, s.done ? "✓" : ""),
+          tick(s),
           el("span", {},
             el("div", { class: "plan-title" }, s.title, s.jp && el("span", { class: "jp", lang: "ja" }, s.jp)),
             el("div", { class: "plan-detail" }, s.detail)),
           el("span", { class: "plan-time" }, s.done ? "Done" : s.minutes ? `~${s.minutes} min` : ""))))),
     plan.complete
       ? el("div", { class: "plan-done", role: "status" },
+          sealMark("済", "Done", fresh.has("complete")),
           el("strong", {}, "Done for today. お疲れさまでした！"),
           streak && el("span", {}, streak))
       : el("p", { class: "hint" },

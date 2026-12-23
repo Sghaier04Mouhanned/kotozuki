@@ -158,11 +158,54 @@ function stampSeal(field) {
   seal.style.left = `${field.offsetLeft + field.offsetWidth - 26}px`;
   seal.style.top = `${field.offsetTop - 20}px`;
   field.after(seal);
-  if (!motionOK()) return anim(seal, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
-  anim(seal, [
+  stamp(seal);
+}
+
+// A seal pressed down onto the page: it comes from above, lands a little crooked and settles.
+function stamp(node, delay = 0) {
+  if (!motionOK()) return anim(node, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay });
+  return anim(node, [
     { opacity: 0, transform: "rotate(-14deg) scale(1.7)" },
     { opacity: 1, transform: "rotate(-8deg) scale(.9)", offset: .7 },
-    { opacity: 1, transform: "rotate(-8deg) scale(1)" }], { duration: 320, easing: "cubic-bezier(.3,.1,.3,1)" });
+    { opacity: 1, transform: "rotate(-8deg) scale(1)" }], { duration: 320, delay, easing: "cubic-bezier(.3,.1,.3,1)" });
+}
+
+// A small red seal on finished work, e.g. 済 ("done"); stamped when `fresh`.
+function sealMark(char, label, fresh = false) {
+  const seal = el("span", { class: "seal-mark", lang: "ja", role: "img", "aria-label": label, title: label }, char);
+  if (fresh) stamp(seal, 250);
+  return seal;
+}
+
+// Which of `ids` are new since this browser last looked within `scope` (a day, say): none the
+// first time it ever looks, all of them when the scope has changed. Remembers them all.
+function newSince(key, ids, scope = "") {
+  const seen = prefs.get(key, null);
+  prefs.set(key, { scope, ids });
+  if (!seen) return new Set();
+  const before = seen.scope === scope ? seen.ids || [] : [];
+  return new Set(ids.filter(id => !before.includes(id)));
+}
+
+// A word just saved flies along an arc into the Notebook (the sidebar's or the bottom bar's link),
+// which nods as it lands.
+function flyToNotebook(from, text) {
+  const target = document.querySelector('.side-nav a[data-section="notebook"]');
+  if (!target?.offsetWidth) return;
+  const nod = () => anim(target.querySelector("svg"), motionOK()
+    ? [{ transform: "none" }, { transform: "translateY(-3px) scale(1.18)" }, { transform: "none" }]
+    : [{ opacity: .4 }, { opacity: 1 }], { duration: 360 });
+  if (!motionOK()) return nod();
+  const a = from.getBoundingClientRect(), b = target.getBoundingClientRect();
+  const x = a.left + a.width / 2, y = a.top + a.height / 2;
+  const dx = b.left + b.width / 2 - x, dy = b.top + b.height / 2 - y;
+  const word = el("span", { class: "fly-word", lang: "ja", "aria-hidden": "true", style: `left:${x}px;top:${y}px` }, text);
+  document.body.append(word);
+  anim(word, [
+    { transform: "translate(-50%, -50%) scale(1)", opacity: 1 },
+    { transform: `translate(calc(-50% + ${dx * .45}px), calc(-50% + ${dy * .45 - 70}px)) scale(.9)`, opacity: 1, offset: .5 },
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.35)`, opacity: .15 }],
+    { duration: 700, easing: "cubic-bezier(.45,0,.55,1)", fill: "forwards" }).finished.then(() => { word.remove(); nod(); });
 }
 
 // A hanamaru (花丸), the flower a Japanese teacher draws round perfect work: a spiral, then a ring of

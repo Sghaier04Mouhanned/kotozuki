@@ -181,6 +181,7 @@ async function openWordPopup(span, seg, next) {
         try {
           await api.post("/api/vocab", { entry_id: entry.id, word: main });
           save.textContent = "Saved ✓";
+          flyToNotebook(save, main);
           refreshBadge();
         } catch (err) {
           save.disabled = false;

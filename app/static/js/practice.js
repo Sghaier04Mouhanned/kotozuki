@@ -332,6 +332,8 @@ async function renderLessons() {
   };
   const level = shownLevel.lessons ||= learnerLevel(lessons);
   const ofLevel = lessons.filter(l => l.level === level);
+  // A finished lesson carries a 済 seal, stamped on the first time it's shown finished.
+  const justDone = newSince("lessons.done", lessons.filter(l => l.status === "done").map(l => l.id));
   body.replaceChildren(
     el("div", { class: "panel-head" },
       el("h2", {}, "JLPT lessons"),
@@ -342,7 +344,8 @@ async function renderLessons() {
       cards: ofLevel.map(l =>
         el("a", { class: `lesson-card${l === next ? " next" : ""}`, href: `#lessons/${l.id}` },
           el("div", { class: "num" }, `${l.level} · Lesson ${l.number}`,
-            l.status !== "new" && el("span", { class: `status-pill ${l.status}` }, l.status === "done" ? "Done ✓" : "In progress")),
+            l.status === "done" ? sealMark("済", "Done", justDone.has(l.id))
+              : l.status !== "new" && el("span", { class: `status-pill ${l.status}` }, "In progress")),
           el("div", { class: "jp", lang: "ja" }, l.jp_title),
           el("div", { class: "title" }, l.title),
           el("div", { class: "goal" }, l.goal))),
