@@ -61,7 +61,7 @@ def plan(conn) -> dict:
     now = time.time()  # after them: they're due from the moment they're added
     due, cards, reviewed = conn.execute(
         """SELECT (SELECT COUNT(*) FROM kana_cards WHERE due_ts <= :now)
-                + (SELECT COUNT(*) FROM deck_cards WHERE due_ts <= :now)
+                + (SELECT COUNT(*) FROM deck_cards WHERE NOT suspended AND due_ts <= :now)
                 + (SELECT COUNT(*) FROM kanji_cards WHERE due_ts <= :now),
                   (SELECT COUNT(*) FROM kana_cards) + (SELECT COUNT(*) FROM deck_cards)
                 + (SELECT COUNT(*) FROM kanji_cards),

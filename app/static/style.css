@@ -1498,6 +1498,17 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .board-list .list-title:hover { color: var(--accent); }
 .list-row .icon-btn { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 1.1rem; padding: .2rem .4rem; }
 .list-row .icon-btn:hover { color: var(--bad); }
+.list-row .icon-btn.care:hover { color: var(--accent); }
+.list-tools { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.list-row.suspended .list-title, .list-row.suspended .fix, .list-row.suspended .list-sub { opacity: .55; }
+.paused-tag { margin-left: .5rem; padding: 0 .45rem; border: 1px solid var(--border-strong); border-radius: 999px;
+  font-size: .75rem; color: var(--muted); opacity: 1; }
+.edit-row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .35rem; }
+.edit-field { flex: 1 1 12rem; min-width: 0; font: inherit; font-size: .95rem; padding: .4rem .6rem; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--deep); color: var(--text); }
+.card-tools { display: flex; justify-content: center; margin-top: .75rem; }
+.card-tools .btn { font-size: .85rem; }
+@media (max-width: 640px) { .list-tools .icon-btn { padding: .2rem .25rem; } }
 .fix { font-family: var(--jp); }
 .fix .old { color: var(--bad); text-decoration: line-through; text-decoration-thickness: 1px; }
 .fix .new { color: var(--ok); }

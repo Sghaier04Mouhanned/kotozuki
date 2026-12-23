@@ -151,5 +151,88 @@ class Undo(unittest.TestCase):
         self.assertEqual(set(json.loads(srs.snapshot(kana_before))), {"state", "stability", "due_ts", "fsrs"})
 
 
+class CardCare(unittest.TestCase):
+    def test_a_words_meaning_and_a_correction_can_be_edited_without_touching_their_schedule(self):
+        c = client()
+        chat_id = c.post("/api/chats").json()["id"]
+        with db.connect() as conn:
+            clear(conn)
+            card_id = add_word(conn, "あめ", reviewed(10, 9))
+            vocab_id = conn.execute("SELECT ref_id FROM deck_cards WHERE id = ?", (card_id,)).fetchone()[0]
+            deck_api.save_mistakes(conn, chat_id, [{"wrong": "寒いでした", "correct": "寒いだった", "note": "wrong fix"}])
+            mistake_id = conn.execute("SELECT id FROM mistakes").fetchone()[0]
+            before = dict(conn.execute("SELECT due_ts, fsrs FROM deck_cards WHERE id = ?", (card_id,)).fetchone())
+        self.assertEqual(c.patch(f"/api/vocab/{vocab_id}", json={"meaning": "  rain  "}).json()["meaning"], "rain")
+        self.assertEqual(c.patch(f"/api/vocab/{vocab_id}", json={"meaning": " "}).status_code, 422)
+        self.assertEqual(c.patch("/api/vocab/99999", json={"meaning": "x"}).status_code, 404)
+        # Sensei's version put right (a teacher's), and a "fix" that is what you wrote refused
+        self.assertEqual(c.patch(f"/api/mistakes/{mistake_id}", json={"correct": "寒かったです", "note": ""}).status_code, 200)
+        self.assertEqual(c.patch(f"/api/mistakes/{mistake_id}", json={"correct": "寒いでした。"}).status_code, 422)
+        with db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT meaning FROM vocab WHERE id = ?", (vocab_id,)).fetchone()[0], "rain")
+            self.assertEqual(tuple(conn.execute("SELECT correct, note FROM mistakes").fetchone()), ("寒かったです", ""))
+            self.assertEqual(dict(conn.execute("SELECT due_ts, fsrs FROM deck_cards WHERE id = ?", (card_id,)).fetchone()), before)
+
+    def test_a_paused_word_never_comes_up_both_ways_until_resumed_as_it_was(self):
+        c = client()
+        with db.connect() as conn:
+            clear(conn)
+            card_id = add_word(conn, "あめ", reviewed(10, 9))
+            vocab_id = conn.execute("SELECT ref_id FROM deck_cards WHERE id = ?", (card_id,)).fetchone()[0]
+        self.assertEqual(len(c.get("/api/deck/review").json()["cards"]), 2)  # its meaning, and the word from its meaning
+        with db.connect() as conn:
+            before = [dict(r) for r in conn.execute("SELECT id, due_ts, fsrs FROM deck_cards ORDER BY id")]
+        self.assertEqual(c.post("/api/deck/suspend", json={"card_id": card_id}).json(), {"cards": 2, "suspended": True})
+        review = c.get("/api/deck/review").json()
+        self.assertEqual((review["cards"], review["due_count"], review["next_due"]), ([], 0, None))
+        self.assertEqual(c.get("/api/kana/stats").json()["due_count"], 0)
+        self.assertTrue(next(w for w in c.get("/api/vocab").json()["words"] if w["id"] == vocab_id)["suspended"])
+        c.post("/api/deck/suspend", json={"card_id": card_id, "suspended": False})
+        with db.connect() as conn:
+            self.assertEqual([dict(r) for r in conn.execute("SELECT id, due_ts, fsrs FROM deck_cards ORDER BY id")], before)
+        self.assertEqual(c.get("/api/deck/review").json()["due_count"], 2)
+        self.assertEqual(c.post("/api/deck/suspend", json={"card_id": 99999}).status_code, 404)
+
+    def test_a_word_started_again_is_a_new_card_without_its_recall_card(self):
+        c = client()
+        with db.connect() as conn:
+            clear(conn)
+            card_id = add_word(conn, "あめ", reviewed(10, 9))
+        c.get("/api/deck/review")  # starts its recall card
+        answer = c.post("/api/deck/review", json={"card_id": card_id, "rating": "good"}).json()
+        c.post("/api/deck/suspend", json={"card_id": card_id})
+        c.post("/api/deck/reset", json={"card_id": card_id})
+        with db.connect() as conn:
+            self.assertEqual([tuple(r) for r in conn.execute("SELECT kind, state, suspended FROM deck_cards")],
+                             [("vocab", int(State.Learning), 0)])
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM deck_reviews WHERE card_id = ?", (card_id,)).fetchone()[0], 1)
+        cards = c.get("/api/deck/review").json()["cards"]
+        self.assertEqual([card["id"] for card in cards], [card_id])  # due now
+        # the answer from before can't be undone over the fresh start
+        self.assertEqual(c.post("/api/review/undo", json={"kind": "deck", "review_id": answer["review_id"]}).status_code, 409)
+
+
+class Filters(unittest.TestCase):
+    def test_words_corrections_or_one_levels_words_alone(self):
+        c = client()
+        chat_id = c.post("/api/chats").json()["id"]
+        with db.connect() as conn:
+            clear(conn)
+            rain = add_word(conn, "あめ", reviewed(2, 9), stability=2.0)
+            umbrella = add_word(conn, "かさ", reviewed(2, 9), stability=2.0)
+            deck_api.save_mistakes(conn, chat_id, [{"wrong": "寒いでした", "correct": "寒かったです", "note": ""}])
+        levels = {"あめ": {"level": "N5"}, "かさ": {"level": "N4"}}
+        with mock.patch.object(deck_api, "_level", side_effect=lambda r: levels.get(r["word"], {}).get("level")):
+            kinds = lambda query: [card["kind"] for card in c.get(f"/api/deck/review{query}").json()["cards"]]  # noqa: E731
+            self.assertEqual(sorted(kinds("")), ["mistake", "vocab", "vocab"])
+            self.assertEqual(kinds("?only=words"), ["vocab", "vocab"])
+            self.assertEqual(kinds("?only=mistakes"), ["mistake"])
+            n5 = c.get("/api/deck/review?only=words&level=N5").json()
+            self.assertEqual(([card["id"] for card in n5["cards"]], n5["due_count"]), ([rain], 1))
+            self.assertEqual([card["id"] for card in c.get("/api/deck/review?level=N4").json()["cards"]], [umbrella])
+        self.assertEqual(c.get("/api/deck/review?only=kana").status_code, 400)
+        self.assertEqual(c.get("/api/deck/review?level=N6").status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()

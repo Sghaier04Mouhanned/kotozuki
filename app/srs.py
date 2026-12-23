@@ -37,9 +37,10 @@ def retrievability(card_json: str, now: datetime | None = None) -> float:
 def most_remembered_first(rows: list, limit: int) -> list:
     """Due cards in the order to review them: the likeliest to be remembered first, so after days
     away the cards still almost known are saved before they slip too (in the simulations of FSRS's
-    author, oldest-due first was among the worst orders for a backlog), and new cards come last."""
+    author, oldest-due first was among the worst orders for a backlog), and new cards come last, in
+    the order they were added (as are any other ties)."""
     now = datetime.now(timezone.utc)
-    return sorted(rows, key=lambda r: -retrievability(r["fsrs"], now))[:limit]
+    return sorted(rows, key=lambda r: (-retrievability(r["fsrs"], now), r["id"]))[:limit]
 
 
 def snapshot(row) -> str:

@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS deck_cards (
     due_ts      REAL    NOT NULL,
     fsrs        TEXT    NOT NULL,
     created_at  REAL    NOT NULL,
+    suspended   INTEGER NOT NULL DEFAULT 0,  -- 1: paused by the learner, never due
     UNIQUE (kind, ref_id)
 );
 CREATE INDEX IF NOT EXISTS idx_deck_cards_due ON deck_cards (due_ts);
@@ -226,6 +227,7 @@ MIGRATIONS = [
     ("kana_reviews", "before", "TEXT"),
     ("deck_reviews", "before", "TEXT"),
     ("kanji_reviews", "before", "TEXT"),
+    ("deck_cards", "suspended", "INTEGER NOT NULL DEFAULT 0"),  # a word or correction paused by the learner
 ]
 
 

@@ -99,6 +99,7 @@ const api = {
   get: path => request("GET", path),
   post: (path, body) => request("POST", path, body),
   put: (path, body) => request("PUT", path, body),
+  patch: (path, body) => request("PATCH", path, body),
   delete: path => request("DELETE", path),
 };
 
@@ -1405,6 +1406,18 @@ async function renderReview() {
   if (!sizeSelect.value) { size = 20; sizeSelect.value = "20"; }
   sizeSelect.onchange = () => { size = Number(sizeSelect.value); prefs.set("review.size", size); };
   const sessionOver = () => size > 0 && session.reviewed >= size;
+  // What to review: everything due, or one part (kana, saved words, one JLPT level's words, corrections, kanji).
+  const whatSelect = $("#opt-review-what");
+  let what = prefs.get("review.what", "all");
+  whatSelect.value = what;
+  if (!whatSelect.value) { what = "all"; whatSelect.value = "all"; }
+  whatSelect.onchange = () => {
+    what = whatSelect.value;
+    prefs.set("review.what", what);
+    dropCardKeys();
+    document.body.classList.add("focus-mode");
+    loadBatch().catch(showError);
+  };
 
   // missed: the cards answered wrong this session, listed at the end ({key, ask, answer, say}).
   // last: the last answer, which can be taken back ({kind, reviewId, show, correct, missKey}).
@@ -1462,12 +1475,17 @@ async function renderReview() {
   // Kana first (quick, typed), then saved words and mistakes (self-graded).
   // Order: kana, then saved words and mistakes, then kanji.
   async function loadBatch() {
+    const level = /^N\d$/.test(what) ? what : null;
+    const only = level || what === "words" ? "words" : what === "mistakes" ? "mistakes" : null;
+    const none = { cards: [], due_count: 0, next_due: null };
     const [kanaData, deckData, kanjiData] = await Promise.all([
-      api.get("/api/kana/review"), api.get("/api/deck/review"),
-      api.get("/api/kanji/review").catch(() => ({ cards: [], due_count: 0, next_due: null })),
+      what === "all" || what === "kana" ? api.get("/api/kana/review") : none,
+      what === "all" || only ? api.get(`/api/deck/review${only ? `?only=${only}` : ""}${level ? `&level=${level}` : ""}`) : none,
+      what === "all" || what === "kanji" ? api.get("/api/kanji/review").catch(() => none) : none,
     ]);
     const total = kanaData.due_count + deckData.due_count + kanjiData.due_count;
-    updateBadge(total);
+    if (what === "all") updateBadge(total);
+    else refreshBadge();  // the badge counts everything due, not only the part being reviewed
     if (total && sessionOver()) return finished(null, total);
     if (kanaData.cards.length) return showCard(kanaData.cards, 0, total);
     if (deckData.cards.length) return showDeckCard(deckData.cards, 0, deckData.due_count + kanjiData.due_count);
@@ -1774,7 +1792,21 @@ async function renderReview() {
       later(() => attempt.focus(), 0);
     }
 
-    body.replaceChildren(sessionBar(remaining), stage);
+    // Pause it from here (a word: both ways); the Notebook resumes it.
+    async function pause() {
+      setKeys(null);
+      await api.post("/api/deck/suspend", { card_id: card.id, suspended: true });
+      const same = c => card.kind === "mistake" ? c.id === card.id
+        : c.kind !== "mistake" && c.word === card.word && c.reading === card.reading;
+      const rest = cards.slice(idx + 1).filter(c => !same(c));
+      toast(`Paused: ${card.kind === "mistake" ? "this correction" : card.word} won't come up. Resume it in your Notebook.`);
+      showDeckCard([...cards.slice(0, idx + 1), ...rest], idx + 1, dueCount - (cards.length - idx - 1 - rest.length));
+    }
+    const tools = el("div", { class: "card-tools" },
+      el("button", { class: "btn btn-ghost", type: "button", onclick: () => pause().catch(showError),
+        title: "It stops coming up in your reviews; resume it in your Notebook" },
+        card.kind === "mistake" ? "Stop reviewing this correction" : "Stop reviewing this word"));
+    body.replaceChildren(sessionBar(remaining), stage, tools);
   }
 
   function showCard(cards, idx, dueCount) {
@@ -1870,10 +1902,15 @@ async function renderReview() {
       `Keep going: ${size > 0 ? Math.min(size, moreDue) : moreDue} more`) : "";
     const undo = session.last ? el("button", { class: "btn btn-ghost", type: "button", onclick: undoLast },
       "↶ Undo the last answer") : "";
+    // Reviewing one part only: the rest may be due.
+    const everything = what !== "all" && !moreDue ? el("button", { class: "btn btn-primary", type: "button",
+      onclick: () => { whatSelect.value = "all"; whatSelect.onchange(); } }, "Review everything due") : "";
     body.replaceChildren(el("div", { class: "empty" },
       bigMark(session.reviewed ? "full" : "tea"),
-      el("h2", {}, moreDue ? "Session done" : session.reviewed ? "Review complete!" : "Nothing to review right now"),
-      session.reviewed && el("div", { class: "summary" },
+      el("h2", {}, moreDue ? "Session done" : session.reviewed ? "Review complete!"
+        : what !== "all" ? `Nothing to review in “${whatSelect.selectedOptions[0].textContent}” right now`
+        : "Nothing to review right now"),
+      session.reviewed > 0 && el("div", { class: "summary" },
         el("div", {}, el("strong", {}, session.reviewed), "reviewed"),
         el("div", {}, el("strong", {}, `${pct}%`), "correct"),
         el("div", {}, el("strong", {}, missed.length), "missed"),
@@ -1886,14 +1923,16 @@ async function renderReview() {
           m.say ? speakButton(m.say) : ""))),
         el("p", { class: "muted" }, "They come back soon in your reviews. Going over them now doesn't change that.")) : "",
       el("p", {}, moreDue ? `${moreDue} more card${moreDue === 1 ? " is" : "s are"} due. Stop here or keep going: they wait for you.`
-        : nextDue ? `Next review ${timeUntil(nextDue)}.` : "Learn some kana to fill your review queue."),
-      moreDue ? "" : ahead,
+        : nextDue ? `Next review ${timeUntil(nextDue)}.`
+        : what !== "all" ? "None of your cards are in this part yet." : "Learn some kana to fill your review queue."),
+      moreDue || what !== "all" ? "" : ahead,  // the next 24 hours: every part
       el("div", { class: "btn-row" },
         more,
+        everything,
         back,
         missed.length ? el("button", { class: `btn${moreDue ? "" : " btn-primary"}`, type: "button", onclick: () => goOver(0, nextDue, moreDue) },
           "Go over the missed ones") : "",
-        moreDue ? "" : el("a", { class: `btn${missed.length ? "" : " btn-primary"}`, href: "#learn" }, "Learn new kana"),
+        moreDue ? "" : el("a", { class: `btn${missed.length || everything ? "" : " btn-primary"}`, href: "#learn" }, "Learn new kana"),
         moreDue ? "" : el("a", { class: "btn", href: "#practice" }, "Free practice"),
         undo,
       ),
@@ -4715,10 +4754,42 @@ async function renderNotebook() {
   });
   const body = $("#notebook-body");
   const statusDot = status => el("i", { class: `dot ${status}`, title: status });
+  // Card care: pause or resume (it keeps its schedule), start again from the beginning.
+  const care = (item, label) => !item.card_id ? [] : [
+    el("button", { class: "icon-btn care", type: "button",
+      title: item.suspended ? "Resume: back in your reviews" : "Pause: stop reviewing it for now",
+      "aria-label": item.suspended ? `Resume ${label}` : `Pause ${label}`,
+      onclick: async () => {
+        await api.post("/api/deck/suspend", { card_id: item.card_id, suspended: !item.suspended });
+        renderNotebook();
+      } }, icon(item.suspended ? "play" : "pause")),
+    el("button", { class: "icon-btn care", type: "button", title: "Start again: learn it from the beginning",
+      "aria-label": `Start ${label} again`,
+      onclick: async () => {
+        if (!confirm(`Start ${label} again from the beginning? It comes back in your next review as a new card.`)) return;
+        await api.post("/api/deck/reset", { card_id: item.card_id });
+        renderNotebook();
+      } }, icon("replay")),
+  ];
+  const pausedTag = item => item.suspended ? el("span", { class: "paused-tag" }, "paused") : "";
+  // Edit in place: Enter or Save keeps it, Esc or Cancel leaves it as it was.
+  function editIn(main, fields, save) {
+    const done = () => save().then(renderNotebook).catch(showError);
+    for (const f of fields) f.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); done(); }
+      if (e.key === "Escape") renderNotebook();
+    });
+    main.append(el("div", { class: "edit-row" }, ...fields,
+      el("button", { class: "btn btn-primary", type: "button", onclick: done }, "Save"),
+      el("button", { class: "btn btn-ghost", type: "button", onclick: () => renderNotebook() }, "Cancel")));
+    fields[0].focus();
+    fields[0].select();
+  }
 
   if (tab === "words") {
     const { words } = await api.get("/api/vocab");
-    $("#notebook-hint").textContent = `${words.length} saved · click words in your chats with Sensei to add more`;
+    const paused = words.filter(w => w.suspended).length;
+    $("#notebook-hint").textContent = `${words.length} saved${paused ? ` (${paused} paused)` : ""} · click words in your chats with Sensei to add more`;
     if (!words.length) {
       body.replaceChildren(el("div", { class: "empty" },
         bigMark("book"),
@@ -4726,20 +4797,30 @@ async function renderNotebook() {
         el("div", { class: "btn-row" }, el("a", { class: "btn btn-primary", href: "#tutor" }, "Talk to Sensei"))));
       return;
     }
-    body.replaceChildren(el("div", { class: "list" }, words.map(w =>
-      el("div", { class: "list-row" },
+    body.replaceChildren(el("div", { class: "list" }, words.map(w => {
+      const sub = el("div", { class: "list-sub" }, w.meaning, pausedTag(w));
+      const main = el("div", { class: "list-main" },
+        el("div", { class: "list-title", lang: "ja" }, w.word, w.reading !== w.word && el("small", {}, w.reading)), sub);
+      const edit = () => {
+        sub.remove();
+        const meaning = el("input", { class: "edit-field", value: w.meaning, maxlength: 300, "aria-label": `Meaning of ${w.word}` });
+        editIn(main, [meaning], () => api.patch(`/api/vocab/${w.id}`, { meaning: meaning.value }));
+      };
+      return el("div", { class: `list-row${w.suspended ? " suspended" : ""}` },
         statusDot(w.status),
-        el("div", { class: "list-main" },
-          el("div", { class: "list-title", lang: "ja" }, w.word, w.reading !== w.word && el("small", {}, w.reading)),
-          el("div", { class: "list-sub" }, w.meaning)),
-        el("div", {},
+        main,
+        el("div", { class: "list-tools" },
           speakButton(w.reading),
+          el("button", { class: "icon-btn care", type: "button", title: "Edit the meaning", "aria-label": `Edit the meaning of ${w.word}`,
+            onclick: edit }, icon("pen")),
+          ...care(w, w.word),
           el("button", { class: "icon-btn", type: "button", title: "Remove word", "aria-label": "Remove word",
             onclick: async () => {
               if (!confirm(`Remove ${w.word} from your words? Its review history is deleted too.`)) return;
               await api.delete(`/api/vocab/${w.id}`);
               renderNotebook();
-            } }, icon("trash")))))));
+            } }, icon("trash"))));
+    })));
   } else if (tab === "boards") {
     const { boards } = await api.get("/api/boards");
     $("#notebook-hint").textContent = `${boards.length} saved · Save a board on Sensei's whiteboard to keep it here`;
@@ -4771,18 +4852,35 @@ async function renderNotebook() {
         el("p", {}, "No mistakes logged yet. Try writing Japanese to Sensei; corrections land here and in your reviews.")));
       return;
     }
-    body.replaceChildren(el("div", { class: "list" }, mistakes.map(m =>
-      el("div", { class: "list-row" },
+    body.replaceChildren(el("div", { class: "list" }, mistakes.map(m => {
+      const fix = el("div", { class: "fix" }, el("span", { class: "old" }, m.wrong), " → ", el("span", { class: "new" }, m.correct));
+      const sub = el("div", { class: "list-sub" }, m.note, pausedTag(m));
+      const main = el("div", { class: "list-main" }, fix, sub);
+      // Sensei can be wrong: a teacher or a native speaker may give a better version.
+      const edit = () => {
+        fix.replaceChildren(el("span", { class: "old" }, m.wrong), " →");
+        sub.remove();
+        const correct = el("input", { class: "edit-field", value: m.correct, maxlength: 300, lang: "ja",
+          "aria-label": "The corrected version" });
+        const note = el("input", { class: "edit-field", value: m.note || "", maxlength: 500, placeholder: "Note (optional)",
+          "aria-label": "Note" });
+        editIn(main, [correct, note], () => api.patch(`/api/mistakes/${m.id}`, { correct: correct.value, note: note.value }));
+      };
+      return el("div", { class: `list-row${m.suspended ? " suspended" : ""}` },
         statusDot(m.status),
-        el("div", { class: "list-main" },
-          el("div", { class: "fix" }, el("span", { class: "old" }, m.wrong), " → ", el("span", { class: "new" }, m.correct)),
-          m.note && el("div", { class: "list-sub" }, m.note)),
-        el("button", { class: "icon-btn", type: "button", title: "Remove", "aria-label": "Remove mistake",
-          onclick: async () => {
-            if (!confirm("Remove this mistake? Its review history is deleted too.")) return;
-            await api.delete(`/api/mistakes/${m.id}`);
-            renderNotebook();
-          } }, icon("trash"))))));
+        main,
+        el("div", { class: "list-tools" },
+          speakButton(m.correct),
+          el("button", { class: "icon-btn care", type: "button", title: "Edit the correction", "aria-label": "Edit the correction",
+            onclick: edit }, icon("pen")),
+          ...care(m, "this correction"),
+          el("button", { class: "icon-btn", type: "button", title: "Remove", "aria-label": "Remove mistake",
+            onclick: async () => {
+              if (!confirm("Remove this mistake? Its review history is deleted too.")) return;
+              await api.delete(`/api/mistakes/${m.id}`);
+              renderNotebook();
+            } }, icon("trash"))));
+    })));
   }
 }
 

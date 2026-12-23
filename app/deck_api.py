@@ -90,11 +90,12 @@ def save_word(body: SaveWord):
 def list_vocab():
     with connect() as conn:
         rows = conn.execute(
-            """SELECT v.*, c.state, c.stability, c.due_ts FROM vocab v
+            """SELECT v.*, c.id AS card_id, c.state, c.stability, c.due_ts, c.suspended FROM vocab v
                LEFT JOIN deck_cards c ON c.kind = 'vocab' AND c.ref_id = v.id
                ORDER BY v.created_at DESC"""
         ).fetchall()
-    return {"words": [{**dict(r), "status": srs.status(r["state"], r["stability"])} for r in rows]}
+    return {"words": [{**dict(r), "suspended": bool(r["suspended"]), "status": srs.status(r["state"], r["stability"])}
+                      for r in rows]}
 
 
 @router.delete("/vocab/{vocab_id}")
@@ -103,6 +104,23 @@ def delete_vocab(vocab_id: int):
         conn.execute("DELETE FROM deck_cards WHERE kind IN ('vocab', 'recall') AND ref_id = ?", (vocab_id,))
         conn.execute("DELETE FROM vocab WHERE id = ?", (vocab_id,))
     return {"ok": True}
+
+
+class EditWord(BaseModel):
+    meaning: str = Field(max_length=300)
+
+
+@router.patch("/vocab/{vocab_id}")
+def edit_word(vocab_id: int, body: EditWord):
+    """Change a saved word's meaning, as its cards show it (the dictionary's can be long, or not the
+    sense you meant). Its schedule doesn't change."""
+    meaning = " ".join(body.meaning.split())
+    if not meaning:
+        raise HTTPException(422, "the meaning can't be empty")
+    with connect() as conn:
+        if conn.execute("UPDATE vocab SET meaning = ? WHERE id = ?", (meaning, vocab_id)).rowcount == 0:
+            raise HTTPException(404, "word not found")
+    return {"id": vocab_id, "meaning": meaning}
 
 
 # ---------- mistakes ----------
@@ -138,11 +156,12 @@ def save_mistakes(conn, chat_id: int, mistakes: list[dict], message_id: int | No
 def list_mistakes():
     with connect() as conn:
         rows = conn.execute(
-            """SELECT m.*, c.state, c.stability FROM mistakes m
+            """SELECT m.*, c.id AS card_id, c.state, c.stability, c.suspended FROM mistakes m
                LEFT JOIN deck_cards c ON c.kind = 'mistake' AND c.ref_id = m.id
                ORDER BY m.created_at DESC"""
         ).fetchall()
-    return {"mistakes": [{**dict(r), "status": srs.status(r["state"], r["stability"])} for r in rows]}
+    return {"mistakes": [{**dict(r), "suspended": bool(r["suspended"]), "status": srs.status(r["state"], r["stability"])}
+                         for r in rows]}
 
 
 @router.delete("/mistakes/{mistake_id}")
@@ -153,10 +172,32 @@ def delete_mistake(mistake_id: int):
     return {"ok": True}
 
 
+class EditMistake(BaseModel):
+    correct: str = Field(max_length=300)
+    note: str = Field(default="", max_length=500)
+
+
+@router.patch("/mistakes/{mistake_id}")
+def edit_mistake(mistake_id: int, body: EditMistake):
+    """Change Sensei's version of a correction, or its note: Sensei can be wrong, and a teacher or
+    a native speaker may say it better. Its schedule doesn't change."""
+    correct, note = body.correct.strip(), body.note.strip()
+    if not correct:
+        raise HTTPException(422, "the corrected version can't be empty")
+    with connect() as conn:
+        row = conn.execute("SELECT wrong FROM mistakes WHERE id = ?", (mistake_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "mistake not found")
+        if checks.NOT_A_FIX.sub("", correct) == checks.NOT_A_FIX.sub("", row["wrong"]):
+            raise HTTPException(422, "that's what you wrote: if it was right, remove the card instead")
+        conn.execute("UPDATE mistakes SET correct = ?, note = ? WHERE id = ?", (correct, note, mistake_id))
+    return {"id": mistake_id, "correct": correct, "note": note}
+
+
 # ---------- reviews ----------
 
 def due_count(conn, now: float | None = None) -> int:
-    return conn.execute("SELECT COUNT(*) FROM deck_cards WHERE due_ts <= ?",
+    return conn.execute("SELECT COUNT(*) FROM deck_cards WHERE NOT suspended AND due_ts <= ?",
                         (now or time.time(),)).fetchone()[0]
 
 
@@ -180,7 +221,7 @@ def add_recall_cards(conn) -> int:
         return 0
     ready = conn.execute(
         """SELECT c.ref_id FROM deck_cards c JOIN vocab v ON v.id = c.ref_id
-           WHERE c.kind = 'vocab' AND c.state = ? AND c.stability >= ?
+           WHERE c.kind = 'vocab' AND NOT c.suspended AND c.state = ? AND c.stability >= ?
              AND NOT EXISTS (SELECT 1 FROM deck_cards r WHERE r.kind = 'recall' AND r.ref_id = c.ref_id)
            ORDER BY c.created_at, c.id LIMIT ?""",
         (int(srs.State.Review), RECALL_AFTER_DAYS, RECALL_PER_DAY - started)).fetchall()
@@ -189,23 +230,43 @@ def add_recall_cards(conn) -> int:
     return len(ready)
 
 
+# What the Review page may ask for alone: saved words (both ways) or corrections; a JLPT level
+# means that level's words.
+_ONLY = {None: ("vocab", "recall", "mistake"), "words": ("vocab", "recall"), "mistakes": ("mistake",)}
+LEVELS = ("N5", "N4", "N3", "N2", "N1")
+
+
+def _level(r) -> str | None:
+    w = words.match(r["word"], r["reading"], r["entry_id"]) if r["word"] else None
+    return w["level"] if w else None
+
+
 @router.get("/deck/review")
-def deck_review(limit: int = 50):
+def deck_review(limit: int = 50, only: str | None = None, level: str | None = None):
+    """Due word and correction cards, the likeliest to be remembered first; paused ones never.
+    `only=words` or `only=mistakes` asks for one kind, `level=N5` (...N1) for one level's words."""
+    if only not in _ONLY or (level is not None and level not in LEVELS):
+        raise HTTPException(400, f"only is words or mistakes; level one of {list(LEVELS)}")
+    kinds = _ONLY["words" if level else only]
     with connect() as conn:
         add_recall_cards(conn)
         now = time.time()  # after them: they're due from the moment they're added
-        rows = srs.most_remembered_first(conn.execute(
-            """SELECT c.id, c.kind, c.ref_id, c.fsrs,
-                      v.word, v.reading, v.meaning, v.entry_id,
-                      m.wrong, m.correct, m.note
-               FROM deck_cards c
-               LEFT JOIN vocab v ON c.kind IN ('vocab', 'recall') AND v.id = c.ref_id
-               LEFT JOIN mistakes m ON c.kind = 'mistake' AND m.id = c.ref_id
-               WHERE c.due_ts <= ?""",
-            (now,),
-        ).fetchall(), limit)
-        count = due_count(conn, now)
-        next_due = conn.execute("SELECT MIN(due_ts) FROM deck_cards WHERE due_ts > ?", (now,)).fetchone()[0]
+        rows = conn.execute(
+            f"""SELECT c.id, c.kind, c.ref_id, c.fsrs, c.due_ts,
+                       v.word, v.reading, v.meaning, v.entry_id,
+                       m.wrong, m.correct, m.note
+                FROM deck_cards c
+                LEFT JOIN vocab v ON c.kind IN ('vocab', 'recall') AND v.id = c.ref_id
+                LEFT JOIN mistakes m ON c.kind = 'mistake' AND m.id = c.ref_id
+                WHERE NOT c.suspended AND c.kind IN ({','.join('?' * len(kinds))})""",
+            kinds,
+        ).fetchall()
+    if level:
+        rows = [r for r in rows if _level(r) == level]
+    due = [r for r in rows if r["due_ts"] <= now]
+    count = len(due)
+    next_due = min((r["due_ts"] for r in rows if r["due_ts"] > now), default=None)
+    rows = srs.most_remembered_first(due, limit)
 
     cards = []
     for r in rows:
@@ -317,3 +378,53 @@ def undo_review(body: Undo):
     if card_id is None:
         raise HTTPException(409, "this answer can't be undone any more")
     return {"card_id": card_id}
+
+
+# ---------- card care: pause, start again ----------
+
+def _item(conn, card_id: int) -> tuple[str, int]:
+    """What a card reviews: ('vocab', vocab id) for both cards of a word, ('mistake', mistake id)."""
+    row = conn.execute("SELECT kind, ref_id FROM deck_cards WHERE id = ?", (card_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "card not found")
+    return ("mistake" if row["kind"] == "mistake" else "vocab"), row["ref_id"]
+
+
+class Suspend(BaseModel):
+    card_id: int
+    suspended: bool = True
+
+
+@router.post("/deck/suspend")
+def suspend_card(body: Suspend):
+    """Pause a word (both its cards) or a correction: it no longer comes up, until it is resumed with
+    its schedule as it was (due at once if its day has passed meanwhile)."""
+    with connect() as conn:
+        kind, ref_id = _item(conn, body.card_id)
+        kinds = ("vocab", "recall") if kind == "vocab" else ("mistake",)
+        changed = conn.execute(f"UPDATE deck_cards SET suspended = ? WHERE ref_id = ? AND kind IN ({','.join('?' * len(kinds))})",
+                               (int(body.suspended), ref_id, *kinds)).rowcount
+    return {"cards": changed, "suspended": body.suspended}
+
+
+class CardRef(BaseModel):
+    card_id: int
+
+
+@router.post("/deck/reset")
+def reset_card(body: CardRef):
+    """Learn a word or a correction again from the start: a new card, due now, and no longer paused.
+    A word's recall card goes (with its reviews): it starts again once the word is known again.
+    The card's own past reviews stay in the statistics."""
+    new = srs.to_row(srs.new_card())
+    with connect() as conn:
+        kind, ref_id = _item(conn, body.card_id)
+        if kind == "vocab":
+            conn.execute("DELETE FROM deck_cards WHERE kind = 'recall' AND ref_id = ?", (ref_id,))
+        conn.execute("""UPDATE deck_cards SET state = ?, stability = ?, due_ts = ?, fsrs = ?, suspended = 0
+                        WHERE kind = ? AND ref_id = ?""",
+                     (new["state"], new["stability"], new["due_ts"], new["fsrs"], kind, ref_id))
+        # an answer from before can't be undone over it any more
+        conn.execute("""UPDATE deck_reviews SET before = NULL
+                        WHERE card_id IN (SELECT id FROM deck_cards WHERE kind = ? AND ref_id = ?)""", (kind, ref_id))
+    return {"due_ts": new["due_ts"]}

@@ -35,8 +35,14 @@ class Page(unittest.TestCase):
             self.assertIn(f'id="view-{name}"', PAGE, name)
 
     def test_a_review_session_has_a_size_and_the_last_answer_can_be_undone(self):
-        sizes = re.findall(r'<option value="(\d+)">', PAGE[PAGE.index('id="opt-session-size"'):PAGE.index("</select>")])
+        start = PAGE.index('id="opt-session-size"')
+        sizes = re.findall(r'<option value="(\d+)">', PAGE[start:PAGE.index("</select>", start)])
         self.assertEqual(sizes, ["10", "20", "50", "0"])  # 0: every card due
+        start = PAGE.index('id="opt-review-what"')
+        parts = re.findall(r'<option value="(\w+)">', PAGE[start:PAGE.index("</select>", start)])
+        self.assertEqual(parts, ["all", "kana", "words", "N5", "N4", "N3", "N2", "N1", "mistakes", "kanji"])
+        for path in ("/api/deck/suspend", "/api/deck/reset", "api.patch(`/api/vocab/", "api.patch(`/api/mistakes/"):
+            self.assertIn(path, SCRIPT)
         self.assertIn('prefs.get("review.size", 20)', SCRIPT)
         self.assertEqual(SCRIPT.count('answered("'), 4)  # kana, saved words and mistakes, kanji, a drawn kanji
         self.assertIn('api.post("/api/review/undo"', SCRIPT)
