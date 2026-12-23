@@ -1223,6 +1223,13 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .talk-mic:hover { background: var(--btn-hover); }
 .talk-mic.listening { background: var(--bad); box-shadow: 0 0 0 calc(4px + var(--level) * 22px) color-mix(in srgb, var(--bad) 30%, transparent); }
 .talk-mic.busy { opacity: .7; cursor: progress; }
+/* Stop: what Sensei is writing (a reply, a board, a story) can be stopped */
+.talk-mic.stopping { background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); }
+.btn.btn-stop, .composer .btn.btn-stop { background: var(--surface-2); color: var(--text); border-color: var(--border-strong);
+  font-family: var(--ui); }
+.btn.btn-stop:hover { border-color: var(--bad); color: var(--bad); }
+.btn-stop .icon { width: 1em; height: 1em; }
+.msg-stopped .msg-actions { align-items: center; }
 .talk-type { width: min(32rem, 100%); font: inherit; padding: .6rem .8rem; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--deep); color: var(--text); }
 .talk-foot { align-self: flex-end; margin-top: -2.6rem; }
 @media (max-width: 640px) {

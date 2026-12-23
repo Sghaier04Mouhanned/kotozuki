@@ -22,7 +22,8 @@ const BOARD_EXAMPLES = [
 
 // The last board shown in this visit (asked for, a sample or a saved one), kept while the learner
 // looks elsewhere. result: {board, left_off, savedId?}.
-const whiteboard = { question: "", result: null, error: null, pending: null, player: null };
+// abort: the AbortController of the board being asked for, for its Stop button.
+const whiteboard = { question: "", result: null, error: null, pending: null, player: null, abort: null };
 
 // The sample boards (app/board_samples.json): played without asking Sensei; public on the website.
 let boardSamples = null;
@@ -949,7 +950,8 @@ async function renderBoard() {
     frame.replaceChildren(el("section", { class: "board board-empty", "aria-label": "Sensei's whiteboard" },
       el("div", { class: "board-stage" }, content), footer));
   };
-  const waiting = text => emptyBoard(el("div", { class: "board-waiting" }, el("span", { class: "spinner", "aria-hidden": "true" }), text));
+  const waiting = (text, stop = null) => emptyBoard(el("div", { class: "board-waiting" },
+    el("span", { class: "spinner", "aria-hidden": "true" }), text, stop ? stopButton(stop) : ""));
   const welcome = () => emptyBoard(el("div", { class: "board-welcome" },
     el("p", { class: "board-hello" }, locked ? "Watch a sample board, or take the pen." : "Ask me anything, and I'll answer on the board."),
     locked ? "" : el("div", { class: "board-examples" }, BOARD_EXAMPLES.map(q =>
@@ -957,7 +959,7 @@ async function renderBoard() {
 
   // The request outlives the page: a learner who looks elsewhere meanwhile finds the board on return.
   async function shown(text) {
-    waiting(text);
+    waiting(text, () => whiteboard.abort?.abort());
     send.disabled = true;
     await whiteboard.pending;
     if (!frame.isConnected) return;
@@ -966,6 +968,7 @@ async function renderBoard() {
     const err = whiteboard.error;
     if (!err) return showResult(true);
     if (err.signedOut) return welcome();
+    if (err.name === "AbortError") { welcome(); input.focus(); return; }  // stopped: the question stays in the box
     emptyBoard(err.upgrade ? upgradeCard(err.message)
       : el("div", { class: "board-waiting" }, el("p", {}, err.message, " ", el("a", { href: "#tutor" }, "Ask in the chat instead"))));
   }
@@ -975,11 +978,12 @@ async function renderBoard() {
     whiteboard.player?.dispose();
     whiteboard.question = question;
     input.value = question;
-    whiteboard.pending = api.post("/api/board", { question })
+    whiteboard.abort = new AbortController();
+    whiteboard.pending = api.post("/api/board", { question }, { signal: whiteboard.abort.signal })
       .then(r => { whiteboard.result = { ...r, asked: true }; whiteboard.error = null; },
         err => { whiteboard.result = null; whiteboard.error = err; })
       .then(refreshAllowance)
-      .finally(() => { whiteboard.pending = null; });
+      .finally(() => { whiteboard.pending = null; whiteboard.abort = null; });
     shown("Sensei is preparing the board…");
   };
 

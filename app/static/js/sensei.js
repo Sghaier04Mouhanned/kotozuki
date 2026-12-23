@@ -16,7 +16,8 @@ const STARTERS = [
     "Give me a short quiz using only the kana I've learned so far."],
 ];
 
-const tutor = { chatId: prefs.get("chat.current", null), busy: false, bound: false, autoStart: null };
+// abort: the AbortController of the reply being written, for its Stop button.
+const tutor = { chatId: prefs.get("chat.current", null), busy: false, bound: false, autoStart: null, abort: null };
 
 function escapeHtml(s) {
   return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -263,6 +264,7 @@ function bindTutorOnce() {
   }), $("#composer-send"));
   input.addEventListener("input", autosize);
   input.addEventListener("keydown", e => {
+    if (e.key === "Escape" && tutor.busy && !e.isComposing) { e.preventDefault(); tutor.abort?.abort(); return; }
     // isComposing: Enter is confirming a Japanese IME conversion, not sending.
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -271,6 +273,8 @@ function bindTutorOnce() {
   });
   $("#composer").addEventListener("submit", e => {
     e.preventDefault();
+    // The button is Stop while Sensei writes; Enter in the box doesn't stop anything.
+    if (tutor.busy && e.submitter === $("#composer-send")) { tutor.abort?.abort(); return; }
     const text = input.value.trim();
     if (!text || tutor.busy) return;
     input.value = "";
@@ -371,11 +375,35 @@ function errorEl(message) {
           icon("replay"), "Try again"))));
 }
 
+// While Sensei writes, Send becomes Stop (so does Esc in the box).
+function composerBusy(on) {
+  const send = $("#composer-send");
+  send.disabled = false;
+  send.classList.toggle("btn-stop", on);
+  send.replaceChildren(...(on ? [icon("stop"), "Stop"] : ["Send"]));
+  send.title = on ? "Stop Sensei's reply (Esc)" : "";
+}
+
+// A reply the learner stopped: what was written so far stays on screen, but isn't saved.
+function stoppedEl(partial) {
+  const bubble = partial ? el("div", { class: "bubble" }) : "";
+  if (bubble) bubble.innerHTML = renderRich([{ t: partial }]);
+  return el("div", { class: "msg msg-assistant msg-stopped" },
+    el("div", { class: "avatar", lang: "ja" }, "先"),
+    el("div", {}, bubble,
+      el("div", { class: "msg-actions" },
+        el("span", { class: "muted" }, partial ? "You stopped Sensei here. This part isn't saved." : "You stopped Sensei."),
+        el("button", { type: "button", onclick: e => { e.target.closest(".msg").remove(); sendMessage(null); } },
+          icon("replay"), "Ask again"))));
+}
+
 async function sendMessage(text) {
   if (tutor.busy) return;
   tutor.busy = true;
-  $("#composer-send").disabled = true;
+  tutor.abort = new AbortController();
+  composerBusy(true);
   const box = $("#messages");
+  let pending = null, reply = "";
 
   try {
     if (!tutor.chatId) {
@@ -391,13 +419,14 @@ async function sendMessage(text) {
       box.append(userEl);
     }
     const bubble = el("div", { class: "bubble" }, writingMark());
-    const pending = el("div", { class: "msg msg-assistant" },
+    pending = el("div", { class: "msg msg-assistant" },
       el("div", { class: "avatar", lang: "ja" }, "先"), el("div", {}, bubble));
     box.append(pending);
     scrollMessages(true);
 
     const res = await apiFetch(`/api/chats/${tutor.chatId}/messages`, {
       method: "POST",
+      signal: tutor.abort.signal,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content: text }),
     });
@@ -416,7 +445,6 @@ async function sendMessage(text) {
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-    let reply = "";
 
     const handle = event => {
       if (event.type === "user" && userEl) {
@@ -457,11 +485,17 @@ async function sendMessage(text) {
       }
     }
   } catch (err) {
-    box.querySelector(".msg-assistant:last-child .typing")?.closest(".msg")?.remove();
-    box.append(errorEl(`Couldn't reach Sensei: ${err.message}`));
+    if (err.name === "AbortError") {
+      if (pending?.isConnected) pending.replaceWith(stoppedEl(reply));
+      scrollMessages();
+    } else {
+      box.querySelector(".msg-assistant:last-child .typing")?.closest(".msg")?.remove();
+      box.append(errorEl(`Couldn't reach Sensei: ${err.message}`));
+    }
   } finally {
     tutor.busy = false;
-    $("#composer-send").disabled = false;
+    tutor.abort = null;
+    composerBusy(false);
     refreshAllowance().then(() => showAllowance($("#allowance"), "sensei"));
     loadChatList().then(() => {
       const active = $(".chat-item.active span");
@@ -676,6 +710,7 @@ async function renderTalkChat(body, id) {
   const idle = () => {
     mic.className = "talk-mic";
     mic.replaceChildren(icon("mic"));
+    mic.setAttribute("aria-label", "Speak");
     if (allowanceUsedUp("sensei")) return say("Sensei has no more replies for you today.");
     say(talkHears() ? "Tap the mic and speak Japanese. Tap again when you're done."
       : "Speech recognition isn't ready yet: type your answer with Type.");
@@ -720,9 +755,11 @@ async function renderTalkChat(body, id) {
   // One exchange: the learner's line (or none, when Sensei opens or retries), then Sensei's reply.
   async function turn(payload) {
     state.busy = true;
-    mic.className = "talk-mic busy";
-    mic.textContent = "…";
-    say("Sensei is thinking…");
+    // the mic stops Sensei while the reply is being written
+    mic.className = "talk-mic stopping";
+    mic.replaceChildren(icon("stop"));
+    mic.setAttribute("aria-label", "Stop Sensei");
+    say("Sensei is thinking… tap to stop.");
     let userEl = null;
     if (payload.content) { userEl = talkMessageEl({ role: "user", content: payload.content }); log.append(userEl); }
     const bubble = el("div", { class: "bubble" }, writingMark());
@@ -809,7 +846,7 @@ async function renderTalkChat(body, id) {
       }
     } catch (err) {
       if (state.gone) return;
-      failed = `Couldn't reach Sensei: ${err.message}`;
+      failed = err.name === "AbortError" ? "You stopped Sensei." : `Couldn't reach Sensei: ${err.message}`;
     }
     if (failed) {
       queue.stop();
@@ -830,6 +867,7 @@ async function renderTalkChat(body, id) {
     state.speaking = true;
     mic.className = "talk-mic";
     mic.replaceChildren(icon("mic"));
+    mic.setAttribute("aria-label", "Speak");
     say("Sensei is speaking… tap the mic to answer right away.");
     refreshAllowance().then(() => showAllowance(allowanceSlot, "sensei"));
     await queue.finished();
@@ -841,7 +879,7 @@ async function renderTalkChat(body, id) {
 
   mic.addEventListener("click", () => {
     if (state.recording) { state.recording.stop(); return; }
-    if (state.busy) return;
+    if (state.busy) { state.abort?.abort(); return; }
     state.queue?.stop();   // answering while Sensei talks interrupts the voice
     state.queue = null;
     state.speaking = false;

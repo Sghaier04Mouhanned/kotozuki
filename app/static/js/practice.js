@@ -949,14 +949,17 @@ async function renderStory() {
     write.addEventListener("click", async () => {
       write.disabled = true;
       topic.disabled = true;
+      const abort = new AbortController();
       status.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }),
         el("span", {}, `Sensei is writing, then the app checks every word against the ${info.known} you know. ` +
-          "This takes about a minute (a few with a local model)."));
+          "This takes about a minute (a few with a local model)."),
+        stopButton(() => abort.abort()));
       try {
-        const res = await api.post("/api/story", { topic: topic.value.trim() || null });
+        const res = await api.post("/api/story", { topic: topic.value.trim() || null }, { signal: abort.signal });
         location.hash = `#story/${res.id}`;
       } catch (err) {
-        status.replaceChildren(err.upgrade ? upgradeCard(err.message) : el("p", { class: "feedback bad" }, err.message));
+        status.replaceChildren(err.name === "AbortError" ? el("p", { class: "muted" }, "You stopped Sensei: no story was written.")
+          : err.upgrade ? upgradeCard(err.message) : el("p", { class: "feedback bad" }, err.message));
         write.disabled = false;
         topic.disabled = false;
       }

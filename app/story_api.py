@@ -5,10 +5,10 @@ import json
 import random
 import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import config, furigana, limits, llm, story, usage, words
+from . import config, disconnect, furigana, limits, llm, story, usage, words
 from .db import connect, get_setting, set_setting
 from .edition import local_only
 from .lessons_api import add_words
@@ -70,7 +70,8 @@ class NewStory(BaseModel):
 
 
 @router.post("", dependencies=[limits.limit("story"), usage.daily_cap("story")])
-async def new_story(body: NewStory):
+async def new_story(body: NewStory, request: Request):
+    """Stopped from the page (its Stop button), the story stops being written and isn't saved."""
     with connect() as conn:
         info = status(conn)
         if not info["ready"]:
@@ -80,7 +81,7 @@ async def new_story(body: NewStory):
         k = story.known(conn)
         new = story.pick_new_words(level, statuses(conn))
     try:
-        data = await story.write(k, new, level, done, (body.topic or "").strip() or None)
+        data = await disconnect.unless_gone(request, story.write(k, new, level, done, (body.topic or "").strip() or None))
     except llm.LLMError as err:
         raise HTTPException(502, str(err))
     except (ValueError, json.JSONDecodeError) as err:

@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
 
 from . import (account_api, auth_api, backup_api, billing, board_api, chat_api, config, credits_api, deck_api, edition,
                errors, furigana, health_api, kana_api, kanji_api, legal_api, lessons_api, listening_api, logs, missed_api,
@@ -43,15 +44,36 @@ app = FastAPI(title="Kotozuki", lifespan=lifespan, **docs)
 app.add_middleware(edition.LearnerDatabase)
 
 
-@app.middleware("http")
-async def revalidate_ui_files(request, call_next):
-    # Without this, browsers keep running an old copy of the page's script (static/js) after an update.
-    response = await call_next(request)
-    if request.url.path.startswith("/static/fonts/") and request.url.path.endswith(".woff2"):
-        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"  # a font file never changes
-    elif request.url.path in ("/", "/sw.js", "/manifest.webmanifest") or request.url.path.startswith("/static/"):
-        response.headers["Cache-Control"] = "no-cache"
-    return response
+class RevalidateUIFiles:
+    """Without this, browsers keep running an old copy of the page's script (static/js) after an update.
+    A plain ASGI middleware: one made with @app.middleware("http") would hide from the routes that the
+    page has stopped waiting (its Stop button, app/disconnect.py)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        if scope["type"] != "http":
+            value = None
+        elif path.startswith("/static/fonts/") and path.endswith(".woff2"):
+            value = "public, max-age=31536000, immutable"  # a font file never changes
+        elif path in ("/", "/sw.js", "/manifest.webmanifest") or path.startswith("/static/"):
+            value = "no-cache"
+        else:
+            value = None
+        if value is None:
+            await self.app(scope, receive, send)
+            return
+
+        async def sending(message):
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["Cache-Control"] = value
+            await send(message)
+        await self.app(scope, receive, sending)
+
+
+app.add_middleware(RevalidateUIFiles)
 
 
 app.include_router(kana_api.router)

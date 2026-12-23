@@ -203,6 +203,10 @@ function petalsOn(host, count = 8) {
   Promise.all(falling).then(() => layer.remove());
 }
 
+// The Stop button of something Sensei is writing (a reply, a board, a story).
+const stopButton = (onclick, label = "Stop") => el("button", { class: "btn btn-stop", type: "button", onclick,
+  title: "Stop Sensei: nothing more is written" }, icon("stop"), label);
+
 // Sensei is writing: a brush stroke drawn over and over until the first words arrive.
 function writingMark() {
   const mark = el("span", { class: "typing brush", role: "status", "aria-label": "Sensei is writing" });
@@ -220,11 +224,13 @@ async function apiFetch(path, options) {
   return r;
 }
 
-async function request(method, path, body) {
-  const r = await apiFetch(path, body === undefined ? { method } : {
+// signal: an AbortController's, for a request the learner can stop (it then throws an AbortError).
+async function request(method, path, body, signal = undefined) {
+  const r = await apiFetch(path, body === undefined ? { method, signal } : {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
   if (!r.ok) {
     const err = new Error((await r.json().catch(() => ({}))).detail || r.statusText);
@@ -238,7 +244,7 @@ async function request(method, path, body) {
 
 const api = {
   get: path => request("GET", path),
-  post: (path, body) => request("POST", path, body),
+  post: (path, body, { signal } = {}) => request("POST", path, body, signal),
   put: (path, body) => request("PUT", path, body),
   patch: (path, body) => request("PATCH", path, body),
   delete: path => request("DELETE", path),
