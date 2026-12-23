@@ -9,11 +9,16 @@ import asyncio
 
 from fastapi import HTTPException, Request
 
+from . import usage
+
 CHECK_EVERY = 0.5  # seconds between looks at the connection
 
 
 async def unless_gone(request: Request, work):
-    """Await `work` (a coroutine), cancelling it if the page closes the request meanwhile."""
+    """Await `work` (a coroutine), cancelling it if the page closes the request meanwhile. A
+    cancelled job doesn't count toward the learner's daily allowances, even the calls it had
+    finished (a board's first draft, a story before its rewrite); their tokens still do."""
+    calls = usage.start_job()  # before the task starts, so its calls are watched too
     task = asyncio.ensure_future(work)
     try:
         while True:
@@ -21,6 +26,7 @@ async def unless_gone(request: Request, work):
             if done:
                 return task.result()
             if await request.is_disconnected():
+                usage.stopped(calls)
                 raise HTTPException(499, "The page stopped waiting.")
     finally:
         if not task.done():

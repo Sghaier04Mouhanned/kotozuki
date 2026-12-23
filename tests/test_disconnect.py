@@ -3,6 +3,7 @@
 import asyncio
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.support import isolate
 
@@ -12,7 +13,7 @@ from fastapi import HTTPException  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from starlette.middleware.base import BaseHTTPMiddleware  # noqa: E402
 
-from app import disconnect  # noqa: E402
+from app import config, disconnect, usage  # noqa: E402
 from app.main import STATIC_DIR, app  # noqa: E402
 
 
@@ -65,6 +66,23 @@ class UnlessGoneTest(unittest.IsolatedAsyncioTestCase):
             await disconnect.unless_gone(FakeRequest(gone_after=2), work())
         self.assertEqual(caught.exception.status_code, 499)
         await asyncio.wait_for(cancelled.wait(), 1)
+
+    async def test_a_stopped_job_is_off_the_allowance_but_its_tokens_count(self):
+        # On the website: a board stopped after its first draft was written, then a story that finished.
+        with mock.patch.object(config, "CLOUD", True):
+            async def stopped_board():
+                usage.record("board", "gemini", "m", 1000, 200, estimated=False, ms=5, ok=True, who="w")
+                await asyncio.sleep(10)  # its fix-up round, when the page stops waiting
+            with self.assertRaises(HTTPException):
+                await disconnect.unless_gone(FakeRequest(gone_after=2), stopped_board())
+
+            async def story():
+                usage.record("story", "gemini", "m", 10, 5, estimated=False, ms=5, ok=True, who="w")
+                return {"id": 1}
+            await disconnect.unless_gone(FakeRequest(), story())
+            used = usage.today("w")
+        self.assertEqual(used["calls"], {"board": 0, "story": 1})
+        self.assertEqual(used["tokens"], 1215)
 
     async def test_errors_of_the_work_come_through(self):
         async def work():

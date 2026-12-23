@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import time
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException
@@ -26,6 +27,10 @@ from fastapi import Depends, HTTPException
 from . import accounts, config, edition, membership
 
 log = logging.getLogger("kotozuki.usage")
+
+# The ids of the records made for the job being watched (start_job), so that a job the learner
+# stops can be taken off their allowance (stopped).
+_job: ContextVar[list[int] | None] = ContextVar("usage_job", default=None)
 
 KEEP_WHO_DAYS = 7
 
@@ -114,13 +119,34 @@ def record(feature: str, provider: str, model: str, prompt_tokens: int, completi
     at = time.time() if at is None else at
     who = who if who is not None else _who()
     with accounts.connect() as conn:
-        conn.execute("""INSERT INTO ai_usage (at, day, who, feature, provider, model, prompt_tokens,
-                        completion_tokens, estimated, ms, ok) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                     (at, _day(at), who, feature, provider, model, int(prompt_tokens), int(completion_tokens),
-                      int(estimated), int(ms), int(ok)))
+        cur = conn.execute("""INSERT INTO ai_usage (at, day, who, feature, provider, model, prompt_tokens,
+                              completion_tokens, estimated, ms, ok) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                           (at, _day(at), who, feature, provider, model, int(prompt_tokens), int(completion_tokens),
+                            int(estimated), int(ms), int(ok)))
+        job = _job.get()
+        if job is not None:
+            job.append(cur.lastrowid)
         # After a week a record keeps only the numbers, not whose they were.
         conn.execute("UPDATE ai_usage SET who = NULL WHERE who IS NOT NULL AND at < ?",
                      (time.time() - KEEP_WHO_DAYS * 86400,))
+
+
+def start_job() -> list[int]:
+    """Watch the AI calls of one job (a board, a story) made from here on, in this request and the
+    tasks it starts: their records' ids are added to the list returned."""
+    ids: list[int] = []
+    _job.set(ids)
+    return ids
+
+
+def stopped(ids: list[int]) -> None:
+    """A job the learner stopped (its Stop button): its calls no longer count toward the daily
+    allowances (replies, stories, boards), as the learner got nothing from them. Their tokens still
+    count toward the token allowance: they were spent, and starting and stopping can't get round it."""
+    if not ids or not config.CLOUD:
+        return
+    with accounts.connect() as conn:
+        conn.executemany("UPDATE ai_usage SET ok = 0 WHERE id = ?", [(i,) for i in ids])
 
 
 def today(who: str, now: float | None = None) -> dict:
