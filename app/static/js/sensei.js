@@ -390,7 +390,7 @@ async function sendMessage(text) {
       userEl = messageEl({ role: "user", content: text });
       box.append(userEl);
     }
-    const bubble = el("div", { class: "bubble" }, el("span", { class: "typing" }, el("i"), el("i"), el("i")));
+    const bubble = el("div", { class: "bubble" }, writingMark());
     const pending = el("div", { class: "msg msg-assistant" },
       el("div", { class: "avatar", lang: "ja" }, "先"), el("div", {}, bubble));
     box.append(pending);
@@ -436,6 +436,8 @@ async function sendMessage(text) {
           refreshBadge();
         }
         pending.replaceWith(done);
+        const fixes = done.querySelector(".correction-card");
+        if (fixes) unfold(fixes);
         scrollMessages();
       } else if (event.type === "error") {
         pending.replaceWith(errorEl(event.message));
@@ -723,7 +725,7 @@ async function renderTalkChat(body, id) {
     say("Sensei is thinking…");
     let userEl = null;
     if (payload.content) { userEl = talkMessageEl({ role: "user", content: payload.content }); log.append(userEl); }
-    const bubble = el("div", { class: "bubble" }, el("span", { class: "typing" }, el("i"), el("i"), el("i")));
+    const bubble = el("div", { class: "bubble" }, writingMark());
     const pending = el("div", { class: "msg msg-assistant" }, el("div", { class: "avatar", lang: "ja" }, "先"), el("div", {}, bubble));
     log.append(pending);
     scroll();
@@ -799,6 +801,8 @@ async function renderTalkChat(body, id) {
               refreshBadge();
             }
             pending.replaceWith(done);
+            const fixes = done.querySelector(".correction-card");
+            if (fixes) unfold(fixes);
             scroll();
           }
         }

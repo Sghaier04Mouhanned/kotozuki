@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.50 |
+| **Document version** | 1.51 |
 | **Document date** | 18 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -71,6 +71,7 @@
 | 1.48 | 2026-12-23 | Project maintainer | Card care and what to review (Article 4, Reviews): in the Notebook a word's meaning or a correction can be edited, paused (`deck_cards.suspended`; also from its review card) or started again; the Review page reviews everything due or one part: kana, saved words, one JLPT level's words, corrections or kanji (`GET /api/deck/review?only=&level=`); `PATCH /api/vocab/{vocab_id}`, `PATCH /api/mistakes/{mistake_id}`, `POST /api/deck/suspend`, `POST /api/deck/reset`. |
 | 1.49 | 2026-12-23 | Project maintainer | Sentence cards (Article 4, Reviews): the example sentences of finished lessons, five a day, become listening cards (hear it, type what you heard if you like, grade) and grammar cards (a particle or a verb ending left out, the lesson's own point first); `app/sentence_cards.py`, table `sentences`, card kinds `listen` and `grammar` (`deck_cards` made again for its `CHECK`, keeping every column), `POST /api/deck/check-blank`, `GET /api/sentences`; the Review page's *Sentences* and the Notebook's tab. |
 | 1.50 | 2026-12-23 | Project maintainer | The page's script, until then a single file of 7,915 lines (`app.js`), cut along its sections into 13 parts (`app/static/js/`, Article 6.1), loaded in order by `index.html` as plain scripts sharing one scope: no code changed, except that the table of views moved to the last part; a test loads the parts in order against a stand-in for the browser (`tests/page_load.js`). |
+| 1.51 | 2026-12-23 | Project maintainer | Movement in the page (Article 3.8, *Motion*), with the browser's own Web Animations and no library: a page fades up as it opens and the sidebar's highlight glides to it; in Review an answer unfolds, an answered card leaves sideways (left when missed) and the next rises, the bar eases on, a right typed answer gets a red 良 seal and a wrong one a shake, and the end of a session counts its numbers up under a few falling petals, with a hanamaru round the moon when nothing was missed; Today's moon waxes from the phase last seen, its week fills day by day and its counts count up; Sensei's writing shows a brush stroke and a new reply's corrections unfold; a Notebook row folds away when removed and a pause tag fades in; waiting is an ink wash instead of a spinner. With reduced motion asked for, things fade in place instead of moving. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -662,20 +663,20 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 | File | Lines | Role |
 |---|---|---|
 | `app/static/index.html` | 382 | Shell: top bar (with the website's account slot), 25 `<section class="view">` containers, footer; loads the fonts (`static/fonts/fonts.css`) and the script's 13 parts, in order |
-| `app/static/js/base.js` | 367 | Part 1 of 13: helpers (`el`, `api`, `prefs`, icons), speech and the microphone |
-| `app/static/js/shell.js` | 167 | Part 2 of 13: routing helpers, sections and their menus, the night and daylight switch |
-| `app/static/js/home.js` | 473 | Part 3 of 13: the home page, progress, today's plan, backups, the progress dashboard |
+| `app/static/js/base.js` | 505 | Part 1 of 13: helpers (`el`, `api`, `prefs`, icons), motion (`anim`, `rise`, `unfold`, `stampSeal`, `hanamaruOn`, `petalsOn`…), speech and the microphone |
+| `app/static/js/shell.js` | 191 | Part 2 of 13: routing helpers, sections and their menus, the night and daylight switch |
+| `app/static/js/home.js` | 495 | Part 3 of 13: the home page, progress, today's plan, backups, the progress dashboard |
 | `app/static/js/kana.js` | 365 | Part 4 of 13: learning kana and the kana chart |
-| `app/static/js/review.js` | 706 | Part 5 of 13: the Review tab |
+| `app/static/js/review.js` | 734 | Part 5 of 13: the Review tab |
 | `app/static/js/practice.js` | 1,427 | Part 6 of 13: practice, lessons, reading, listening, retried questions, stories, pitch shadowing |
 | `app/static/js/words.js` | 679 | Part 7 of 13: the JLPT word lists and kanji |
 | `app/static/js/tests.js` | 654 | Part 8 of 13: mock tests and the quiz |
-| `app/static/js/notebook.js` | 162 | Part 9 of 13: the Notebook |
-| `app/static/js/sensei.js` | 1,057 | Part 10 of 13: the chat with Sensei (and its reading aloud) and talk mode |
+| `app/static/js/notebook.js` | 177 | Part 9 of 13: the Notebook |
+| `app/static/js/sensei.js` | 1,061 | Part 10 of 13: the chat with Sensei (and its reading aloud) and talk mode |
 | `app/static/js/board.js` | 1,064 | Part 11 of 13: Sensei's whiteboard |
 | `app/static/js/account.js` | 775 | Part 12 of 13: about you, the welcome page, legal pages, credits, sign-in, account and plans |
 | `app/static/js/boot.js` | 72 | Part 13 of 13: the table of views (`views`), and starting the page (`boot`) |
-| `app/static/style.css` | 1,732 | "Quiet study room" theme, night (night, wisteria, seal red, moonlight) and daylight (washi paper, ink, deeper wisteria and seal red, gold moon, `:root[data-theme="daylight"]`), colour tokens on `:root`; contrast ratios documented in comments |
+| `app/static/style.css` | 1,812 | "Quiet study room" theme, night (night, wisteria, seal red, moonlight) and daylight (washi paper, ink, deeper wisteria and seal red, gold moon, `:root[data-theme="daylight"]`), colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 | `app/static/manifest.webmanifest` | 27 | Installing as an app (v1.21): name, colours, icons, shortcuts |
 | `app/static/sw.js` | 37 | Service worker (v1.21): the offline page for page loads that fail; nothing else |
@@ -684,6 +685,8 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 | `app/static/pages.css` | 197 | The public kanji, word and grammar pages (v1.19): the same colour tokens, night and daylight (v1.40), no web fonts |
 
 **Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (25 views: home, tutor, talk, board, learn, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits, welcome, privacy, terms, signin, account, about; `account` exists on the website only). On the website, `renderTutor` and `renderTalk` first send a learner who hasn't answered the questionnaire to `#about/tutor` or `#about/talk` (`askAboutYouFirst`); the 👤 button in Sensei's header opens `#about` in both editions. The top bar keeps its links in one row from 1,081 px and uses two rows below (since v1.6; before, the links on the right could spill into the menu at medium widths). Errors in a view are caught by `showError`.
+
+**Motion (v1.51).** Movement uses the browser's Web Animations (`element.animate`) through a few helpers in `base.js`, with no library: only opacity and transforms (and the height of a box that unfolds or folds away), 120–340 ms with one easing (`cubic-bezier(.2,.7,.2,1)`), played once; only waiting (the ink wash that replaced spinners, Sensei's brush stroke) repeats. `motionOK()` reads `prefers-reduced-motion` each time: with reduced motion asked for, things fade in place in about 160 ms, nothing slides, counts show their number at once and no petals fall. Where it is used: `route()` fades a newly opened page up and moves the sidebar's highlight (`.side-ink`, a CSS transition); Review's `revealWith()` unfolds an answer, `slideAway()` sends an answered card left (Again or a wrong kana) or right before the next one `rise()`s, unless the answer was undone meanwhile; `stampSeal()` sets a 良 seal at the corner of a right typed answer; `.answer.bad` shakes; the end of a session counts up (`countUp()`), lets eight petals fall (`petalsOn()`) and, with every card right, draws a hanamaru (`hanamaruOn()`: a spiral and a ring of petals worked out as one SVG path, drawn by its stroke); Today's moon waxes from the phase last shown in this browser (the `moon.seen` preference) and the week and counts animate the first time Today is shown after the page loads; Sensei's waiting bubble is `writingMark()` and a new reply's corrections `unfold()`; the Notebook's remove buttons `foldAway()` their row. The page change uses Web Animations rather than the View Transitions API because a page draws after its data arrives, so a transition would capture it empty.
 
 **Start-up and the website.** `boot()` asks `GET /api/app` for the edition before the first `route()`. In the local edition nothing else changes (the `signin` view cannot be reached). On the website, while no learner is signed in, `route()` shows the `welcome` landing page (v1.12) for every hash except `#signin` and `#credits`, or the `signin` view once when it has a notice to show (session ended, signed out, account deleted), and hides the sidebar's menu (the sidebar becomes a plain bar with the name and the sign-in button); the sidebar's account slot shows the signed-in email (initial in a round button, full address in its menu, with **Sign out**). `boot()` also reads the `?signin=` value left by the server or by signing out (`done` shows a "Signed in as …" notice, `expired` and `out` show a message on the sign-in page) and removes it from the address bar. Until `boot()` has routed, `body.booting` keeps the views and navigation invisible (shown anyway after 3 s by a CSS animation), so website visitors never glimpse the local home page.
 

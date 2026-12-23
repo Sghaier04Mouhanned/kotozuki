@@ -22,6 +22,23 @@ function later(fn, ms) {
 
 
 let lastHash = null;
+let lastView = null;
+
+// The sidebar's highlight glides from one section to the next.
+const sideInk = el("span", { class: "side-ink", "aria-hidden": "true" });
+$(".side-nav").prepend(sideInk);
+$(".side-nav").classList.add("has-ink");
+function moveInk() {
+  const link = document.querySelector(".side-nav a.active");
+  sideInk.hidden = !link?.offsetWidth;
+  if (sideInk.hidden) return;
+  Object.assign(sideInk.style, { width: `${link.offsetWidth}px`, height: `${link.offsetHeight}px`,
+    transform: `translate(${link.offsetLeft}px, ${link.offsetTop}px)` });
+  // placed where it starts without gliding there
+  if (!sideInk.classList.contains("placed")) requestAnimationFrame(() => sideInk.classList.add("placed"));
+}
+window.addEventListener("resize", moveInk);
+document.fonts?.ready?.then?.(moveInk);
 
 // The sidebar's five sections, and the pages under each.
 const SECTIONS = {
@@ -72,12 +89,19 @@ function route() {
   for (const section of document.querySelectorAll(".view")) {
     section.hidden = section.id !== `view-${name}`;
   }
+  // Another page (not the same one drawn again) fades up into place.
+  if (lastView && lastView !== name) {
+    anim($(`#view-${name}`), motionOK() ? [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }]
+      : [{ opacity: 0 }, { opacity: 1 }], { duration: motionOK() ? 260 : 160 });
+  }
+  lastView = name;
   const section = SECTIONS[name];
   for (const link of document.querySelectorAll(".side-nav a")) {
     const here = link.dataset.section === section;
     link.classList.toggle("active", here);
     if (here) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   }
+  moveInk();
   renderSubnav(section, SUB_ACTIVE[name] || name);
   if (!signedOut && !levelShown) refreshLevel().catch(() => {});
   closeWordPopup();

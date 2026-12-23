@@ -147,8 +147,13 @@ body { display: grid; grid-template-columns: 248px minmax(0, 1fr); grid-template
 .brand { font-family: var(--serif); font-weight: 600; text-decoration: none; font-size: 1.3rem; white-space: nowrap;
   display: inline-flex; align-items: center; gap: .75rem; padding: 0 .5rem; align-self: flex-start; }
 .brand-logo { width: 34px; height: 34px; flex: none; border-radius: 8px; }
-.side-nav { display: flex; flex-direction: column; gap: .2rem; }
+.side-nav { display: flex; flex-direction: column; gap: .2rem; position: relative; }
+/* the highlight under the section shown, gliding from one to the next (shell.js) */
+.side-ink { position: absolute; left: 0; top: 0; border-radius: 10px; background: var(--accent-soft); pointer-events: none; }
+.side-ink.placed { transition: transform .28s cubic-bezier(.2,.7,.2,1), width .28s, height .28s; }
+.side-nav.has-ink a.active { background: transparent; }
 .side-nav a {
+  position: relative;
   display: flex; align-items: center; gap: .9rem; min-height: 46px; padding: 0 .9rem; border-radius: 10px;
   color: var(--muted-page); text-decoration: none; font-weight: 500; transition: color .15s, background .15s;
 }
@@ -871,9 +876,45 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .focus-mode .card-stage .answer { max-width: 22rem; min-height: 56px; font-size: 1.3rem; text-align: center; }
 .review-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem 1.75rem; margin: 0 0 1.5rem;
   color: var(--muted-page); font-size: .85rem; }
-.answer.ok, .answer.bad { animation: kz-answer .35s ease-out; }
+.answer.ok { animation: kz-answer .35s ease-out; }
 @keyframes kz-answer { from { transform: scale(.97); } }
+/* a wrong answer: a soft shake */
+.answer.bad { animation: kz-shake .36s ease-out; }
+@keyframes kz-shake { 20% { transform: translateX(-7px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(2px); } }
 @media (prefers-reduced-motion: reduce) { .answer.ok, .answer.bad { animation: none; } }
+
+/* ---- motion (base.js): marks, petals, Sensei writing, the Notebook ---- */
+.card-stage { position: relative; }
+/* a right answer's red seal, 良, stamped at the corner of the answer */
+.seal-stamp { position: absolute; z-index: 2; width: 44px; height: 44px; display: grid; place-items: center; pointer-events: none;
+  border: 2.5px solid var(--seal); border-radius: 10px; color: var(--seal); font-family: var(--serif); font-weight: 700;
+  font-size: 25px; line-height: 1; transform: rotate(-8deg); background: color-mix(in srgb, var(--seal) 8%, var(--surface)); }
+/* a hanamaru drawn in red pen round the moon of a session without a miss */
+.has-hanamaru { position: relative; }
+.hanamaru { position: absolute; left: 50%; top: 50%; width: 6.5rem; height: 6.5rem; transform: translate(-50%, -50%);
+  overflow: visible; pointer-events: none; }
+.hanamaru path { fill: none; stroke: var(--seal); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+/* petals falling once over the end of a session */
+.empty { position: relative; }
+.petals { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.petal { position: absolute; top: -14px; width: 10px; height: 14px; border-radius: 80% 0 80% 0; opacity: 0;
+  background: color-mix(in srgb, var(--seal) 30%, #f7d9df); }
+/* Sensei is writing: a brush stroke drawn again and again */
+.typing.brush { display: inline-flex; padding: .3rem 0; }
+.typing.brush svg { width: 46px; height: 18px; }
+.typing.brush path { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round;
+  stroke-dasharray: 1; stroke-dashoffset: 1; animation: brush 1.1s ease-in-out infinite; }
+@keyframes brush { 60% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .typing.brush path { stroke-dashoffset: 0; animation: ink-breathe 1.6s ease-in-out infinite; }
+}
+/* today's week: each bar grows up from the floor */
+.week-bar { transform-origin: bottom; }
+/* the Notebook: the tag of something just paused fades in */
+.paused-tag.fresh { animation: tag-in .22s cubic-bezier(.2,.7,.2,1); }
+@keyframes tag-in { from { opacity: 0; transform: scale(.8); } }
+@media (prefers-reduced-motion: reduce) { .paused-tag.fresh { animation-name: ink-breathe-in; } }
+@keyframes ink-breathe-in { from { opacity: 0; } }
 .write-answer { display: flex; align-items: center; gap: 1rem; margin-top: .5rem; }
 .write-results { display: flex; flex-wrap: wrap; gap: .45rem; justify-content: center; margin: 1rem 0; }
 .write-results .kanji-tile { width: 4.6rem; }
@@ -1000,10 +1041,13 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .story-writer select { font: inherit; font-size: .85rem; padding: .3rem .5rem; border-radius: 8px; min-width: 0; flex: 1;
   border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); }
 .story-status { margin-top: 1rem; display: flex; align-items: center; gap: .6rem; color: var(--muted); }
-.spinner { flex: none; width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 2px solid var(--border-strong);
-  border-top-color: var(--accent); animation: spin .8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+/* Waiting is an ink wash rather than a spinner: a light sweeping along a soft bar. */
+.spinner { flex: none; width: 2.6rem; height: .5rem; border-radius: 999px; align-self: center;
+  background: linear-gradient(90deg, var(--surface-2) 0 35%, color-mix(in srgb, var(--accent) 55%, transparent) 50%, var(--surface-2) 65% 100%);
+  background-size: 300% 100%; animation: ink-wash 1.6s ease-in-out infinite; }
+@keyframes ink-wash { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: ink-breathe 2.4s ease-in-out infinite; background: var(--surface-2); } }
+@keyframes ink-breathe { 50% { opacity: .45; } }
 .story-page .rich .w.new { background: color-mix(in srgb, var(--accent) 18%, transparent);
   box-shadow: inset 0 -2px 0 var(--accent); }
 .story-romaji { font-family: var(--mono); font-size: .8rem; color: var(--muted); }

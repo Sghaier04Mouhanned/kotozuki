@@ -72,6 +72,144 @@ function icon(name, label = null) {
 // The large mark on a finished or empty page: a full moon when it went well.
 const bigMark = name => el("div", { class: "big" }, icon(name));
 
+/* ================= motion ================= */
+
+// Short, quiet movement with the browser's own Web Animations: opacity and transforms, played once.
+// When the system asks for reduced motion, things fade in place instead of moving.
+const EASE = "cubic-bezier(.2,.7,.2,1)";
+const motionOK = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
+const stillness = { finished: Promise.resolve(), cancel() {} };
+
+function anim(node, frames, { duration = 240, delay = 0, easing = EASE, fill = "backwards" } = {}) {
+  if (!node?.animate) return stillness;
+  const a = node.animate(frames, { duration, delay, easing, fill });
+  a.finished.catch(() => {});  // cancelled: nothing to do
+  return a;
+}
+
+// Something new comes up: it rises into place.
+function rise(node, delay = 0) {
+  return motionOK()
+    ? anim(node, [{ opacity: 0, transform: "translateY(14px) scale(.985)" }, { opacity: 1, transform: "none" }], { duration: 280, delay })
+    : anim(node, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay });
+}
+
+// A card that has been answered leaves sideways: left (dir -1) when missed, right (1) otherwise.
+function slideAway(node, dir) {
+  const a = motionOK()
+    ? anim(node, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${dir * 48}px) rotate(${dir * 2}deg)` }],
+        { duration: 200, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" })
+    : anim(node, [{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: "forwards" });
+  return a.finished.catch(() => {});
+}
+
+// A box opens to its new height (from `from` pixels) while its content fades in.
+function unfold(node, from = 0) {
+  const to = node.offsetHeight;
+  if (!to) return;
+  if (!motionOK()) return anim(node, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+  node.style.overflow = "hidden";
+  anim(node, [{ height: `${from}px`, opacity: 0 }, { height: `${to}px`, opacity: 1 }], { duration: 280 })
+    .finished.then(() => { node.style.overflow = ""; });
+}
+
+// Replace what a box shows (an answer for its "Show answer" button) and unfold it.
+function revealWith(box, ...children) {
+  const from = box.offsetHeight;
+  box.replaceChildren(...children);
+  unfold(box, from);
+}
+
+// A row being removed folds shut; the promise settles when it has.
+function foldAway(node) {
+  if (!node) return Promise.resolve();
+  const h = node.offsetHeight;
+  const a = motionOK()
+    ? anim(node, [{ height: `${h}px`, opacity: 1 }, { height: `${h}px`, opacity: 0, offset: .4 },
+        { height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px", marginTop: "0px", marginBottom: "0px", borderWidth: "0px" }],
+        { duration: 340, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" })
+    : anim(node, [{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" });
+  node.style.overflow = "hidden";
+  return a.finished.catch(() => {});
+}
+
+// Calls step(e) every frame for `ms`, e easing out from 0 to 1 (at once with reduced motion).
+function tween(ms, step) {
+  if (!(ms > 0) || !motionOK()) { step(1); return; }
+  const start = performance.now();
+  const frame = now => {
+    const p = Math.min(1, (now - start) / ms);
+    step(1 - Math.pow(1 - p, 3));
+    if (p < 1) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+// A number counts up to its value.
+function countUp(node, to, { from = 0, suffix = "", ms = 700 } = {}) {
+  if (!node) return;
+  tween(ms, e => { node.textContent = `${Math.round(from + (to - from) * e)}${suffix}`; });
+}
+
+// A right answer gets a teacher's red seal, 良 ("good"), stamped at the corner of what was typed.
+function stampSeal(field) {
+  field.parentElement?.querySelector(".seal-stamp")?.remove();
+  const seal = el("span", { class: "seal-stamp", lang: "ja", "aria-hidden": "true" }, "良");
+  seal.style.left = `${field.offsetLeft + field.offsetWidth - 26}px`;
+  seal.style.top = `${field.offsetTop - 20}px`;
+  field.after(seal);
+  if (!motionOK()) return anim(seal, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+  anim(seal, [
+    { opacity: 0, transform: "rotate(-14deg) scale(1.7)" },
+    { opacity: 1, transform: "rotate(-8deg) scale(.9)", offset: .7 },
+    { opacity: 1, transform: "rotate(-8deg) scale(1)" }], { duration: 320, easing: "cubic-bezier(.3,.1,.3,1)" });
+}
+
+// A hanamaru (花丸), the flower a Japanese teacher draws round perfect work: a spiral, then a ring of
+// petals, drawn in red pen round `host`.
+function hanamaruOn(host) {
+  const pts = [], c = 32, turns = Math.PI * 2 * 2.3;
+  for (let a = 0; a <= turns; a += 0.12) { const r = 2 + a * 1.25; pts.push([c + r * Math.cos(a - 1.2), c + r * Math.sin(a - 1.2)]); }
+  for (let a = 0; a <= Math.PI * 2 + 0.3; a += 0.05) {
+    const r = 21 + 5 * Math.abs(Math.sin(a * 4));
+    pts.push([c + r * Math.cos(a + turns - 1.2), c + r * Math.sin(a + turns - 1.2)]);
+  }
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "hanamaru");
+  svg.setAttribute("viewBox", "0 0 64 64");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = `<path pathLength="1" d="M${pts.map(p => p.map(n => n.toFixed(1)).join(" ")).join(" L")}"/>`;
+  host.classList.add("has-hanamaru");
+  host.append(svg);
+  const path = svg.firstChild;
+  if (!motionOK()) return anim(svg, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+  anim(path, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 900, delay: 250, easing: "cubic-bezier(.45,.05,.35,1)" });
+}
+
+// A few cherry petals drift down over `host` once (none with reduced motion).
+function petalsOn(host, count = 8) {
+  if (!motionOK()) return;
+  const layer = el("div", { class: "petals", "aria-hidden": "true" });
+  host.append(layer);
+  const w = layer.clientWidth, h = layer.clientHeight;
+  const falling = Array.from({ length: count }, (_, i) => {
+    const petal = el("i", { class: "petal", style: `left:${8 + Math.random() * Math.max(0, w - 30)}px` });
+    layer.append(petal);
+    const drift = (Math.random() - .5) * 90, turn = 180 + Math.random() * 240;
+    return anim(petal, [{ opacity: 0, transform: "translate(0, 0) rotate(0deg)" }, { opacity: .9, offset: .15 },
+      { opacity: 0, transform: `translate(${drift}px, ${h + 20}px) rotate(${turn}deg)` }],
+      { duration: 2400 + Math.random() * 900, delay: i * 140, easing: "cubic-bezier(.3,.2,.6,1)", fill: "both" }).finished;
+  });
+  Promise.all(falling).then(() => layer.remove());
+}
+
+// Sensei is writing: a brush stroke drawn over and over until the first words arrive.
+function writingMark() {
+  const mark = el("span", { class: "typing brush", role: "status", "aria-label": "Sensei is writing" });
+  mark.innerHTML = '<svg viewBox="0 0 46 18" aria-hidden="true"><path pathLength="1" d="M3 12C9 4 15 4 20 10s13 6 23-5"/></svg>';
+  return mark;
+}
+
 // The website edition needs a signed-in learner; the local app has no accounts (see boot()).
 const account = { website: false, signedIn: true, email: null, plan: null, notice: null };
 

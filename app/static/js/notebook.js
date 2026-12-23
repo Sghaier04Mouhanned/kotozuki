@@ -5,6 +5,8 @@
 
 /* ================= notebook ================= */
 
+let justPaused = null;  // the card just paused, whose tag fades in
+
 async function renderNotebook() {
   const tabs = $("#notebook-tabs");
   const tab = prefs.get("notebook.tab", "words");
@@ -21,6 +23,7 @@ async function renderNotebook() {
       "aria-label": item.suspended ? `Resume ${label}` : `Pause ${label}`,
       onclick: async () => {
         await api.post("/api/deck/suspend", { card_id: item.card_id, suspended: !item.suspended });
+        justPaused = item.suspended ? null : item.card_id;
         renderNotebook();
       } }, icon(item.suspended ? "play" : "pause")),
     el("button", { class: "icon-btn care", type: "button", title: "Start again: learn it from the beginning",
@@ -31,7 +34,13 @@ async function renderNotebook() {
         renderNotebook();
       } }, icon("replay")),
   ];
-  const pausedTag = item => item.suspended ? el("span", { class: "paused-tag" }, "paused") : "";
+  // The tag of what was just paused fades in.
+  const pausedTag = item => {
+    if (!item.suspended) return "";
+    const fresh = item.card_id === justPaused;
+    if (fresh) justPaused = null;
+    return el("span", { class: `paused-tag${fresh ? " fresh" : ""}` }, "paused");
+  };
   // Edit in place: Enter or Save keeps it, Esc or Cancel leaves it as it was.
   function editIn(main, fields, save) {
     const done = () => save().then(renderNotebook).catch(showError);
@@ -75,9 +84,11 @@ async function renderNotebook() {
             onclick: edit }, icon("pen")),
           ...care(w, w.word),
           el("button", { class: "icon-btn", type: "button", title: "Remove word", "aria-label": "Remove word",
-            onclick: async () => {
+            onclick: async e => {
+              const row = e.currentTarget.closest(".list-row");
               if (!confirm(`Remove ${w.word} from your words? Its review history is deleted too.`)) return;
               await api.delete(`/api/vocab/${w.id}`);
+              await foldAway(row);
               renderNotebook();
             } }, icon("trash"))));
     })));
@@ -97,10 +108,12 @@ async function renderNotebook() {
           el("a", { class: "list-title", href: `#board/${b.id}` }, b.title),
           el("div", { class: "list-sub" }, b.question, " · ", storyDate(b.created_at))),
         el("button", { class: "icon-btn", type: "button", title: "Delete board", "aria-label": "Delete board",
-          onclick: async () => {
+          onclick: async e => {
+            const row = e.currentTarget.closest(".list-row");
             if (!confirm(`Delete the board "${b.title}" from your notebook?`)) return;
             await api.delete(`/api/boards/${b.id}`);
             if (whiteboard.result?.savedId === b.id) delete whiteboard.result.savedId;
+            await foldAway(row);
             renderNotebook();
           } }, icon("trash"))))));
   } else if (tab === "sentences") {
@@ -152,9 +165,11 @@ async function renderNotebook() {
             onclick: edit }, icon("pen")),
           ...care(m, "this correction"),
           el("button", { class: "icon-btn", type: "button", title: "Remove", "aria-label": "Remove mistake",
-            onclick: async () => {
+            onclick: async e => {
+              const row = e.currentTarget.closest(".list-row");
               if (!confirm("Remove this mistake? Its review history is deleted too.")) return;
               await api.delete(`/api/mistakes/${m.id}`);
+              await foldAway(row);
               renderNotebook();
             } }, icon("trash"))));
     })));

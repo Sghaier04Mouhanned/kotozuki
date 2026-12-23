@@ -41,7 +41,11 @@ async function renderReview() {
   // missed: the cards answered wrong this session, listed at the end ({key, ask, answer, say}).
   // last: the last answer, which can be taken back ({kind, reviewId, show, correct, missKey}).
   // view: counts the cards shown, so a timer from a card no longer shown does nothing.
-  const session = { reviewed: 0, correct: 0, missed: [], last: null, view: 0 };
+  // celebrated: the end of this session has had its count-up and petals.
+  const session = { reviewed: 0, correct: 0, missed: [], last: null, view: 0, celebrated: false };
+  // A card comes up rising (the one before left sideways, in its grade()); the bar eases on from where it was.
+  const showStage = (...nodes) => { body.replaceChildren(...nodes); rise(body.querySelector(".card-stage")); };
+  let barPct = 0;
   const miss = (key, ask, answer, say) => {
     if (session.missed.some(m => m.key === key)) return null;
     session.missed.push({ key, ask, answer, say });
@@ -137,13 +141,15 @@ async function renderReview() {
         ? miss(`kanji:${card.id}`, card.kanji, card.meanings.slice(0, 3).join(", "), card.examples[0]?.word) : null;
       answered("kanji", res.review_id, () => showKanjiCard(cards, idx, dueCount), rating !== "again", missKey);
       updateBadge(Math.max(0, remaining - 1));
-      showKanjiCard(cards, idx + 1, dueCount);
+      const view = session.view;
+      await slideAway(stage, rating === "again" ? -1 : 1);
+      if (view === session.view) showKanjiCard(cards, idx + 1, dueCount);  // unless undone meanwhile
     }
 
     function showAnswer() {
       const example = card.examples[0];
       const diagram = strokeDiagram(card.strokes, { size: 120, numbers: false });
-      reveal.replaceChildren(
+      revealWith(reveal, 
         el("div", { class: "kanji-review-answer" },
           diagram.node,
           el("div", {},
@@ -172,7 +178,7 @@ async function renderReview() {
       el("div", { class: "prompt-label" }, "What does this kanji mean, and how is it read?"),
       el("div", { class: "big-word kanji-review-char", lang: "ja" }, card.kanji),
       reveal);
-    body.replaceChildren(sessionBar(remaining), stage);
+    showStage(sessionBar(remaining), stage);
 
     // Writing mode: see the meaning and readings, draw the kanji; the drawing grades the card.
     function writeCard() {
@@ -208,17 +214,19 @@ async function renderReview() {
         el("div", { class: "write-wrap" }, pad.canvas, pad.status, note, helpers),
         answer,
         next);
-      body.replaceChildren(sessionBar(remaining), stage);
+      showStage(sessionBar(remaining), stage);
     }
   }
 
   function sessionBar(remaining) {
     const left = size > 0 ? Math.min(remaining, size - session.reviewed) : remaining;
+    const pct = (session.reviewed / (session.reviewed + left)) * 100 || 0;
+    const fill = el("div", { class: "progress-fill", style: `width:${motionOK() ? barPct : pct}%` });
+    barPct = pct;
+    requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = `${pct}%`; }));
     return el("div", { class: "session-bar" },
       el("span", {}, `${left} left`),
-      el("div", { class: "progress" },
-        el("div", { class: "progress-fill",
-          style: `width:${(session.reviewed / (session.reviewed + left)) * 100}%` })),
+      el("div", { class: "progress" }, fill),
       el("span", {}, `${session.reviewed} done`),
       session.last ? el("button", { class: "btn btn-ghost undo-btn", type: "button", onclick: undoLast,
         title: "Take back your last answer (Ctrl+Z)" }, "↶ Undo") : "");
@@ -253,7 +261,9 @@ async function renderReview() {
         : miss(`deck:${card.id}`, card.wrong, card.correct, card.correct);
       answered("deck", res.review_id, () => showDeckCard(cards, idx, dueCount), rating !== "again", missKey);
       updateBadge(Math.max(0, remaining - 1));
-      showDeckCard(cards, idx + 1, dueCount);
+      const view = session.view;
+      await slideAway(stage, rating === "again" ? -1 : 1);
+      if (view === session.view) showDeckCard(cards, idx + 1, dueCount);  // unless undone meanwhile
     }
 
     const gradeButtons = () => el("div", { class: "grade-row" },
@@ -282,7 +292,7 @@ async function renderReview() {
     if (card.kind === "vocab") {
       const reveal = el("div", { class: "reveal" });
       const showAnswer = (readingOk = null) => {
-        reveal.replaceChildren(
+        revealWith(reveal, 
           el("div", { class: "word-head" },
             el("span", { class: "word-reading", lang: "ja", style: "font-size:1.3rem" }, card.reading),
             speakButton(card.reading)),
@@ -315,6 +325,7 @@ async function renderReview() {
           input.readOnly = true;
           const { correct } = await api.post("/api/deck/check-reading", { reading: card.reading, answer: input.value });
           input.classList.add(correct ? "ok" : "bad");
+        if (correct) stampSeal(input);
           feedback.className = `feedback ${correct ? "ok" : "bad"}`;
           feedback.textContent = correct ? "✓ Reading correct. Did you know the meaning?" : "✗ Not quite. It comes back soon.";
           showAnswer(correct);
@@ -334,7 +345,7 @@ async function renderReview() {
       const feedback = el("div", { class: "feedback" });
       const reveal = el("div", { class: "reveal" });
       const showAnswer = right => {
-        reveal.replaceChildren(
+        revealWith(reveal, 
           el("div", { class: "word-head", style: "justify-content:center" },
             el("span", { class: "big-word", lang: "ja" }, card.word), speakButton(card.reading)),
           card.word !== card.reading ? el("div", { class: "word-reading", lang: "ja", style: "font-size:1.2rem" }, card.reading) : "",
@@ -356,6 +367,7 @@ async function renderReview() {
         const { correct } = await api.post("/api/deck/check-reading",
           { reading: card.reading, word: card.word, answer: input.value });
         input.classList.add(correct ? "ok" : "bad");
+        if (correct) stampSeal(input);
         feedback.className = `feedback ${correct ? "ok" : "bad"}`;
         feedback.textContent = correct ? "✓ Right. How easily did it come?" : "✗ Not this time. It comes back soon.";
         showAnswer(correct);
@@ -385,7 +397,8 @@ async function renderReview() {
           ? await api.post("/api/deck/check-correction", { card_id: card.id, answer: typed }).catch(() => null)
           : null;
         const same = check && check.verdict !== "different";
-        reveal.replaceChildren(
+        if (same) stampSeal(attempt);
+        revealWith(reveal, 
           !check ? "" : el("div", { class: `feedback ${same ? "ok" : "bad"}` },
             same ? "✓ That's what was said." : check.diff.length ? "Not quite. Where yours differs:" : "Not quite what was said."),
           ...(check && !same ? diffView(check.diff, "the sentence") : []),
@@ -423,7 +436,7 @@ async function renderReview() {
       const feedback = el("div", { class: "feedback" });
       const reveal = el("div", { class: "reveal" });
       const showAnswer = res => {
-        reveal.replaceChildren(
+        revealWith(reveal, 
           richEl("div", { class: "jp-line review-sentence", lang: "ja" }, card.segments),
           el("div", { class: "muted" }, card.romaji),
           card.lesson ? el("div", { class: "muted word-level" }, card.lesson) : "",
@@ -443,6 +456,7 @@ async function renderReview() {
         input.readOnly = true;
         const res = await api.post("/api/deck/check-blank", { card_id: card.id, answer: input.value });
         input.classList.add(res.correct ? "ok" : "bad");
+        if (res.correct) stampSeal(input);
         feedback.className = `feedback ${res.correct ? "ok" : "bad"}`;
         feedback.textContent = res.correct ? "✓ Right. How easily did it come?"
           : res.fits ? `The sentence has 「${res.answer}」. Yours can fit there too.`
@@ -471,7 +485,8 @@ async function renderReview() {
           ? await api.post("/api/deck/check-correction", { card_id: card.id, answer: typed }).catch(() => null)
           : null;
         const same = check && check.verdict !== "different";
-        reveal.replaceChildren(
+        if (same) stampSeal(attempt);
+        revealWith(reveal, 
           !check ? "" : el("div", { class: `feedback${same ? " ok" : ""}` },
             check.verdict === "same" ? "✓ That's it: the same as Sensei's version."
               : same ? "✓ That's it: the same sounds as Sensei's version, written another way."
@@ -516,7 +531,7 @@ async function renderReview() {
       el("button", { class: "btn btn-ghost", type: "button", onclick: () => pause().catch(showError),
         title: "It stops coming up in your reviews; resume it in your Notebook" },
         card.kind === "mistake" ? "Stop reviewing this correction" : sentence ? "Stop reviewing this sentence" : "Stop reviewing this word"));
-    body.replaceChildren(sessionBar(remaining), stage, tools);
+    showStage(sessionBar(remaining), stage, tools);
   }
 
   function showCard(cards, idx, dueCount) {
@@ -525,7 +540,7 @@ async function renderReview() {
     const remaining = dueCount - idx;
     const shownAt = performance.now();
     const view = ++session.view;
-    let checked = false;
+    let checked = false, right = false;
 
     const input = el("input", {
       class: "answer", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
@@ -549,11 +564,13 @@ async function renderReview() {
       });
       const missKey = res.correct ? null : miss(`kana:${card.id}`, card.kana, res.romaji, card.kana);
       answered("kana", res.review_id, () => showCard(cards, idx, dueCount), res.correct, missKey);
+      right = res.correct;
       updateBadge(Math.max(0, remaining - 1));
       if (autoplay.checked) speak(card.kana);
 
       if (res.correct) {
         input.classList.add("ok");
+        stampSeal(input);
         feedback.className = "feedback ok";
         feedback.textContent = `✓ ${res.romaji}`;
         later(next, 700);
@@ -572,20 +589,18 @@ async function renderReview() {
     function next() {
       if (moved || view !== session.view) return;  // already moved on, or undone and shown again
       moved = true;
-      showCard(cards, idx + 1, dueCount);
+      slideAway(stage, right ? 1 : -1).then(() => { if (view === session.view) showCard(cards, idx + 1, dueCount); });
     }
 
     keys(["Enter", "check, then next"], ["Esc", "end session"]);
-    body.replaceChildren(
-      sessionBar(remaining),
-      el("div", { class: "card-stage" },
-        el("div", { class: "card-meta" }, el("span", { lang: "ja" }, SCRIPT_LABEL[card.script]), speakButton(card.kana)),
-        el("div", { class: "big-kana", lang: "ja" }, card.kana),
-        input,
-        feedback,
-        noteBox,
-      ),
+    const stage = el("div", { class: "card-stage" },
+      el("div", { class: "card-meta" }, el("span", { lang: "ja" }, SCRIPT_LABEL[card.script]), speakButton(card.kana)),
+      el("div", { class: "big-kana", lang: "ja" }, card.kana),
+      input,
+      feedback,
+      noteBox,
     );
+    showStage(sessionBar(remaining), stage);
     input.focus();
   }
 
@@ -604,7 +619,8 @@ async function renderReview() {
     const back = el("button", { class: "btn btn-primary", type: "button", hidden: true,
       onclick: () => { document.body.classList.add("focus-mode"); loadBatch().catch(showError); } }, "Continue: cards are due again");
     const nextSession = () => {
-      Object.assign(session, { reviewed: 0, correct: 0, missed: [], last: null });
+      Object.assign(session, { reviewed: 0, correct: 0, missed: [], last: null, celebrated: false });
+      barPct = 0;
       document.body.classList.add("focus-mode");
       loadBatch().catch(showError);
     };
@@ -615,8 +631,9 @@ async function renderReview() {
     // Reviewing one part only: the rest may be due.
     const everything = what !== "all" && !moreDue ? el("button", { class: "btn btn-primary", type: "button",
       onclick: () => { whatSelect.value = "all"; whatSelect.onchange(); } }, "Review everything due") : "";
+    const mark = bigMark(session.reviewed ? "full" : "tea");
     body.replaceChildren(el("div", { class: "empty" },
-      bigMark(session.reviewed ? "full" : "tea"),
+      mark,
       el("h2", {}, moreDue ? "Session done" : session.reviewed ? "Review complete!"
         : what !== "all" ? `Nothing to review in “${whatSelect.selectedOptions[0].textContent}” right now`
         : "Nothing to review right now"),
@@ -647,6 +664,17 @@ async function renderReview() {
         undo,
       ),
     ));
+    // The first time a session's end is shown: its numbers count up and a few petals fall; a session
+    // without a miss gets a hanamaru round its moon.
+    if (session.reviewed && !session.celebrated) {
+      session.celebrated = true;
+      body.querySelectorAll(".summary strong").forEach(n => {
+        const [, value, suffix] = n.textContent.match(/([0-9]+)(%?)/);
+        countUp(n, Number(value), { suffix });
+      });
+      petalsOn(body.querySelector(".empty"));
+      if (pct === 100) hanamaruOn(mark);
+    }
     if (moreDue) return;
     api.get("/api/kana/stats").then(stats => {
       if (stats.due_next_day) ahead.textContent = `${stats.due_next_day} review${stats.due_next_day === 1 ? "" : "s"} due in the next 24 hours.`;
@@ -683,7 +711,7 @@ async function renderReview() {
     const reveal = el("div", { class: "reveal" });
     const next = () => goOver(idx + 1, nextDue, moreDue);
     const show = () => {
-      reveal.replaceChildren(
+      revealWith(reveal, 
         el("div", { class: "fix", style: "font-size:1.4rem;margin:.5rem 0" }, el("span", { class: "new", lang: ja(m.answer) }, m.answer)),
         el("button", { class: "btn btn-primary", type: "button", onclick: next },
           el("span", { class: "arrow" }, idx + 1 < missed.length ? "Next" : "Done")));
@@ -693,7 +721,7 @@ async function renderReview() {
     reveal.append(el("button", { class: "btn btn-primary", type: "button", onclick: show }, "Show answer"));
     setPassKeys(e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); show(); } });
     keys(["Enter", "show the answer, then next"]);
-    body.replaceChildren(
+    showStage(
       el("div", { class: "session-bar" },
         el("span", {}, `${idx + 1} of ${missed.length}`),
         el("div", { class: "progress" }, el("div", { class: "progress-fill", style: `width:${(idx / missed.length) * 100}%` })),

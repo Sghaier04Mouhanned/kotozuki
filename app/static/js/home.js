@@ -29,10 +29,17 @@ function showLevel(progress) {
   const f = total ? done / total : 0;
   levelShown = true;
   $("#side-level").hidden = false;
-  $("#side-moon").setAttribute("d", moonPath(24, 24, 20, f));
+  // It waxes from the phase last seen in this browser to today's.
+  const seen = prefs.get("moon.seen", null);
+  const from = seen?.level === level && seen.f < f ? seen.f : f;
+  prefs.set("moon.seen", { level, f });
+  tween(from === f ? 0 : 1100, e => {
+    const now = from + (f - from) * e;
+    $("#side-moon").setAttribute("d", moonPath(24, 24, 20, now));
+    $("#moon-lit").setAttribute("d", moonPath(100, 100, 62, now));
+  });
   $("#side-level-name").textContent = `JLPT ${level}`;
   $("#side-level-sub").textContent = `${done} of ${total} lessons`;
-  $("#moon-lit").setAttribute("d", moonPath(100, 100, 62, f));
   $("#moon-caption").textContent = f >= 1 ? `Your ${level} moon is full: every lesson done`
     : `Your ${level} moon · ${Math.round(f * 100)}% full. It grows with every lesson you finish.`;
   return level;
@@ -65,7 +72,14 @@ function drawWeek(days) {
   }));
   const sum = totals.reduce((x, y) => x + y, 0);
   $("#week-sum").textContent = sum ? `${sum} reviews and answers this week` : "Nothing studied yet this week";
+  // The first time Today is shown, the days fill one after another.
+  if (homeAnimated) return;
+  $("#week-bars").querySelectorAll(".week-bar:not(.empty)").forEach((bar, i) => motionOK()
+    ? anim(bar, [{ transform: "scaleY(0)" }, { transform: "scaleY(1.06)", offset: .7 }, { transform: "none" }], { duration: 320, delay: 80 * i })
+    : anim(bar, [{ opacity: 0 }, { opacity: .55 }], { duration: 160 }));
 }
+
+let homeAnimated = false;
 
 async function renderHome() {
   greet();
@@ -100,6 +114,14 @@ async function renderHome() {
   $("#sofar-kanji").textContent = known(kanji);
   $("#sofar-kanji-label").textContent = kanji ? `of ${kanji.total} ${level} kanji known` : "kanji known";
   drawWeek(progress.activity);
+  // ...and the counts count up to theirs.
+  if (!homeAnimated) {
+    countUp($("#stat-due"), due);
+    countUp($("#stat-today"), stats.reviews_today);
+    if (stats.streak_days) countUp($("#streak-text"), stats.streak_days,
+      { suffix: ` day${stats.streak_days === 1 ? "" : "s"} in a row`, ms: 500 });
+  }
+  homeAnimated = true;
 }
 
 /* ================= progress ================= */
