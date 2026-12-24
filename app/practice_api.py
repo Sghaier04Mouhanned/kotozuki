@@ -54,8 +54,8 @@ def _face(conn, now: float) -> str | None:
 
 
 def _missed(conn, since: float) -> tuple[list[dict], int]:
-    """Cards answered wrong since then, the latest first, each once: what was asked (ask), what it
-    is (answer) and what to say aloud (say)."""
+    """Cards answered wrong since then, the latest first, each once: which part of the reviews
+    (part), what was asked (ask), what it is (answer) and what to say aloud (say)."""
     rows = conn.execute(
         """SELECT 'kana' AS part, c.id, c.script, c.kana AS a, NULL AS b, NULL AS k, MAX(r.reviewed_at) AS at
              FROM kana_reviews r JOIN kana_cards c ON c.id = r.card_id
@@ -77,16 +77,16 @@ def _missed(conn, since: float) -> tuple[list[dict], int]:
     romaji = {script: kana.lookup(script) for script in kana.SCRIPTS}
     for r in rows:
         if r["part"] == "kana":
-            item = {"ask": r["a"], "answer": romaji[r["script"]].get(r["a"], {}).get("romaji", ""), "say": r["a"]}
+            item = {"part": "kana", "ask": r["a"], "answer": romaji[r["script"]].get(r["a"], {}).get("romaji", ""), "say": r["a"]}
         elif r["part"] == "kanji":
             e = kanji.get(r["a"]) if kanji.available() else None
-            item = {"ask": r["a"], "answer": ", ".join(e["meanings"][:3]) if e else "", "say": None}
+            item = {"part": "kanji", "ask": r["a"], "answer": ", ".join(e["meanings"][:3]) if e else "", "say": None}
         elif r["script"] == "mistake":
-            item = {"ask": r["a"], "answer": r["b"], "say": r["b"]}
+            item = {"part": "correction", "ask": r["a"], "answer": r["b"], "say": r["b"]}
         elif r["script"] in ("listen", "grammar"):
-            item = {"ask": r["a"], "answer": r["k"], "say": r["a"]}
+            item = {"part": "sentence", "ask": r["a"], "answer": r["k"], "say": r["a"]}
         else:  # a word, either way round
-            item = {"ask": r["a"], "reading": r["b"] if r["b"] != r["a"] else None, "answer": r["k"], "say": r["b"]}
+            item = {"part": "word", "ask": r["a"], "reading": r["b"] if r["b"] != r["a"] else None, "answer": r["k"], "say": r["b"]}
         if item["ask"] and item["ask"] not in seen:  # a word missed both ways is one word
             seen.add(item["ask"])
             items.append(item)

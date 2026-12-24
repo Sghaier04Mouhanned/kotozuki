@@ -84,8 +84,8 @@ class Overview(unittest.TestCase):
             conn.execute("INSERT INTO deck_reviews (card_id, rating, reviewed_at) VALUES (?, 3, ?)", (old_id, now - 60))
         ov = client().get("/api/practice").json()
         self.assertEqual(ov["missed_count"], 2)
-        self.assertEqual(ov["missed"][0], {"ask": "駅", "reading": "えき", "answer": "umbrella", "say": "えき"})  # latest first
-        self.assertEqual(ov["missed"][1], {"ask": "ぬ", "answer": "nu", "say": "ぬ"})
+        self.assertEqual(ov["missed"][0], {"part": "word", "ask": "駅", "reading": "えき", "answer": "umbrella", "say": "えき"})  # latest first
+        self.assertEqual(ov["missed"][1], {"part": "kana", "ask": "ぬ", "answer": "nu", "say": "ぬ"})
 
 
 class Waits(unittest.TestCase):
@@ -104,6 +104,27 @@ class Waits(unittest.TestCase):
         card = srs.new_card().to_json()
         srs.intervals(card)
         self.assertEqual(srs.intervals(card), srs.intervals(card))
+
+
+class Pages(unittest.TestCase):
+    def test_the_longest_streak_beside_this_one(self):
+        from app.kana_api import _best_streak
+        self.assertEqual(_best_streak([]), 0)
+        self.assertEqual(_best_streak(["2026-12-24", "2026-12-23", "2026-12-10", "2026-12-09", "2026-12-08"]), 3)
+        self.assertIn("streak_best", client().get("/api/kana/stats").json())
+
+    def test_a_saved_word_opened_in_the_notebook(self):
+        now = time.time()
+        with db.connect() as conn:
+            clear(conn)
+            card = add_word(conn, "傘", "かさ", now + DAY)
+            vocab_id = conn.execute("SELECT ref_id FROM deck_cards WHERE id = ?", (card,)).fetchone()[0]
+            for rating in (3, 1):
+                conn.execute("INSERT INTO deck_reviews (card_id, rating, reviewed_at) VALUES (?, ?, ?)", (card, rating, now))
+        word = client().get(f"/api/vocab/{vocab_id}").json()
+        self.assertEqual((word["word"], word["kanji"], word["reviews"], word["right"]), ("傘", ["傘"], 2, 1))
+        self.assertIn("example", word)
+        self.assertEqual(client().get("/api/vocab/999999").status_code, 404)
 
 
 class QuizAbout(unittest.TestCase):

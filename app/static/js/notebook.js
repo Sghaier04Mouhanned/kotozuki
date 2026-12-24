@@ -25,33 +25,55 @@ async function turnPage(tab) {
     { transform: "none", opacity: 1 }] : [{ opacity: 0 }, { opacity: 1 }], { duration: move ? 280 : 160 });
 }
 
+// What the Notebook is showing: a status filter, the search, and the word open beside the cards.
+const notebook = { filter: "all", query: "", word: null };
+
+const STATUS_NAMES = { learning: "Learning", known: "Known", mastered: "Mastered" };
+const WORD_SOURCES = { chat: "from a chat", jlpt: "from the word lists", quiz: "from a quiz", lesson: "from a lesson",
+  reading: "from a passage", listening: "from a listening item", story: "from a story" };
+
 async function renderNotebook() {
   const tabs = $("#notebook-tabs");
   const tab = prefs.get("notebook.tab", "words");
   tabs.querySelectorAll("button").forEach(b => {
-    b.classList.toggle("active", b.dataset.tab === tab);
-    b.onclick = () => turnPage(b.dataset.tab);
+    const on = b.dataset.tab === tab;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", String(on));
+    b.onclick = () => { if (!on) { notebook.filter = "all"; turnPage(b.dataset.tab); } };
   });
   const body = $("#notebook-body");
+  // Every tab's list at once: the tabs show how many each holds.
+  const [{ words }, { mistakes }, { sentences }, { boards }] = await Promise.all(
+    ["/api/vocab", "/api/mistakes", "/api/sentences", "/api/boards"].map(u => api.get(u)));
+  const lists = { words, mistakes, sentences, boards };
+  tabs.querySelectorAll("[data-count]").forEach(n => { n.textContent = lists[n.dataset.count].length || ""; });
+
+  const search = $("#notebook-search");
+  search.value = notebook.query;
+  search.placeholder = { words: "Search word, reading, meaning", mistakes: "Search your corrections",
+    sentences: "Search sentences", boards: "Search boards" }[tab];
+  search.oninput = () => { notebook.query = search.value; draw(); };
+
   const statusDot = status => el("i", { class: `dot ${status}`, title: status });
   // Card care: pause or resume (it keeps its schedule), start again from the beginning.
   const care = (item, label) => !item.card_id ? [] : [
     el("button", { class: "icon-btn care", type: "button",
       title: item.suspended ? "Resume: back in your reviews" : "Pause: stop reviewing it for now",
       "aria-label": item.suspended ? `Resume ${label}` : `Pause ${label}`,
-      onclick: async () => {
-        await api.post("/api/deck/suspend", { card_id: item.card_id, suspended: !item.suspended });
-        justPaused = item.suspended ? null : item.card_id;
-        renderNotebook();
-      } }, icon(item.suspended ? "play" : "pause")),
+      onclick: () => pause(item) }, icon(item.suspended ? "play" : "pause")),
     el("button", { class: "icon-btn care", type: "button", title: "Start again: learn it from the beginning",
-      "aria-label": `Start ${label} again`,
-      onclick: async () => {
-        if (!confirm(`Start ${label} again from the beginning? It comes back in your next review as a new card.`)) return;
-        await api.post("/api/deck/reset", { card_id: item.card_id });
-        renderNotebook();
-      } }, icon("replay")),
+      "aria-label": `Start ${label} again`, onclick: () => restart(item, label) }, icon("replay")),
   ];
+  async function pause(item) {
+    await api.post("/api/deck/suspend", { card_id: item.card_id, suspended: !item.suspended });
+    justPaused = item.suspended ? null : item.card_id;
+    renderNotebook();
+  }
+  async function restart(item, label) {
+    if (!confirm(`Start ${label} again from the beginning? It comes back in your next review as a new card.`)) return;
+    await api.post("/api/deck/reset", { card_id: item.card_id });
+    renderNotebook();
+  }
   // The tag of what was just paused fades in.
   const pausedTag = item => {
     if (!item.suspended) return "";
@@ -73,8 +95,44 @@ async function renderNotebook() {
     fields[0].select();
   }
 
-  if (tab === "words") {
-    const { words } = await api.get("/api/vocab");
+  // ----- the filter by status (not for boards) -----
+  const items = lists[tab];
+  const statusOf = x => x.suspended ? "paused" : x.status;
+  const filters = $("#notebook-filters");
+  filters.hidden = tab === "boards" || !items.length;
+  const counts = { all: items.length };
+  for (const x of items) counts[statusOf(x)] = (counts[statusOf(x)] || 0) + 1;
+  if (!["all", ...Object.keys(counts)].includes(notebook.filter)) notebook.filter = "all";
+  filters.replaceChildren(...[["all", "All"], ["learning", "Learning"], ["known", "Known"], ["mastered", "Mastered"], ["paused", "Paused"]]
+    .filter(([key]) => counts[key])
+    .map(([key, label]) => el("button", { type: "button", class: `notebook-filter${key === notebook.filter ? " active" : ""}`,
+      "aria-pressed": String(key === notebook.filter), onclick: () => { notebook.filter = key; renderNotebook(); } },
+      key !== "all" && key !== "paused" ? el("i", { class: `dot ${key}`, "aria-hidden": "true" }) : "", `${label} ${counts[key]}`)));
+
+  const text = {
+    words: w => [w.word, w.reading, w.meaning], mistakes: m => [m.wrong, m.correct, m.note],
+    sentences: s => [s.jp, s.en, s.lesson], boards: b => [b.title, b.question],
+  }[tab];
+  const shown = () => {
+    const q = notebook.query.trim().toLowerCase();
+    return items.filter(x => (notebook.filter === "all" || statusOf(x) === notebook.filter)
+      && (!q || text(x).some(v => (v || "").toLowerCase().includes(q))));
+  };
+  const nothingFound = () => el("p", { class: "muted notebook-none" }, "Nothing matches. ",
+    el("button", { class: "link-btn", type: "button", onclick: () => { notebook.query = ""; notebook.filter = "all"; renderNotebook(); } }, "Show everything"));
+
+  draw();
+
+  function draw() {
+    const list = shown();
+    if (tab === "words") drawWords(list);
+    else if (tab === "boards") drawBoards(list);
+    else if (tab === "sentences") drawSentences(list);
+    else drawMistakes(list);
+  }
+
+  // ----- words: cards, and the one open beside them -----
+  function drawWords(list) {
     const paused = words.filter(w => w.suspended).length;
     $("#notebook-hint").textContent = `${words.length} saved${paused ? ` (${paused} paused)` : ""} · click words in your chats with Sensei to add more`;
     if (!words.length) {
@@ -84,34 +142,70 @@ async function renderNotebook() {
         el("div", { class: "btn-row" }, el("a", { class: "btn btn-primary", href: "#tutor" }, "Talk to Sensei"))));
       return;
     }
-    body.replaceChildren(el("div", { class: "list" }, words.map(w => {
-      const sub = el("div", { class: "list-sub" }, w.meaning, pausedTag(w));
-      const main = el("div", { class: "list-main" },
-        el("div", { class: "list-title", lang: "ja" }, w.word, w.reading !== w.word && el("small", {}, w.reading)), sub);
-      const edit = () => {
-        sub.remove();
-        const meaning = el("input", { class: "edit-field", value: w.meaning, maxlength: 300, "aria-label": `Meaning of ${w.word}` });
-        editIn(main, [meaning], () => api.patch(`/api/vocab/${w.id}`, { meaning: meaning.value }));
-      };
-      return el("div", { class: `list-row${w.suspended ? " suspended" : ""}` },
-        statusDot(w.status),
-        main,
-        el("div", { class: "list-tools" },
-          speakButton(w.reading),
-          el("button", { class: "icon-btn care", type: "button", title: "Edit the meaning", "aria-label": `Edit the meaning of ${w.word}`,
-            onclick: edit }, icon("pen")),
-          ...care(w, w.word),
-          el("button", { class: "icon-btn", type: "button", title: "Remove word", "aria-label": "Remove word",
-            onclick: async e => {
-              const row = e.currentTarget.closest(".list-row");
-              if (!confirm(`Remove ${w.word} from your words? Its review history is deleted too.`)) return;
-              await api.delete(`/api/vocab/${w.id}`);
-              await foldAway(row);
-              renderNotebook();
-            } }, icon("trash"))));
-    })));
-  } else if (tab === "boards") {
-    const { boards } = await api.get("/api/boards");
+    if (!list.some(w => w.id === notebook.word)) notebook.word = list[0]?.id ?? null;
+    const when = w => w.suspended ? "won't come up until you resume it"
+      : !w.due_ts || w.due_ts <= Date.now() / 1000 ? "due now" : `next in ${waitText(w.due_ts - Date.now() / 1000)}`;
+    const detail = el("aside", { class: "word-open", "aria-live": "polite" });
+    const cards = list.map(w => el("button", { type: "button", class: `word-card${w.suspended ? " paused" : ""}${w.id === notebook.word ? " active" : ""}`,
+      "aria-pressed": String(w.id === notebook.word),
+      onclick: e => {
+        notebook.word = w.id;
+        body.querySelectorAll(".word-card").forEach(c => { c.classList.toggle("active", c === e.currentTarget); c.setAttribute("aria-pressed", String(c === e.currentTarget)); });
+        openWord(detail, w);
+      } },
+      el("span", { class: "word-card-head" }, el("span", { class: "word-card-word", lang: "ja" }, w.word),
+        el("span", { class: `word-card-status ${statusOf(w)}` }, w.suspended ? "paused" : `● ${w.status}`)),
+      w.reading !== w.word ? el("span", { class: "word-card-reading", lang: "ja" }, w.reading) : "",
+      el("span", { class: "word-card-meaning" }, w.meaning),
+      el("span", { class: "word-card-meta" }, `${WORD_SOURCES[w.source] || `from ${w.source}`} · ${when(w)}`)));
+    body.replaceChildren(list.length
+      ? el("div", { class: "words-layout" }, el("div", { class: "word-cards" }, cards), detail)
+      : nothingFound());
+    const open = list.find(w => w.id === notebook.word);
+    if (open) openWord(detail, open);
+  }
+
+  async function openWord(box, w) {
+    box.replaceChildren(el("div", { class: "word-open-head" },
+      el("div", {}, el("div", { class: "word-open-word", lang: "ja" }, w.word),
+        w.reading !== w.word ? el("div", { class: "word-open-reading", lang: "ja" }, w.reading) : ""),
+      speakButton(w.reading)));
+    let d;
+    try { d = await api.get(`/api/vocab/${w.id}`); } catch (err) { showError(err); return; }
+    if (notebook.word !== w.id) return;  // another card was opened meanwhile
+    const meaning = el("div", { class: "word-open-meaning" }, el("span", {}, d.meaning),
+      el("button", { class: "link-btn", type: "button", onclick: () => {
+        meaning.replaceChildren();
+        const field = el("input", { class: "edit-field", value: d.meaning, maxlength: 300, "aria-label": `Meaning of ${d.word}` });
+        editIn(meaning, [field], () => api.patch(`/api/vocab/${d.id}`, { meaning: field.value }));
+      } }, "Edit meaning"));
+    const saved = new Date(d.created_at * 1000);
+    const days = Math.floor((Date.now() - saved) / 86400000);
+    box.append(
+      meaning,
+      d.example ? el("div", { class: "word-open-example" },
+        richEl("div", { class: "jp-line", lang: "ja" }, d.example.segments),
+        el("div", { class: "muted" }, d.example.en)) : "",
+      el("dl", { class: "word-open-facts" },
+        el("dt", {}, "Saved"), el("dd", {}, `${days === 0 ? "today" : days === 1 ? "yesterday" : storyDate(d.created_at, { day: "numeric", month: "long" })}, ${WORD_SOURCES[d.source] || `from ${d.source}`}`),
+        d.level ? [el("dt", {}, "Level"), el("dd", {}, `JLPT ${d.level}`)] : "",
+        el("dt", {}, "Reviews"), el("dd", {}, !d.reviews ? "none yet"
+          : `${d.reviews}, ${d.right === d.reviews ? (d.reviews === 1 ? "right" : d.reviews === 2 ? "both right" : "all right") : `${d.right} right`}`),
+        el("dt", {}, "Next"), el("dd", {}, d.suspended ? "paused" : !d.due_ts || d.due_ts <= Date.now() / 1000 ? "due now" : `in ${waitText(d.due_ts - Date.now() / 1000)}`),
+        d.kanji.length ? [el("dt", {}, "Kanji"), el("dd", { lang: "ja" }, d.kanji.flatMap((k, i) => [i ? " · " : "", el("a", { href: `#kanji/${encodeURIComponent(k)}` }, k)]))] : ""),
+      el("div", { class: "word-open-actions" },
+        d.card_id ? el("button", { class: "btn", type: "button", onclick: () => pause(d) }, d.suspended ? "Resume" : "Pause") : "",
+        d.card_id ? el("button", { class: "btn", type: "button", onclick: () => restart(d, d.word) }, "Learn again") : "",
+        el("button", { class: "btn btn-danger", type: "button", onclick: async () => {
+          if (!confirm(`Remove ${d.word} from your words? Its review history is deleted too.`)) return;
+          await api.delete(`/api/vocab/${d.id}`);
+          await foldAway(body.querySelector(".word-card.active"));
+          notebook.word = null;
+          renderNotebook();
+        } }, "Remove")));
+  }
+
+  function drawBoards(list) {
     $("#notebook-hint").textContent = `${boards.length} saved · Save a board on Sensei's whiteboard to keep it here`;
     if (!boards.length) {
       body.replaceChildren(el("div", { class: "empty" },
@@ -120,7 +214,7 @@ async function renderNotebook() {
         el("div", { class: "btn-row" }, el("a", { class: "btn btn-primary", href: "#board" }, "Open the whiteboard"))));
       return;
     }
-    body.replaceChildren(el("div", { class: "list board-list" }, boards.map(b =>
+    body.replaceChildren(!list.length ? nothingFound() : el("div", { class: "list board-list" }, list.map(b =>
       el("div", { class: "list-row" },
         el("div", { class: "list-main" },
           el("a", { class: "list-title", href: `#board/${b.id}` }, b.title),
@@ -134,8 +228,9 @@ async function renderNotebook() {
             await foldAway(row);
             renderNotebook();
           } }, icon("trash"))))));
-  } else if (tab === "sentences") {
-    const { sentences } = await api.get("/api/sentences");
+  }
+
+  function drawSentences(list) {
     $("#notebook-hint").textContent = `${sentences.length} in your reviews · a few a day from the lessons you finish`;
     if (!sentences.length) {
       body.replaceChildren(el("div", { class: "empty" },
@@ -144,15 +239,16 @@ async function renderNotebook() {
         el("div", { class: "btn-row" }, el("a", { class: "btn btn-primary", href: "#lessons" }, "Go to the lessons"))));
       return;
     }
-    body.replaceChildren(el("div", { class: "list" }, sentences.map(s =>
+    body.replaceChildren(!list.length ? nothingFound() : el("div", { class: "list" }, list.map(s =>
       el("div", { class: `list-row${s.suspended ? " suspended" : ""}` },
         statusDot(s.status),
         el("div", { class: "list-main" },
           el("div", { class: "list-title", lang: "ja" }, s.jp),
           el("div", { class: "list-sub" }, s.en, s.lesson ? ` · ${s.lesson}` : "", pausedTag(s))),
         el("div", { class: "list-tools" }, speakButton(s.jp), ...care(s, "this sentence"))))));
-  } else {
-    const { mistakes } = await api.get("/api/mistakes");
+  }
+
+  function drawMistakes(list) {
     $("#notebook-hint").textContent = `${mistakes.length} logged · Sensei saves them when correcting you`;
     if (!mistakes.length) {
       body.replaceChildren(el("div", { class: "empty" },
@@ -160,7 +256,7 @@ async function renderNotebook() {
         el("p", {}, "No mistakes logged yet. Try writing Japanese to Sensei; corrections land here and in your reviews.")));
       return;
     }
-    body.replaceChildren(el("div", { class: "list" }, mistakes.map(m => {
+    body.replaceChildren(!list.length ? nothingFound() : el("div", { class: "list" }, list.map(m => {
       const fix = el("div", { class: "fix" }, el("span", { class: "old" }, m.wrong), " → ", el("span", { class: "new" }, m.correct));
       const sub = el("div", { class: "list-sub" }, m.note, pausedTag(m));
       const main = el("div", { class: "list-main" }, fix, sub);

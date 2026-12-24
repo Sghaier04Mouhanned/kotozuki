@@ -143,6 +143,7 @@ async function renderHome() {
   $("#hero-primary-label").textContent = due ? "Start review" : "Continue learning";
   renderPlan().catch(showError);
   renderBackups().catch(showError);
+  renderAsk().catch(() => {});
 
   updateBadge(due);
   $("#stat-due").textContent = due;
@@ -152,7 +153,8 @@ async function renderHome() {
     ? `About ${Math.max(1, Math.round(due / 5))} minute${due < 8 ? "" : "s"}`
     : stats.next_due ? `Next review ${timeUntil(stats.next_due)}` : "Learn your first kana to start";
   $("#streak-chip").hidden = !stats.streak_days;
-  $("#streak-text").textContent = `${stats.streak_days} day${stats.streak_days === 1 ? "" : "s"} in a row`;
+  $("#streak-text").textContent = `${stats.streak_days} day${stats.streak_days === 1 ? "" : "s"}`;
+  $("#streak-best").textContent = stats.streak_best > stats.streak_days ? `in a row · longest ${stats.streak_best}` : "in a row · your longest";
   // The streak's lantern swings once and glows when the streak has grown since Today was last shown.
   const streakSeen = prefs.get("streak.seen", null);
   prefs.set("streak.seen", stats.streak_days);
@@ -175,7 +177,7 @@ async function renderHome() {
     countUp($("#stat-due"), due);
     countUp($("#stat-today"), stats.reviews_today);
     if (stats.streak_days) countUp($("#streak-text"), stats.streak_days,
-      { suffix: ` day${stats.streak_days === 1 ? "" : "s"} in a row`, ms: 500 });
+      { suffix: ` day${stats.streak_days === 1 ? "" : "s"}`, ms: 500 });
   }
   homeAnimated = true;
 }
@@ -224,6 +226,11 @@ async function renderPlan() {
     $("#hero-primary-label").textContent = done ? "Continue today's plan" : "Start today's plan";
   }
 
+  // Under the greeting: what is left of today, in a line.
+  const left = steps.length - done;
+  $("#today-sub").textContent = plan.complete ? "Today's plan is done. Anything more is a bonus."
+    : `${left} step${left === 1 ? "" : "s"} ${done ? "left" : "today"}, about ${plan.minutes_left} minutes. Each one ticks itself off when you do it.`;
+
   const streak = plan.streak
     ? `${plan.streak} day${plan.streak > 1 ? "s" : ""} in a row`
     : plan.days_done ? "Finish today to start a new streak" : "";
@@ -254,6 +261,37 @@ async function renderPlan() {
           "Steps tick themselves off as you study, and the plan starts fresh each day.",
           streak && ` Plan streak: ${streak}.`),
   );
+}
+
+/* ================= something to ask Sensei ================= */
+
+// Two questions for Sensei from what was missed this week (else two of the chat's starters); one
+// opens a new chat and asks it.
+async function renderAsk() {
+  const { missed } = await api.get(`/api/practice?tz=${new Date().getTimezoneOffset()}`);
+  const ask = {
+    word: x => [`What does ${x.ask} mean, and how is it used?`, `Help me remember ${x.ask}${x.reading ? ` (${x.reading})` : ""}: what does it mean, and how is it used? Give me two short example sentences.`],
+    kana: x => [`A way to remember ${x.ask}`, `Give me a simple way to remember the kana ${x.ask}, and three common words that start with it.`],
+    kanji: x => [`The kanji ${x.ask}`, `Explain the kanji ${x.ask}: its meaning, its readings, and two common words with it.`],
+    correction: x => [`Why ${x.answer}?`, `I wrote "${x.ask}" and it was corrected to "${x.answer}". Why? Please explain simply.`],
+    sentence: x => [`What does ${x.ask} say?`, `Explain this sentence part by part: ${x.ask}`],
+  };
+  const picks = missed.filter(x => ask[x.part]).slice(0, 2).map(x => ask[x.part](x));
+  const fromMisses = picks.length > 0;
+  for (const [title, , prompt] of STARTERS) if (picks.length < 2) picks.push([title, prompt]);
+  const panel = $("#today-ask");
+  panel.hidden = false;
+  panel.replaceChildren(
+    el("div", { class: "panel-head" }, el("h2", { id: "ask-h" }, "Ask Sensei"), el("span", { class: "muted", lang: "ja" }, "先生")),
+    el("p", { class: "muted" }, fromMisses ? "From your misses this week:" : "A place to start:"),
+    el("div", { class: "today-ask-list" }, picks.map(([title, prompt]) =>
+      el("button", { class: "today-ask-item", type: "button", lang: /[぀-ヿ㐀-鿿]/.test(title) ? "ja" : null,
+        onclick: () => {
+          tutor.chatId = null;
+          prefs.set("chat.current", null);
+          tutor.autoStart = prompt;
+          location.hash = "#tutor";
+        } }, title))));
 }
 
 /* ================= backups ================= */

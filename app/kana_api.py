@@ -241,8 +241,19 @@ def get_stats():
         "reviews_today": reviews_today,
         "accuracy_today": round(correct_today / reviews_today, 3) if reviews_today else None,
         "streak_days": _streak(review_days),
+        "streak_best": _best_streak(review_days),
         "words": words,
     }
+
+
+def _best_streak(days_desc: list[str]) -> int:
+    """The longest run of consecutive days with a review, ever."""
+    days = sorted(date.fromisoformat(d) for d in days_desc)
+    best = run = 0
+    for i, day in enumerate(days):
+        run = run + 1 if i and day - days[i - 1] == timedelta(days=1) else 1
+        best = max(best, run)
+    return best
 
 
 def _streak(days_desc: list[str]) -> int:

@@ -316,12 +316,28 @@ function levelBlock({ page, levels, level, done, total, doneWord, intro, cards, 
     el("div", { class: "lesson-grid" }, cards));
 }
 
+// A small moon lit as far as f (0 to 1), as on Today.
+function miniMoon(f, size = 56) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 56 56", width: size, height: size, "aria-hidden": "true", class: "mini-moon" })) svg.setAttribute(k, v);
+  const dark = document.createElementNS(ns, "circle");
+  for (const [k, v] of Object.entries({ class: "moon-dark", cx: 28, cy: 28, r: 24 })) dark.setAttribute(k, v);
+  const lit = document.createElementNS(ns, "path");
+  lit.setAttribute("class", "moon-lit");
+  lit.setAttribute("d", moonPath(28, 28, 24, f));
+  svg.append(dark, lit);
+  return svg;
+}
+
+// The lessons of a level as a path: the next lesson large at the top, then every lesson in order
+// (a run of finished ones folded into one row), and beside it how far the level has come.
 async function renderLessons() {
   const body = $("#lessons-body");
+  body.classList.toggle("bare", !routeArg);  // the list sits on the page; a lesson on its panel
   if (routeArg) return renderLesson(body, routeArg);
 
-  const { lessons } = await api.get("/api/lessons");
-  const next = lessons.find(l => l.status !== "done");
+  const [{ lessons }, progress] = await Promise.all([api.get("/api/lessons"), api.get("/api/progress").catch(() => null)]);
   const levels = [...new Set(lessons.map(l => l.level))];
   const intro = {
     N5: "The basics: polite sentences, particles, verbs, adjectives and counting.",
@@ -332,24 +348,115 @@ async function renderLessons() {
   };
   const level = shownLevel.lessons ||= learnerLevel(lessons);
   const ofLevel = lessons.filter(l => l.level === level);
+  const done = ofLevel.filter(l => l.status === "done").length;
+  const next = ofLevel.find(l => l.status === "started") || ofLevel.find(l => l.status !== "done");
   // A finished lesson carries a 済 seal, stamped on the first time it's shown finished.
   const justDone = newSince("lessons.done", lessons.filter(l => l.status === "done").map(l => l.id));
-  body.replaceChildren(
-    el("div", { class: "panel-head" },
-      el("h2", {}, "JLPT lessons"),
-      el("span", { class: "muted" }, "Read, practice with Sensei, then mark complete to add the words to your reviews")),
-    levelBlock({
-      page: "lessons", levels, level, total: ofLevel.length, doneWord: "complete", intro: intro[level],
-      done: ofLevel.filter(l => l.status === "done").length, rerender: renderLessons,
-      cards: ofLevel.map(l =>
-        el("a", { class: `lesson-card${l === next ? " next" : ""}`, href: `#lessons/${l.id}` },
-          el("div", { class: "num" }, `${l.level} · Lesson ${l.number}`,
-            l.status === "done" ? sealMark("済", "Done", justDone.has(l.id))
-              : l.status !== "new" && el("span", { class: `status-pill ${l.status}` }, "In progress")),
-          el("div", { class: "jp", lang: "ja" }, l.jp_title),
-          el("div", { class: "title" }, l.title),
-          el("div", { class: "goal" }, l.goal))),
+
+  const tabs = el("div", { class: "segmented level-tabs lesson-levels", role: "group", "aria-label": "JLPT level" },
+    levels.map(lvl => {
+      const of = lessons.filter(l => l.level === lvl);
+      const n = of.filter(l => l.status === "done").length;
+      return el("button", { type: "button", class: lvl === level ? "active" : "", "aria-pressed": String(lvl === level),
+        onclick: () => { shownLevel.lessons = lvl; renderLessons(); } },
+        lvl, n ? el("span", { class: "tab-count" }, `${n}/${of.length}`) : "");
     }));
+
+  // ----- the lesson to do next -----
+  let upNext = "";
+  if (next) {
+    const detail = await api.get(`/api/lessons/${next.id}`).catch(() => null);
+    const ex = detail?.examples?.[0];
+    const glyph = [...(next.jp_title || "")].find(ch => !/[〜～・\s（）()]/.test(ch)) || "課";
+    const practise = el("button", { class: "btn", type: "button", onclick: async () => {
+      practise.disabled = true;
+      const { chat_id } = await api.post(`/api/lessons/${next.id}/practice`, {});
+      tutor.chatId = chat_id;
+      prefs.set("chat.current", chat_id);
+      tutor.autoStart = "I've read the lesson. Let's practice!";
+      location.hash = "#tutor";
+    } }, "Try it with Sensei");
+    upNext = el("section", { class: "lesson-next", "aria-labelledby": "lesson-next-h" },
+      el("div", { class: "lesson-next-glyph", lang: "ja", "aria-hidden": "true" }, glyph),
+      el("div", { class: "lesson-next-main" },
+        el("span", { class: "muted" }, `${next.status === "started" ? "Carry on" : "Up next"} · ${level} lesson ${next.number}`),
+        el("h2", { id: "lesson-next-h" }, next.title),
+        el("p", { class: "lesson-next-jp", lang: "ja" }, next.jp_title),
+        ex ? richEl("p", { class: "lesson-next-ex", lang: "ja" }, ex.segments) : "",
+        el("p", { class: "muted" }, ex ? ex.en : next.goal),
+        detail ? el("p", { class: "muted lesson-next-counts" },
+          `${detail.points.length} points · ${detail.examples.length} examples · ${detail.vocab.length} words`) : "",
+        el("div", { class: "btn-row" },
+          el("a", { class: "btn btn-primary", href: `#lessons/${next.id}` },
+            next.status === "started" ? `Continue lesson ${next.number}` : `Start lesson ${next.number}`),
+          practise)));
+  }
+
+  // ----- every lesson of the level, in order -----
+  const row = l => el("li", {}, el("a", { class: `lesson-row ${l.status}${l === next ? " next" : ""}`, href: `#lessons/${l.id}`, title: l.goal },
+    el("span", { class: "lesson-row-num" }, l.number),
+    el("span", { class: "lesson-row-main" }, el("span", { class: "lesson-row-title" }, l.title),
+      el("span", { class: "lesson-row-jp", lang: "ja" }, l.jp_title)),
+    l.status === "done" ? sealMark("済", "Done", justDone.has(l.id))
+      : l === next ? el("span", { class: "lesson-row-tag" }, next.status === "started" ? "in progress" : "up next")
+      : l.status === "started" ? el("span", { class: "status-pill started" }, "In progress") : ""));
+  const path = el("ol", { class: "lesson-path" });
+  for (let i = 0; i < ofLevel.length;) {
+    let j = i;
+    while (j < ofLevel.length && ofLevel[j].status === "done" && !justDone.has(ofLevel[j].id)) j++;
+    if (j - i >= 3) {  // three or more finished in a row: one row, opened on request
+      const run = ofLevel.slice(i, j);
+      const folded = el("li", { class: "lesson-run" }, el("button", { type: "button", class: "lesson-row done",
+        "aria-expanded": "false", onclick: () => folded.replaceWith(...run.map(row)) },
+        el("span", { class: "lesson-row-num" }, `${run[0].number}–${run.at(-1).number}`),
+        el("span", { class: "lesson-row-main" }, el("span", { class: "lesson-row-title" }, `${run.length} lessons done`),
+          el("span", { class: "lesson-row-jp" }, run.slice(0, 3).map(l => l.title).join(", ") + (run.length > 3 ? "…" : ""))),
+        el("span", { class: "lesson-row-tag" }, "Show")));
+      path.append(folded);
+      i = j;
+    } else {
+      path.append(row(ofLevel[i]));
+      i++;
+    }
+  }
+
+  // ----- how far this level has come, and what goes with it -----
+  const bar = (label, d, total) => total ? el("div", { class: "lesson-meter" },
+    el("div", { class: "lesson-meter-head" }, el("span", {}, label), el("span", { class: "muted" }, `${d} of ${total}`)),
+    el("div", { class: "progress" }, el("div", { class: "progress-fill", style: `width:${d / total * 100}%` }))) : "";
+  const known = c => c ? c.known + c.mastered : 0;
+  const kana = level === "N5" && progress?.kana ? Object.values(progress.kana) : [];
+  const read = progress?.reading?.[level], heard = progress?.listening?.[level];
+  const side = el("aside", { class: "lesson-side", "aria-label": `Your ${level}` },
+    el("section", { class: "lesson-side-card" },
+      el("div", { class: "lesson-side-head" }, miniMoon(ofLevel.length ? done / ofLevel.length : 0),
+        el("div", {}, el("b", {}, `Your ${level}`), el("span", { class: "muted" }, "The moon fills as you go"))),
+      bar("Lessons", done, ofLevel.length),
+      progress ? bar("Words", known(progress.words?.[level]), progress.words?.[level]?.total || 0) : "",
+      progress ? bar("Kanji", known(progress.kanji?.[level]), progress.kanji?.[level]?.total || 0) : "",
+      kana.length ? bar("Kana", kana.reduce((n, s) => n + s.known + s.mastered, 0), kana.reduce((n, s) => n + s.total, 0)) : ""),
+    el("section", { class: "lesson-side-card" },
+      el("b", {}, "With this level"),
+      read ? el("a", { class: "lesson-side-link", href: "#reading" }, el("span", {}, "Reading passages"), el("span", { class: "muted" }, `${read.done} of ${read.total}`)) : "",
+      heard ? el("a", { class: "lesson-side-link", href: "#listening" }, el("span", {}, "Listening items"), el("span", { class: "muted" }, `${heard.done} of ${heard.total}`)) : "",
+      el("a", { class: "lesson-side-link", href: "#words", onclick: () => prefs.set("words.level", level) }, el("span", {}, `${level} words`), el("span", { class: "muted" }, "the list")),
+      el("a", { class: "lesson-side-link", href: "#pitch" }, el("span", {}, "Shadowing"), el("span", { class: "muted" }, "pitch"))));
+
+  body.replaceChildren(
+    el("div", { class: "lessons-top" },
+      pageHead("課", "Lessons", `${lessons.length} grammar lessons from N5 to N1, each with examples, its words, and a chat with Sensei to try it out.`),
+      tabs),
+    el("div", { class: "lessons-layout" },
+      el("div", { class: "lessons-main" },
+        upNext || el("section", { class: "lesson-next done" }, sealMark("済", "Done", false),
+          el("div", { class: "lesson-next-main" }, el("h2", {}, `Every ${level} lesson is done`),
+            el("p", { class: "muted" }, levels[levels.indexOf(level) + 1] ? `${levels[levels.indexOf(level) + 1]} comes next.` : "That's the last level. おめでとう！"))),
+        el("section", { class: "lessons-path", "aria-labelledby": "lesson-path-h" },
+          el("div", { class: "lessons-path-head" }, el("h2", { id: "lesson-path-h" }, `The ${level} path`),
+            el("span", { class: "muted" }, `${done} done · ${ofLevel.length - done} to go`)),
+          el("p", { class: "muted level-intro" }, intro[level]),
+          path)),
+      side));
 }
 
 // Shows which sounds of the target sentence were heard (green) or missed (red).

@@ -98,6 +98,24 @@ def list_vocab():
                       for r in rows]}
 
 
+@router.get("/vocab/{vocab_id}")
+def vocab_detail(vocab_id: int):
+    """One saved word for the Notebook: its level and an example, its kanji, and how its reviews
+    went (both its cards: the meaning and, once known, the word from its meaning)."""
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT v.*, c.id AS card_id, c.state, c.stability, c.due_ts, c.suspended FROM vocab v
+               LEFT JOIN deck_cards c ON c.kind = 'vocab' AND c.ref_id = v.id WHERE v.id = ?""", (vocab_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "word not found")
+        reviews, right = conn.execute(
+            """SELECT COUNT(*), COALESCE(SUM(r.rating > 1), 0) FROM deck_reviews r JOIN deck_cards c ON c.id = r.card_id
+               WHERE c.kind IN ('vocab', 'recall') AND c.ref_id = ?""", (vocab_id,)).fetchone()
+    return {**dict(row), "suspended": bool(row["suspended"]), "status": srs.status(row["state"], row["stability"]),
+            **_word_context(row["word"], row["reading"], row["entry_id"]),
+            "kanji": [ch for ch in row["word"] if _has_kanji(ch)], "reviews": reviews, "right": right}
+
+
 @router.delete("/vocab/{vocab_id}")
 def delete_vocab(vocab_id: int):
     with connect() as conn:

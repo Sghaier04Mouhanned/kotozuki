@@ -74,16 +74,44 @@ function messageEl(msg) {
       (msg.warnings || []).map(warningEl),
       isAssistant && msg.content?.trim() && el("div", { class: "msg-actions" },
         el("button", { type: "button", "aria-pressed": "false", title: "Read the reply aloud, English and Japanese",
-          onclick: e => readAloud(msg.content, e.currentTarget, msg.id) }, icon("sound"), el("span", { class: "label" }, "Listen"))),
+          onclick: e => readAloud(msg.content, e.currentTarget, msg.id) }, icon("sound"), el("span", { class: "label" }, "Listen")),
+        el("button", { type: "button", title: "Ask the same question on the whiteboard, drawn step by step",
+          onclick: e => explainOnBoard(e.currentTarget.closest(".msg")) }, el("span", { class: "label" }, "Explain on the whiteboard"))),
       // Corrections this reply made, when a chat is opened again (a new reply's come with its done event).
       msg.mistakes?.length ? correctionCard(msg.mistakes, msg.mistakes.length) : null,
     ),
   );
 }
 
+// The question before a reply, on the whiteboard: it waits there to be drawn (a board counts in the day's allowance).
+function explainOnBoard(reply) {
+  let prev = reply?.previousElementSibling;
+  while (prev && !prev.classList.contains("msg-user")) prev = prev.previousElementSibling;
+  whiteboard.question = (prev?.querySelector(".bubble")?.textContent || "").trim().slice(0, 500);
+  whiteboard.result = null;
+  location.hash = "#board";
+}
+
+// Beside the chat: the corrections in it and the words saved from it (kept per chat in this browser).
+function refreshChatSide() {
+  const box = $("#chat-side-body");
+  if (!box) return;
+  const fixes = [...$("#messages").querySelectorAll(".correction .new")].map(n => n.textContent);
+  const words = tutor.chatId ? prefs.get(`chat.words.${tutor.chatId}`, []) : [];
+  box.replaceChildren(
+    el("p", { class: "chat-side-label" }, `Corrections · ${fixes.length}`),
+    fixes.length ? el("ul", { class: "chat-side-fixes", lang: "ja" }, fixes.map(f => el("li", {}, f)))
+      : el("p", { class: "muted" }, "Write some Japanese: what Sensei corrects shows here, and goes to your reviews."),
+    el("p", { class: "chat-side-label" }, `Words saved · ${words.length}`),
+    words.length ? el("div", { class: "chat-side-words" }, words.map(w => el("a", { href: "#notebook", lang: "ja",
+      onclick: () => prefs.set("notebook.tab", "words") }, w)))
+      : el("p", { class: "muted" }, "Click any word in a reply to look it up and save it."));
+}
+
 // What Sensei corrected, the way the reviews will ask it: the old version struck out, the new one beside it.
 function correctionCard(mistakes, saved) {
   return el("div", { class: "correction-card" },
+    el("span", { class: "correction-label" }, mistakes.length === 1 ? "One fix" : `${mistakes.length} fixes`),
     mistakes.map(m => el("div", { class: "correction" },
       el("div", { class: "fix", lang: "ja" }, el("span", { class: "old" }, m.wrong), icon("arrow"), el("span", { class: "new" }, m.correct)),
       m.note && el("div", { class: "correction-note" }, m.note))),
@@ -182,6 +210,11 @@ async function openWordPopup(span, seg, next) {
           await api.post("/api/vocab", { entry_id: entry.id, word: main });
           save.textContent = "Saved ✓";
           flyToNotebook(save, main);
+          if (tutor.chatId && !$("#view-tutor").hidden) {  // saved from a chat: listed beside it
+            const key = `chat.words.${tutor.chatId}`, label = reading ? `${main} ${reading}` : main;
+            prefs.set(key, [...new Set([...prefs.get(key, []), label])].slice(-30));
+            refreshChatSide();
+          }
           refreshBadge();
         } catch (err) {
           save.disabled = false;
@@ -345,11 +378,13 @@ async function openChat(id) {
   $("#messages").replaceChildren(...chat.messages.map(messageEl));
   const last = chat.messages[chat.messages.length - 1];
   if (last.role === "user") $("#messages").append(errorEl("This message has no reply yet."));
+  refreshChatSide();
   scrollMessages(true);
 }
 
 function showChatEmpty() {
   $("#chat-title").textContent = "Sensei";
+  later(refreshChatSide, 0);
   $("#chat-lesson-link").hidden = true;
   $("#messages").replaceChildren(el("div", { class: "chat-empty" },
     el("div", { class: "avatar", lang: "ja" }, "先"),
@@ -500,6 +535,7 @@ async function sendMessage(text) {
     tutor.busy = false;
     tutor.abort = null;
     composerBusy(false);
+    refreshChatSide();
     refreshAllowance().then(() => showAllowance($("#allowance"), "sensei"));
     loadChatList().then(() => {
       const active = $(".chat-item.active span");
