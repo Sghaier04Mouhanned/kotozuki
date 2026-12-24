@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.60 |
+| **Document version** | 1.61 |
 | **Document date** | 18 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -81,6 +81,7 @@
 | 1.58 | 2026-12-24 | Project maintainer | Kana, Words, Kanji, Read & listen, Progress and Talk redesigned as drawn on a third design canvas (Article 3.8, *Pages (v1.58)*): the kana chart in its card coloured by status (the next set dashed, later ones dimmed) beside the next set, this week's misses (`missed_week` in `GET /api/kana/groups`) and writing; Words with the next 5, 10 or 20 words to learn and the list as a table with when each word comes back (`due` in `GET /api/words`); Kanji with the chosen kanji opened beside the tiles; Read & listen as one page (`#reading`, and `#listening` without an item) with the next text and conversation and every text of the level; Progress with the five levels as moons, the pace of the last four weeks and when the level is covered at it (`pace` and `totals.mock_tests` in `GET /api/progress`), and a quiz on the weakest skill; Talk with the scenes as chips and, beside the conversation, the scene's goal as steps that tick off, phrases for it (`role`, `steps` and `phrases` in `GET /api/talk/scenarios`, `talk.SCENE_GUIDES`) and a tick under each line with nothing to fix. 343 tests. |
 | 1.59 | 2026-12-24 | Project maintainer | A lesson, a reading passage, a listening item, mock tests and shadowing redesigned as drawn on a fourth design canvas, the whiteboard kept as it was (Article 3.8, *Pages (v1.59)*): a lesson in four numbered parts with a step tracker, examples ticked when said well, its words beside it (`POST /api/lessons/{lesson_id}/words`) and a quick check that finishes the lesson at 80% or more (`get_lesson` gives `prev_id`, `prev_title`, `next_title`, `level_size`); a passage on a paper card with its questions beside it, the sentence holding each answer marked once checked and a translation switch; a listening item with a block per spoken line; mock tests with the last result (`latest` in `GET /api/mock`: score, sections against their minimums, question groups) and the level's tests against its pass line; shadowing one line at a time beside the set's best scores. 346 tests. |
 | 1.60 | 2026-12-24 | Project maintainer | A story, the mistakes, a word, a kanji, a mock test's results, the account, the welcome page and sign-in redesigned as drawn on a fifth design canvas, with quieter motion everywhere (Article 3.8, *Pages (v1.60)* and *Motion (v1.60)*): one easing curve, five lengths from 120 to 700 ms, nothing moving more than 8 px or growing past its size, nothing looping unless a voice plays or the mic listens; no shakes, petals, flying words, dealt cards, page turns, swings or counting up. `GET /api/missed` gives `cleared_recent`; `GET /api/words/{word_id}` gives `due` and the word's `kanji`; `GET /api/words/{word_id}/pitch` gives its pitch from the voice engine. 349 tests. |
+| 1.61 | 2026-12-24 | Project maintainer | *Your data* moved from Today to the Account page. The local app, which has no account, now has an *Account & data* page too (`#account`, linked from the foot of the sidebar; `renderLocalAccount` in `home.js`): the data file with *Download a backup* and *Restore from a file*, the daily copies each with *Restore*, where they are kept and how to move to another computer. On the website, the Account page's *Your data* card stays as it was. 349 tests. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -675,8 +676,8 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 |---|---|---|
 | `app/static/index.html` | 357 | Shell: top bar (with the website's account slot), 26 `<section class="view">` containers, footer; loads the fonts (`static/fonts/fonts.css`) and the script's 13 parts, in order |
 | `app/static/js/base.js` | 641 | Part 1 of 13: helpers (`el`, `api`, `prefs`, icons, `pageHead`, `waitText`), motion (`anim`, `rise`, `unfold`, `foldAway`, `stamp`, `hanamaruOn`…), speech and the microphone |
-| `app/static/js/shell.js` | 196 | Part 2 of 13: routing helpers, sections and their menus, the night and daylight switch |
-| `app/static/js/home.js` | 660 | Part 3 of 13: the home page, progress, today's plan, questions for Sensei, backups, the progress dashboard |
+| `app/static/js/shell.js` | 197 | Part 2 of 13: routing helpers, sections and their menus, the night and daylight switch |
+| `app/static/js/home.js` | 660 | Part 3 of 13: the home page, progress, today's plan, questions for Sensei, the local app's Account & data page (backups), the progress dashboard |
 | `app/static/js/kana.js` | 419 | Part 4 of 13: learning kana and the kana chart |
 | `app/static/js/review.js` | 931 | Part 5 of 13: the Practice page and the Review tab |
 | `app/static/js/practice.js` | 1,943 | Part 6 of 13: practice, lessons, Read & listen (reading and listening), retried questions, stories, pitch shadowing |
@@ -685,9 +686,9 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 | `app/static/js/notebook.js` | 290 | Part 9 of 13: the Notebook (tabs, search, status filter, word cards) |
 | `app/static/js/sensei.js` | 1,203 | Part 10 of 13: the chat with Sensei (and its reading aloud) and talk mode |
 | `app/static/js/board.js` | 1,068 | Part 11 of 13: Sensei's whiteboard |
-| `app/static/js/account.js` | 832 | Part 12 of 13: about you, the welcome page, legal pages, credits, sign-in, account and plans |
+| `app/static/js/account.js` | 836 | Part 12 of 13: about you, the welcome page, legal pages, credits, sign-in, account and plans |
 | `app/static/js/boot.js` | 73 | Part 13 of 13: the table of views (`views`), and starting the page (`boot`) |
-| `app/static/style.css` | 2,935 | "Quiet study room" theme, night (night, wisteria, seal red, moonlight) and daylight (washi paper, ink, deeper wisteria and seal red, gold moon, `:root[data-theme="daylight"]`), colour tokens on `:root`; contrast ratios documented in comments |
+| `app/static/style.css` | 2,940 | "Quiet study room" theme, night (night, wisteria, seal red, moonlight) and daylight (washi paper, ink, deeper wisteria and seal red, gold moon, `:root[data-theme="daylight"]`), colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 | `app/static/manifest.webmanifest` | 27 | Installing as an app (v1.21): name, colours, icons, shortcuts |
 | `app/static/sw.js` | 37 | Service worker (v1.21): the offline page for page loads that fail; nothing else |
@@ -2236,9 +2237,9 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** 34 test files under `tests/` (349 tests, all passing at v1.60), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
+**Automated tests.** 34 test files under `tests/` (349 tests, all passing at v1.61), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (349 in 34 files, all passing at v1.60).*
+*Table 48 — Automated tests (349 in 34 files, all passing at v1.61).*
 
 | File | Tests | Verifies |
 |---|---|---|
@@ -2375,7 +2376,7 @@ The content checks need no downloaded dictionaries, so CI runs them on a clean m
 - **Deployment.** The local edition is "deployed" by pulling the repository and rerunning `run.bat`. The website edition is deployed by CD (Article 15.3) or by hand with `bash deploy/deploy.sh <tag>` on the server (Article 2.3, `docs/DEPLOY.md`); dictionaries, kanji data and recordings are copied into the server's `data/` (they are not in the image), Whisper is installed with `python -m app.speech download` if wanted, and `/api/health` shows what is missing.
 - **Environment variables.** Set in `.env` (Table 6); the website will need at least `TUTOR_MODE=cloud`, `TUTOR_DATA_DIR` and `GEMINI_API_KEY`.
 - **Database migrations.** Applied automatically: at start-up for the local database and on each website learner's first request (Article 5.8). Because they are additive, older code can usually still read a migrated database, but this is not tested.
-- **Rollback.** Code: revert or check out an earlier commit; on the server, `deploy.sh` goes back by itself when a new image isn't healthy, and `bash deploy/deploy.sh sha-<earlier commit>` goes back by hand (a week of images is kept). Data (local): restore a daily copy from the Home page, which first saves the current database. Data (website): restore one learner's database or everything from a nightly off-site backup (`python -m app.offsite restore [--snapshot ID] [--replace]`, `docs/RESTORE.md`); `--replace` moves the current data to `data/before-restore-<time>/` first.
+- **Rollback.** Code: revert or check out an earlier commit; on the server, `deploy.sh` goes back by itself when a new image isn't healthy, and `bash deploy/deploy.sh sha-<earlier commit>` goes back by hand (a week of images is kept). Data (local): restore a daily copy from the Account & data page, which first saves the current database. Data (website): restore one learner's database or everything from a nightly off-site backup (`python -m app.offsite restore [--snapshot ID] [--replace]`, `docs/RESTORE.md`); `--replace` moves the current data to `data/before-restore-<time>/` first.
 
 ## Article 16 — Performance, Scalability and Reliability
 

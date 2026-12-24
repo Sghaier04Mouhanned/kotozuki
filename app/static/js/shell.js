@@ -79,7 +79,6 @@ function route() {
     name = account.notice ? "signin" : "welcome";
   }
   else if ((name === "signin" || name === "welcome") && !signedOut) name = "home";
-  else if (name === "account" && !account.website) name = "home";  // the local app has no account
   document.body.classList.toggle("signed-out", signedOut);
   document.body.classList.toggle("on-signin", name === "signin");
   routeArg = rest.join("/") || null;
@@ -98,6 +97,8 @@ function route() {
     link.classList.toggle("active", here);
     if (here) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   }
+  const accountLink = document.querySelector(".side-account");  // the local app's Account & data
+  if (name === "account") accountLink?.setAttribute("aria-current", "page"); else accountLink?.removeAttribute("aria-current");
   moveInk();
   renderSubnav(section, SUB_ACTIVE[name] || name);
   if (!signedOut && !levelShown) refreshLevel().catch(() => {});

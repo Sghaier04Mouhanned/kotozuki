@@ -133,7 +133,6 @@ async function renderHome() {
   $("#hero-primary").href = due ? "#review" : "#lessons";
   $("#hero-primary-label").textContent = due ? "Start review" : "Continue learning";
   renderPlan().catch(showError);
-  renderBackups().catch(showError);
   renderAsk().catch(() => {});
 
   updateBadge(due);
@@ -424,21 +423,10 @@ function fileSize(bytes) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-async function renderBackups() {
+// The local app's Account & data page: there is no account, so it holds the data file, its daily
+// copies and restoring one (the website keeps its data on the server: its Account page downloads it).
+async function renderLocalAccount(body) {
   const data = await api.get("/api/backup");
-  const panel = $("#backup-panel");
-  if (data.website) {
-    panel.replaceChildren(
-      el("div", { class: "panel-head" },
-        el("h2", {}, "Your data"),
-        el("span", { class: "muted" }, fileSize(data.size))),
-      el("p", { class: "muted" }, "Your progress is saved to your account. You can download a copy of it at any time."),
-      el("div", { class: "btn-row backup-actions" },
-        el("a", { class: "btn btn-primary", href: "/api/backup/download", download: "" },
-          el("span", { class: "arrow" }, "Download my data")),
-        el("a", { class: "btn", href: "#account" }, "Account & data")));
-    return;
-  }
   const status = el("p", { class: "backup-status", role: "status" });
   const fileInput = el("input", { type: "file", accept: ".db,application/vnd.sqlite3", hidden: true });
 
@@ -447,7 +435,7 @@ async function renderBackups() {
 
 `
       + "Your current progress is saved to the backups folder first, so you can undo this.")) return;
-    panel.querySelectorAll("button").forEach(b => { b.disabled = true; });
+    body.querySelectorAll("button").forEach(b => { b.disabled = true; });
     status.className = "backup-status";
     status.textContent = "Restoring…";
     try {
@@ -458,7 +446,7 @@ async function renderBackups() {
     } catch (err) {
       status.className = "backup-status bad";
       status.textContent = err.message;
-      panel.querySelectorAll("button").forEach(b => { b.disabled = false; });
+      body.querySelectorAll("button").forEach(b => { b.disabled = false; });
     }
   }
 
@@ -474,33 +462,45 @@ async function renderBackups() {
   });
 
   const daily = data.backups;
-  panel.replaceChildren(
-    el("div", { class: "panel-head" },
-      el("h2", {}, "Your data"),
-      el("span", { class: "muted" }, `tutor.db · ${fileSize(data.size)}`)),
-    el("p", { class: "muted" },
-      `All your progress lives in one file on this computer. A copy is saved each day you use the app (the last ${data.keep} are kept), `,
-      "and you can download one to keep somewhere safe, like a USB stick or cloud drive."),
-    el("div", { class: "btn-row backup-actions" },
-      el("a", { class: "btn btn-primary", href: "/api/backup/download", download: "" },
-        el("span", { class: "arrow" }, "Download a backup")),
-      el("button", { class: "btn", type: "button", onclick: () => fileInput.click() }, "Restore from a file…"),
-      fileInput),
-    status,
-    daily.length
-      ? el("div", { class: "list backup-list" }, daily.map(b =>
-          el("div", { class: "list-row" },
-            el("div", { class: "list-main" },
-              el("div", { class: "list-title" },
-                new Date(b.modified * 1000).toLocaleString(undefined,
-                  { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }),
-                el("small", {}, b.before_restore ? "saved before a restore" : "daily copy")),
-              el("div", { class: "list-sub" }, fileSize(b.size))),
-            el("button", { class: "btn btn-ghost", type: "button",
-              onclick: () => restore(`the copy from ${shortDate(b.date)}`,
-                () => api.post(`/api/backup/restore/${encodeURIComponent(b.name)}`)) }, "Restore"))))
-      : el("p", { class: "muted" }, "No daily copies yet."),
-    el("p", { class: "hint" }, "Daily copies are in ", el("span", { class: "backup-folder" }, data.folder), "."),
+  body.classList.add("bare");
+  body.replaceChildren(
+    el("div", { class: "page-top" },
+      pageHead("アカウント", "Account & data", "Kotozuki on this computer: there's no account, and all your progress stays in one file here.")),
+    el("div", { class: "lesson-page-layout" },
+      el("div", { class: "lesson-page-main" },
+        el("section", { class: "lesson-part account-card", "aria-labelledby": "data-h" },
+          el("div", { class: "lesson-part-head" }, el("h2", { id: "data-h" }, "Your data"),
+            el("span", { class: "muted" }, `tutor.db · ${fileSize(data.size)}`)),
+          el("p", { class: "muted" },
+            `A copy is saved each day you use the app (the last ${data.keep} are kept), and you can download one to keep `,
+            "somewhere safe, like a USB stick or a cloud drive."),
+          el("div", { class: "account-data-actions" },
+            el("a", { class: "btn btn-primary", href: "/api/backup/download", download: "" }, "Download a backup"),
+            el("button", { class: "btn", type: "button", onclick: () => fileInput.click() }, "Restore from a file…"),
+            fileInput),
+          status),
+        el("section", { class: "lesson-part account-card", "aria-labelledby": "copies-h" },
+          el("div", { class: "lesson-part-head" }, el("h2", { id: "copies-h" }, "Daily copies"),
+            el("span", { class: "muted" }, daily.length ? `${daily.length} kept` : "")),
+          daily.length
+            ? el("div", { class: "backup-list" }, daily.map(b =>
+                el("div", { class: "backup-row" },
+                  el("div", { class: "backup-row-main" },
+                    el("b", {}, new Date(b.modified * 1000).toLocaleString(undefined,
+                      { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })),
+                    el("span", { class: "muted" }, `${b.before_restore ? "saved before a restore" : "daily copy"} · ${fileSize(b.size)}`)),
+                  el("button", { class: "btn btn-ghost", type: "button",
+                    onclick: () => restore(`the copy from ${shortDate(b.date)}`,
+                      () => api.post(`/api/backup/restore/${encodeURIComponent(b.name)}`)) }, "Restore"))))
+            : el("p", { class: "muted" }, "No daily copies yet: the first is saved today."))),
+      el("aside", { class: "lesson-page-side" },
+        el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "where-h" },
+          el("h2", { id: "where-h" }, "Where it is"),
+          el("p", { class: "muted" }, "The daily copies are in ", el("span", { class: "backup-folder" }, data.folder), ".")),
+        el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "move-h" },
+          el("h2", { id: "move-h" }, "Moving to another computer"),
+          el("p", { class: "muted" }, "Download a backup here, then on the other computer open Account & data and choose Restore from a file."))),
+    ),
   );
 }
 

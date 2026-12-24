@@ -530,8 +530,11 @@ function closeAccountMenu(focusButton = false) {
 // The header shows who is signed in (so a learner notices a wrong account) and the way out.
 function renderAccount() {
   const slot = $("#account");
-  slot.hidden = !account.website;
-  if (!account.website) return;
+  slot.hidden = false;
+  if (!account.website) {  // the local app: no account, a link to its data
+    slot.replaceChildren(el("a", { class: "side-account", href: "#account" }, icon("user"), el("span", {}, "Account & data")));
+    return;
+  }
   if (!account.signedIn) {
     slot.replaceChildren(el("a", { class: "btn btn-primary account-signin", href: "#signin" }, "Sign in"));
     return;
@@ -734,6 +737,7 @@ function installSection() {
 
 async function renderAccountPage() {
   const body = $("#account-body");
+  if (!account.website) return renderLocalAccount(body);
   const [info] = await Promise.all([api.get("/api/account"), refreshAllowance()]);
   const since = new Date(info.created_at * 1000).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 

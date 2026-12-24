@@ -33,7 +33,7 @@ There are two ways to use it:
   with a time estimate and a streak of fully finished days
 - The Home button leads to the next open step
 
-**Backups (Home → Your data)**
+**Backups (Account & data → Your data)**
 - All progress lives in `data/tutor.db`; a copy goes to `data/backups` each day the app runs
   (the last 14 are kept)
 - Download a backup to keep elsewhere, and restore from a downloaded file or any daily copy
