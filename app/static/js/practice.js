@@ -556,38 +556,91 @@ async function renderLesson(body, id) {
 
 /* ================= reading practice ================= */
 
-const READING_INTRO = {
-  N5: "Very short notes, messages, diaries and a menu like the JLPT N5 reading section. The first step into reading Japanese.",
-  N4: "Short memos, emails, notices and simple essays like the JLPT N4 reading section. A step up from N5.",
-  N3: "Short notes, notices and essays like the JLPT N3 reading section. Read, answer every question, then check the explanations and the translation.",
-  N2: "Longer essays, formal notices and A/B opinion pieces like the JLPT N2 reading section. Look for the writer's main point.",
-  N1: "Dense, abstract essays, formal notices and a long passage like the JLPT N1 reading section. Follow the argument and watch for choices that go too far.",
-};
-
 async function renderReading() {
   const body = $("#reading-body");
+  body.classList.toggle("bare", !routeArg);  // a passage stays on its panel
   if (routeArg) return renderPassage(body, routeArg);
+  return renderReadListen(body);
+}
 
-  const [{ passages }, { lessons }] = await Promise.all([api.get("/api/reading"), api.get("/api/lessons")]);
-  const levels = [...new Set(passages.map(p => p.level))];
+// Read & listen (#reading, and #listening without an item): the next text to read and the next
+// conversation to hear at the level, every text of the level with how it went, and beside them the
+// daily story, shadowing and the questions to try again.
+async function renderReadListen(body) {
+  const [{ passages }, { items }, { lessons }, missed] = await Promise.all([api.get("/api/reading"), api.get("/api/listening"),
+    api.get("/api/lessons"), api.get("/api/missed").catch(() => ({ questions: [] }))]);
+  const levels = LEVELS.filter(lvl => passages.some(p => p.level === lvl) || items.some(i => i.level === lvl));
   const level = shownLevel.reading ||= learnerLevel(lessons);
-  const ofLevel = passages.filter(p => p.level === level);
-  const next = ofLevel.find(p => !p.result);
+  const texts = passages.filter(p => p.level === level), talks = items.filter(i => i.level === level);
+  const readNext = texts.find(p => !p.result), listenNext = talks.find(i => !i.result);
+  const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+  // the first lines of the next passage, with furigana (past a one-line greeting like ゆみへ)
+  const excerpt = el("p", { class: "rl-excerpt", lang: "ja" });
+  if (readNext) api.get(`/api/reading/${readNext.id}`).then(p => {
+    if (!excerpt.isConnected) return;
+    let length = 0;
+    const opening = p.text.filter(t => { const take = length < 30; length += t.jp.length; return take; });
+    excerpt.replaceChildren(...opening.flatMap((t, i) => [i ? " " : "", inlineRuby(t.segments)]));
+  }).catch(() => {});
+  const pickTop = (text, jp) => el("div", { class: "rl-pick-top" }, el("span", { class: "muted" }, text), el("span", { lang: "ja", class: "rl-pick-jp" }, jp));
+  const readCard = el("section", { class: "rl-pick", "aria-labelledby": "rl-read" },
+    readNext
+      ? [pickTop(`Read next · ${level} · ${plural(readNext.questions, "question")}`, "読解"),
+        el("h2", { id: "rl-read", lang: "ja" }, readNext.jp_title),
+        excerpt,
+        el("p", { class: "muted" }, `${readNext.title} · ${readNext.kind} · about ${readNext.minutes} min`),
+        el("a", { class: "btn btn-primary", href: `#reading/${readNext.id}` }, "Read it")]
+      : [pickTop(`Reading · ${level}`, "読解"), el("h2", { id: "rl-read" }, `Every ${level} text read`),
+        el("p", { class: "muted" }, "Read any of them again from the list, or try the next level.")]);
+  const listenCard = el("section", { class: "rl-pick", "aria-labelledby": "rl-listen" },
+    listenNext
+      ? [pickTop(`Listen next · ${level} · 1 question`, "聴解"),
+        el("h2", { id: "rl-listen" }, listenNext.title),
+        el("div", { class: "rl-wave" },
+          el("a", { class: "rl-play", href: `#listening/${listenNext.id}`, "aria-label": `Listen: ${listenNext.title}` }, icon("play")),
+          el("div", { class: "rl-bars", "aria-hidden": "true" }, Array.from({ length: 28 }, (_, i) =>
+            el("span", { style: `height:${Math.round(25 + 70 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * .45)))}%` })))),
+        el("p", { class: "muted" }, `${listenNext.kind_en} · `, el("span", { lang: "ja" }, listenNext.kind_jp),
+          hasVoice() ? " · headphones recommended" : " · no Japanese voice found: install VOICEVOX or a system voice"),
+        el("a", { class: "btn btn-primary", href: `#listening/${listenNext.id}` }, "Listen")]
+      : [pickTop(`Listening · ${level}`, "聴解"), el("h2", { id: "rl-listen" }, `Every ${level} conversation heard`),
+        el("p", { class: "muted" }, "Listen to any of them again from the list, or try the next level.")]);
+
+  // every text of the level, reading and listening by their number
+  const rows = [
+    ...texts.map(p => ({ number: p.number, kind: "Reading", href: `#reading/${p.id}`, title: p.jp_title, ja: true, sub: p.title,
+      result: p.result ? `${p.result.best} of ${p.result.total}` : "new",
+      cls: !p.result ? "new" : p.result.best === p.result.total ? "done" : "part" })),
+    ...talks.map(i => ({ number: i.number, kind: "Listening", href: `#listening/${i.id}`, title: i.title, sub: i.kind_en,
+      result: !i.result ? "new" : i.result.last ? "right" : "missed · try again",
+      cls: !i.result ? "new" : i.result.last ? "done" : "missed" })),
+  ].sort((a, b) => a.number - b.number);
+  const read = texts.filter(p => p.result).length, heard = talks.filter(i => i.result).length;
+  const aside = [
+    ["#story", "Today's story", "物語", "Sensei writes a short story from your own words, with questions."],
+    ["#pitch", "Shadowing", "発音", "Say it after the voice; see where your pitch goes up and down."],
+    ["#missed", missed.questions.length ? `${plural(missed.questions.length, "question")} to try again` : "Questions to try again", "",
+      missed.questions.length ? "The reading and listening questions you got wrong last time." : "None right now: the ones you miss come here."],
+  ];
+
   body.replaceChildren(
-    el("div", { class: "panel-head" }, practiceTabs("reading"),
-      el("span", { class: "muted" }, "Tap any word to look it up")),
-    levelBlock({
-      page: "reading", levels, level, total: ofLevel.length, doneWord: "read", intro: READING_INTRO[level],
-      done: ofLevel.filter(p => p.result).length, rerender: renderReading,
-      cards: ofLevel.map(p =>
-        el("a", { class: `lesson-card${p === next ? " next" : ""}`, href: `#reading/${p.id}` },
-          el("div", { class: "num" }, `${p.level} · Passage ${p.number}`,
-            p.result && el("span", { class: `status-pill ${p.result.best === p.result.total ? "done" : "started"}` },
-              `Best ${p.result.best} / ${p.result.total}`)),
-          el("div", { class: "jp", lang: "ja" }, p.jp_title),
-          el("div", { class: "title" }, p.title),
-          el("div", { class: "goal" }, `${p.kind} · ${p.questions} question${p.questions > 1 ? "s" : ""} · about ${p.minutes} min`))),
-    }));
+    el("div", { class: "page-top" },
+      pageHead("読む・聞く", "Read & listen", "Short texts and conversations at your level, with furigana and questions like the JLPT's."),
+      levelTabs(levels, level, lvl => { shownLevel.reading = lvl; renderReadListen(body); })),
+    el("div", { class: "rl-picks" }, readCard, listenCard),
+    el("div", { class: "rl-layout" },
+      el("section", { class: "rl-all", "aria-labelledby": "rl-all-h" },
+        el("div", { class: "rl-all-head" }, el("h2", { id: "rl-all-h" }, `All ${level} texts`),
+          el("span", { class: "muted" }, `${read} of ${texts.length} read · ${heard} of ${talks.length} heard`)),
+        el("div", { class: "rl-rows" }, rows.map(r => el("a", { class: `rl-row ${r.cls}`, href: r.href },
+          el("span", { class: "rl-kind" }, r.kind),
+          el("span", { class: "rl-title" }, el("span", { lang: r.ja ? "ja" : null }, r.title), el("small", { class: "muted" }, r.sub)),
+          el("span", { class: "rl-result" }, r.result))))),
+      el("aside", { class: "rl-side" }, aside.map(([href, title, jp, text]) => el("a", { class: "rl-side-link", href },
+        el("b", {}, title, jp ? el("span", { lang: "ja" }, ` ${jp}`) : ""), el("span", { class: "muted" }, text))))),
+    el("p", { class: "hint" }, "Tap any word in a text to look it up."),
+  );
 }
 
 // Furigana inside an answer button: plain ruby, no clickable words, so a tap picks the answer.
@@ -732,13 +785,6 @@ async function renderPassage(body, id, opts = {}) {
 
 /* ================= listening practice ================= */
 
-const LISTENING_INTRO = {
-  N5: "Short, slow conversations like the JLPT N5 listening section: plans, shopping, times and numbers, greetings and simple replies.",
-  N4: "Everyday conversations like the JLPT N4 listening section: what happens next, key details, what to say in a situation and quick replies.",
-  N3: "Conversations and short talks like the JLPT N3 listening section, read by a narrator, a woman and a man. Listen, answer, then check the transcript.",
-  N2: "Faster, longer conversations like the JLPT N2 listening section, including integrated comprehension: weigh several options against what people say.",
-  N1: "Lectures, reviews and formal conversations like the JLPT N1 listening section. Listen for the speaker's real point and for subtle replies.",
-};
 const LISTENING_HOWTO = {
   task: "Listen and choose what the person will do. The question is asked before and after the conversation.",
   point: "Listen for the detail the question asks about. The question is asked before and after the conversation.",
@@ -748,15 +794,14 @@ const LISTENING_HOWTO = {
   integrated: "Listen to the explanation of the options, then to the conversation. Keep track of each person's conditions.",
 };
 
-// The Reading / Listening / Story / Mistakes switch at the top of the lists.
+// The Read & listen / Story / Shadowing / Mistakes switch at the top of those pages.
 function practiceTabs(active) {
   const mistakes = el("a", { class: active === "missed" ? "active" : "", href: "#missed" }, "Mistakes");
   api.get("/api/missed").then(d => {
     if (d.questions.length) mistakes.textContent = `Mistakes (${d.questions.length})`;
   }).catch(() => {});
   return el("div", { class: "segmented" },
-    el("a", { class: active === "reading" ? "active" : "", href: "#reading" }, "Reading"),
-    el("a", { class: active === "listening" ? "active" : "", href: "#listening" }, "Listening"),
+    el("a", { class: active === "reading" || active === "listening" ? "active" : "", href: "#reading" }, "Read & listen"),
     el("a", { class: active === "story" ? "active" : "", href: "#story" }, "Story"),
     el("a", { class: active === "pitch" ? "active" : "", href: "#pitch" }, "Shadowing"),
     mistakes);
@@ -823,27 +868,9 @@ function dialogueUrl(line, voices) {
 
 async function renderListening() {
   const body = $("#listening-body");
+  body.classList.toggle("bare", !routeArg);
   if (routeArg) return renderListeningItem(body, routeArg);
-
-  const [{ items }, { lessons }] = await Promise.all([api.get("/api/listening"), api.get("/api/lessons")]);
-  const levels = [...new Set(items.map(i => i.level))];
-  const level = shownLevel.listening ||= learnerLevel(lessons);
-  const ofLevel = items.filter(i => i.level === level);
-  const next = ofLevel.find(i => !i.result);
-  body.replaceChildren(
-    el("div", { class: "panel-head" }, practiceTabs("listening"),
-      el("span", { class: "muted" }, hasVoice() ? "Headphones recommended" : "No Japanese voice found: install VOICEVOX or a system voice")),
-    levelBlock({
-      page: "listening", levels, level, total: ofLevel.length, doneWord: "done", intro: LISTENING_INTRO[level],
-      done: ofLevel.filter(i => i.result).length, rerender: renderListening,
-      cards: ofLevel.map(i =>
-        el("a", { class: `lesson-card${i === next ? " next" : ""}`, href: `#listening/${i.id}` },
-          el("div", { class: "num" }, `${i.level} · Item ${i.number}`,
-            i.result && el("span", { class: `status-pill ${i.result.last ? "done" : "started"}` }, i.result.last ? "Correct ✓" : "Try again")),
-          el("div", { class: "jp", lang: "ja" }, i.kind_jp),
-          el("div", { class: "title" }, i.title),
-          el("div", { class: "goal" }, i.kind_en))),
-    }));
+  return renderReadListen(body);
 }
 
 // opts (from the mistakes page): retry, back and next() as for renderPassage.

@@ -126,6 +126,42 @@ class Pages(unittest.TestCase):
         self.assertIn("example", word)
         self.assertEqual(client().get("/api/vocab/999999").status_code, 404)
 
+    def test_the_kana_missed_this_week(self):
+        now = time.time()
+        with db.connect() as conn:
+            clear(conn)
+            card = add_kana(conn, "あ", now + DAY)
+            for correct, when in ((0, now), (0, now - 10 * DAY), (1, now)):
+                conn.execute("""INSERT INTO kana_reviews (card_id, answer, correct, rating, reviewed_at)
+                                VALUES (?, 'a', ?, 3, ?)""", (card, correct, when))
+        groups = client().get("/api/kana/groups?script=hiragana").json()["groups"]
+        a = next(i for g in groups for i in g["items"] if i["kana"] == "あ")
+        self.assertEqual((a["reviews"], a["missed_week"]), (3, 1))  # the miss ten days ago is not this week's
+
+    def test_a_studied_word_says_when_it_is_due(self):
+        now = time.time()
+        with db.connect() as conn:
+            clear(conn)
+            add_word(conn, "傘", "かさ", now + DAY)
+        words = client().get("/api/words?level=N5").json()["words"]
+        umbrella = next(w for w in words if w["word"] == "傘")
+        self.assertAlmostEqual(umbrella["due"], now + DAY, delta=5)
+        self.assertTrue(all(w["due"] is None for w in words if w["status"] == "locked"))
+
+    def test_the_pace_of_the_last_four_weeks(self):
+        with db.connect() as conn:
+            clear(conn)
+            add_word(conn, "傘", "かさ", time.time())
+        data = client().get("/api/progress").json()
+        self.assertEqual((data["pace"]["days"], data["pace"]["words"]), (28, 1))
+        self.assertEqual(data["totals"]["mock_tests"], 0)
+
+    def test_every_scene_has_its_goal_as_steps_and_phrases(self):
+        for scene in client().get("/api/talk/scenarios").json()["scenarios"]:
+            self.assertTrue(scene["role"].startswith("Sensei"), scene["id"])
+            self.assertTrue(scene["steps"] and all(s["label"] and s["words"] for s in scene["steps"]), scene["id"])
+            self.assertTrue(all(len(p) == 2 for p in scene["phrases"]), scene["id"])
+
 
 class QuizAbout(unittest.TestCase):
     def test_what_a_quiz_was_on_comes_back_with_its_result(self):

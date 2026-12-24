@@ -8,24 +8,29 @@
 /* ================= kana chart ================= */
 
 // #learn is the chart of every kana; #learn/<script>/<set> studies one set (any set, any time;
-// "next" is the first one not learned yet).
+// "next" is the first one not learned yet). The chart sits on the page; a set is studied on a panel.
 async function renderLearn() {
   const [script, groupId] = (routeArg || "").split("/");
-  const toggle = $('[data-script-toggle="learn"]');
   if (groupId && SCRIPT_LABEL[script]) {
     const data = await api.get(`/api/kana/groups?script=${script}`);
     const id = groupId === "next" ? data.next_group : groupId;
     const index = data.groups.findIndex(g => g.id === id);
     if (index !== -1) {
       prefs.set("script.learn", script);
-      toggle.hidden = true;
+      learnOnPanel(true);
       return studyStep($("#learn-body"), script, data.groups[index],
         `${SCRIPT_LABEL[script]} · set ${index + 1} of ${data.groups.length}`);
     }
   }
-  toggle.hidden = false;
+  learnOnPanel(false);
   syncToggles();
   return renderKanaChart(getScript("learn"));
+}
+
+// Studying, checking or practising a set: on a panel, without the page's heading and script switch.
+function learnOnPanel(on) {
+  $("#learn-top").hidden = on;
+  $("#learn-panel").classList.toggle("bare", !on);
 }
 
 const KANA_BLOCKS = [
@@ -69,21 +74,36 @@ function whenDue(ts) {
   return `next review in ${days} day${days === 1 ? "" : "s"}`;
 }
 
+// "The な row" for a row of kana, the set's own name otherwise (Vowels, G (dakuten)…).
+const setTitle = group => / row$/.test(group.label) ? `The ${group.items[0].kana} row` : group.label;
+
+// The chart coloured by how well each kana is known (the next set dashed, later ones dimmed), and
+// beside it the set to learn next (or the kana or set chosen), this week's misses and writing.
 async function renderKanaChart(script) {
   const body = $("#learn-body");
-  const data = await api.get(`/api/kana/groups?script=${script}`);
+  const [data, stats] = await Promise.all([api.get(`/api/kana/groups?script=${script}`), api.get("/api/kana/stats")]);
+  $("#learn-head").replaceChildren(pageHead("仮名", "Kana",
+    "Learn a row at a time, in any order. Each kana you learn comes into your reviews."));
+  for (const [s, label] of Object.entries(SCRIPT_LABEL)) {
+    const st = stats.scripts[s];
+    const studied = st.learning + st.known + st.mastered;
+    $(`#learn-count-${s}`).textContent = `${studied}/${st.total}`;
+    $(`#learn-count-${s}`).parentElement.title = `${studied} of the ${st.total} ${label} in your reviews`;
+  }
   const groups = new Map(data.groups.map(g => [g.id, g]));
   const all = data.groups.flatMap(g => g.items.map(item => ({ ...item, script, group: g })));
   const byKana = new Map(all.map(i => [i.kana, i]));
   const learned = all.filter(i => i.status !== "locked");
   const count = st => all.filter(i => i.status === st).length;
-  const weak = learned.filter(isWeakKana);
   const due = learned.filter(i => i.due <= Date.now() / 1000).length;
+  const tricky = learned.filter(i => i.missed_week).sort((a, b) => b.missed_week - a.missed_week).slice(0, 8);
+  const writable = learned.filter(i => i.kana.length === 1);  // combos like きゃ are two kana already written
   const next = groups.get(data.next_group);
-  const practise = pool => pool.length && runPractice(body, pool, "type");
+  const onPanel = run => { learnOnPanel(true); window.scrollTo(0, 0); run(); };
+  const practise = (pool, mode = "type") => pool.length && onPanel(() => runPractice(body, pool, mode));
 
-  // The panel beside the chart: the kana or the set last chosen.
-  const detail = el("aside", { class: "kana-detail", "aria-live": "polite" });
+  // The card at the top of the side: the set to learn next, or the kana or set last chosen.
+  const detail = el("section", { class: "kana-side-card kana-detail", "aria-live": "polite" });
   const cells = new Map();
   const choose = (cell, groupId) => {
     body.querySelectorAll(".chosen").forEach(n => n.classList.remove("chosen"));
@@ -100,6 +120,7 @@ async function renderKanaChart(script) {
     const writing = el("div", { class: "kana-write" });
     const examples = el("div", { class: "kd-words" });
     const pct = kanaPercent(item);
+    detail.classList.remove("next");
     detail.replaceChildren(
       el("div", { class: "kd-head" },
         el("span", { class: "kd-kana", lang: "ja" }, item.kana),
@@ -140,22 +161,36 @@ async function renderKanaChart(script) {
     const items = all.filter(i => i.group === group);
     const studied = items.filter(i => i.status !== "locked");
     const knownHere = items.filter(i => i.status === "known" || i.status === "mastered").length;
+    const title = setTitle(group);
+    const word = el("p", { class: "kd-record" });
+    detail.classList.toggle("next", !studied.length);
     detail.replaceChildren(
-      el("div", { class: "kana-write-head" }, group === next ? "Next up" : "Set"),
-      el("h3", { class: "kd-set" }, group.label),
-      el("p", { class: "kd-record" }, studied.length
-        ? `${knownHere} of ${items.length} known${studied.length > knownHere ? ` · ${studied.length - knownHere} still learning` : ""}`
-        : `${items.length} kana, not learned yet.`),
+      el("span", { class: "kd-kicker" }, `${group === next ? "Next set" : "Set"} · ${items.length} kana`,
+        studied.length ? "" : ` · about ${items.length + 1} minutes`),
+      el("h2", { class: "kd-set" }, title),
       el("div", { class: "kd-chips" }, items.map(i =>
         el("button", { class: `kana-chip ${i.status}`, type: "button", lang: "ja",
           title: `${i.romaji} · ${STATUS_NAME[i.status]}`, onclick: () => showKana(i) }, i.kana))),
-      el("div", { class: "btn-row" },
-        el("a", { class: "btn btn-primary", href: `#learn/${script}/${group.id}` }, studied.length ? "Study it again" : "Learn this set"),
+      studied.length
+        ? el("p", { class: "kd-record" }, `${knownHere} of ${items.length} known${studied.length > knownHere ? ` · ${studied.length - knownHere} still learning` : ""}`)
+        : el("p", { class: "kd-record" }, "You'll see each one written stroke by stroke and hear it, then pass a quick check."),
+      studied.length ? "" : word,
+      el("div", { class: "kd-actions" },
+        el("a", { class: "btn btn-primary", href: `#learn/${script}/${group.id}` },
+          studied.length ? "Study it again" : `Learn ${title.replace(/^The /, "the ")}`),
         studied.length
           ? el("button", { class: "btn", type: "button", onclick: () => practise(items) }, "Practise it")
-          : el("button", { class: "btn btn-ghost", type: "button", onclick: () => checkStep(body, script, group) },
+          : el("button", { class: "btn btn-ghost", type: "button", onclick: () => onPanel(() => checkStep(body, script, group)) },
             "I know these: quick check")),
+      studied.length ? "" : el("button", { class: "link-btn kd-other", type: "button", onclick: pickRow }, "or pick another row"),
     );
+    if (!studied.length) {
+      api.get(`/api/kana/examples?script=${script}&kana=${encodeURIComponent(items[0].kana)}&limit=1`).then(({ words }) => {
+        const w = words[0];
+        if (w && word.isConnected) word.replaceChildren("A word with ", el("span", { lang: "ja" }, items[0].kana), ": ",
+          el("a", { href: `#words/${w.id}`, lang: "ja" }, w.word), `, ${w.meaning.split(/[,;(]/)[0].trim()}`);
+      }).catch(() => {});
+    }
     if (!quiet) reveal();
   }
 
@@ -164,7 +199,7 @@ async function renderKanaChart(script) {
     el("div", { class: `kana-grid cols-${block.cols.length}`, role: "group", "aria-label": block.title },
       el("div", { class: "kana-row kana-cols", "aria-hidden": "true" }, el("span"), block.cols.map(c => el("span", {}, c))),
       block.ids.map(id => groups.get(id)).filter(Boolean).flatMap(group => kanaRows(group, block.cols).map(([head, row]) =>
-        el("div", { class: `kana-row${group === next ? " next" : ""}`, "data-group": group.id },
+        el("div", { class: `kana-row${group === next ? " next" : group.unlocked ? "" : " later"}`, "data-group": group.id },
           el("button", { class: "kana-head", type: "button", lang: "ja", title: `${group.label}: see the set`,
             onclick: () => showSet(group) }, head),
           row.map(found => {
@@ -180,32 +215,43 @@ async function renderKanaChart(script) {
             cells.set(item.kana, cell);
             return cell;
           })))))));
+  const chart = el("section", { class: "kana-chart-card", "aria-label": `The ${SCRIPT_LABEL[script]} chart` },
+    el("div", { class: "kana-chart-top" },
+      el("div", { class: "legend" }, [["learning", "Learning"], ["known", "Known"], ["mastered", "Mastered"], ["locked", "Not yet"]]
+        .map(([st, name]) => el("span", {}, el("i", { class: `dot ${st}` }), name))),
+      el("span", { class: "muted" }, learned.length
+        ? `${count("known") + count("mastered")} of ${all.length} known · ${due ? `${due} due now` : "nothing due right now"}`
+        : `${all.length} kana`)),
+    el("div", { class: "kana-blocks" }, blocks),
+    el("p", { class: "muted kana-chart-note" }, "Choose any kana to hear it and see its strokes and words, or a row's first kana for the set."));
+  // "or pick another row": to the chart, on the first set's button
+  function pickRow() {
+    chart.scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "start" });
+    chart.querySelector(".kana-row.later .kana-head, .kana-head")?.focus({ preventScroll: true });
+  }
 
-  const bar = el("div", { class: "kana-bar", role: "img",
-    "aria-label": `${count("mastered")} mastered, ${count("known")} known, ${count("learning")} learning, of ${all.length}` },
-    ["mastered", "known", "learning"].map(st => el("i", { class: st, style: `width:${count(st) / all.length * 100}%` })));
+  const trickyCard = el("section", { class: "kana-side-card" },
+    el("h3", {}, "Tricky this week"),
+    tricky.length
+      ? [el("p", { class: "muted" }, "The ones you missed in your reviews in the last seven days:"),
+        el("div", { class: "kana-tricky" }, tricky.map(i => el("button", { class: "kana-tricky-chip", type: "button", lang: "ja",
+          title: `Missed ${i.missed_week} time${i.missed_week === 1 ? "" : "s"} this week`, onclick: () => showKana(i) },
+          i.kana, el("span", { lang: "en" }, i.romaji)))),
+        el("button", { class: "btn", type: "button", onclick: () => practise(tricky) }, "Practise these freely")]
+      : el("p", { class: "muted" }, learned.length ? "Nothing missed in the last seven days." : "The kana you miss in your reviews come here."),
+    learned.length ? el("button", { class: "link-btn", type: "button", onclick: () => practise(learned) },
+      `Practise all ${learned.length} you've learned`) : "",
+    el("span", { class: "kana-side-note" }, "Free practice doesn't change your review schedule"));
+  const writingCard = el("section", { class: "kana-side-card" },
+    el("h3", {}, "Writing"),
+    el("p", { class: "muted" }, "Write the kana you've learned from their reading; the app checks each stroke."),
+    writable.length >= 4
+      ? el("button", { class: "link-btn", type: "button", onclick: () => practise(writable, "write") }, "Practise writing")
+      : el("p", { class: "muted" }, "Learn a set first."),
+    el("a", { class: "kana-side-more", href: "#practice" }, "More ways to practise"));
 
-  body.replaceChildren(
-    el("div", { class: "kana-top" },
-      el("div", { class: "kana-sum" },
-        el("div", { class: "kana-count" }, el("strong", {}, String(count("known") + count("mastered"))), ` / ${all.length} known`),
-        bar,
-        el("div", { class: "legend" }, Object.entries(STATUS_NAME).map(([st, name]) =>
-          el("span", {}, el("i", { class: `dot ${st}` }), name))),
-        el("p", { class: "muted" }, learned.length
-          ? `${learned.length} in your reviews · ${due ? `${due} due now` : "nothing due right now"}`
-          : "Choose any kana to hear it and see how it's written.")),
-      el("div", { class: "kana-actions" },
-        next ? el("a", { class: "btn btn-primary", href: `#learn/${script}/${next.id}` },
-          el("span", { class: "arrow" }, `Learn next: ${next.label}`)) : "",
-        el("button", { class: "btn", type: "button", disabled: !weak.length,
-          title: weak.length ? weak.map(i => i.kana).join(" ") : "Nothing you keep missing",
-          onclick: () => practise(weak) }, `Practise the ones I miss${weak.length ? ` (${weak.length})` : ""}`),
-        el("button", { class: "btn", type: "button", disabled: !learned.length,
-          onclick: () => practise(learned) }, "Practise all I've learned"),
-        el("a", { class: "btn btn-ghost", href: "#practice" }, "More practice options"))),
-    el("div", { class: "kana-layout" }, el("div", { class: "kana-blocks" }, blocks), detail),
-  );
+  body.replaceChildren(el("div", { class: "kana-layout" }, chart,
+    el("div", { class: "kana-side" }, detail, trickyCard, writingCard)));
   // Kana studied since this chart was last shown light up one after another, like lanterns.
   const lit = newSince(`kana.studied.${script}`, all.filter(i => i.status !== "locked").map(i => i.kana));
   const litCells = [...lit].map(k => cells.get(k)).filter(Boolean);

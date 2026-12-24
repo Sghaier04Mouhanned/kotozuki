@@ -127,7 +127,8 @@ def create_chat():
 
 @router.get("/talk/scenarios")
 def talk_scenarios():
-    return {"scenarios": [{"id": k, "title": v["title"], "jp": v["jp"], "goal": v["goal"]} for k, v in talk.SCENARIOS.items()]}
+    return {"scenarios": [{"id": k, **{f: v[f] for f in ("title", "jp", "goal", "role", "steps", "phrases")}}
+                          for k, v in talk.SCENARIOS.items()]}
 
 
 class NewTalk(BaseModel):

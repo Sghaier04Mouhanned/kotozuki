@@ -549,21 +549,16 @@ async function sendMessage(text) {
 async function renderTalk() {
   if (await askAboutYouFirst("talk")) return;
   const body = $("#talk-body");
+  body.classList.add("bare");
   if (routeArg) return renderTalkChat(body, Number(routeArg));
   const [{ scenarios }, { chats }] = await Promise.all([api.get("/api/talk/scenarios"), api.get("/api/chats"), ttsChecked]);
   const recent = chats.filter(c => c.scenario).slice(0, 6);
   const titles = Object.fromEntries(scenarios.map(sc => [sc.id, sc]));
-  const start = async scenario => {
-    const chat = await api.post("/api/talk", { scenario });
-    location.hash = `#talk/${chat.id}`;
-  };
   body.replaceChildren(
-    el("div", { class: "panel-head" },
-      el("div", {}, el("a", { class: "back", href: "#tutor" }, "← Sensei"), el("h2", {}, "Talk with Sensei")),
-      el("span", { class: "muted" }, "Speak Japanese out loud; Sensei answers with a voice")),
+    talkHeader("Talk with Sensei", "Speak Japanese out loud; Sensei answers with a voice. Choose a scene."),
     talkReadiness(),
     el("div", { class: "lesson-grid" }, scenarios.map(sc =>
-      el("button", { class: "lesson-card talk-scene", type: "button", onclick: e => { e.currentTarget.disabled = true; start(sc.id); } },
+      el("button", { class: "lesson-card talk-scene", type: "button", onclick: e => { e.currentTarget.disabled = true; startTalk(sc.id); } },
         el("div", { class: "jp", lang: "ja" }, sc.jp),
         el("div", { class: "title" }, sc.title),
         el("div", { class: "goal" }, sc.goal)))),
@@ -576,6 +571,38 @@ async function renderTalk() {
             el("div", { class: "list-sub" }, `${titles[c.scenario]?.jp || ""} · ${new Date(c.updated_at * 1000).toLocaleDateString()}`)),
           el("span", { class: "arrow muted" }, "Continue"))))) : "",
   );
+}
+
+async function startTalk(scenario) {
+  const chat = await api.post("/api/talk", { scenario });
+  location.hash = `#talk/${chat.id}`;
+}
+
+// Talk's heading: Sensei, the scene, and the switch between the three ways to talk with Sensei.
+function talkHeader(title, sub) {
+  return el("header", { class: "talk-top" },
+    el("span", { class: "chat-avatar", lang: "ja", "aria-hidden": "true" }, "先"),
+    el("div", { class: "talk-heading" }, el("h1", {}, title), el("span", { class: "muted" }, sub)),
+    el("nav", { class: "segmented chat-modes", "aria-label": "How to talk with Sensei" },
+      el("a", { href: "#tutor" }, "Chat"),
+      el("a", { class: "active", href: "#talk", "aria-current": "page" }, "Talk"),
+      el("a", { href: "#board" }, "Whiteboard")));
+}
+
+// The scenes as chips: the first five, the rest behind "N more". Choosing one starts a new talk in it.
+function sceneChips(scenarios, current) {
+  const SHOWN = 5;
+  const chips = scenarios.map((sc, i) => el("button", { type: "button", class: `scene-chip${sc.id === current ? " active" : ""}`,
+    "aria-pressed": String(sc.id === current), hidden: i >= SHOWN && sc.id !== current,
+    title: sc.id === current ? "This conversation's scene" : `A new conversation: ${sc.goal}`,
+    onclick: e => { if (sc.id === current) return; e.currentTarget.disabled = true; startTalk(sc.id).catch(showError); } },
+    sc.title, " ", el("span", { lang: "ja" }, sc.jp)));
+  const hidden = chips.filter(c => c.hidden);
+  const more = hidden.length ? el("button", { type: "button", class: "scene-chip scene-more", onclick: () => {
+    hidden.forEach(c => { c.hidden = false; });
+    more.remove();
+  } }, `${hidden.length} more`) : "";
+  return el("div", { class: "scene-chips", role: "group", "aria-label": "Scenes" }, chips, more);
 }
 
 // Whether Talk can write down what the learner says: Gemini on the website, Whisper in the local app.
@@ -722,6 +749,12 @@ function talkMessageEl(msg) {
   return node;
 }
 
+// A tick under the learner's line when Sensei's reply to it had no tip and no correction.
+function markClean(userNode, reply) {
+  if (reply.talk?.tip || reply.mistakes?.length || userNode.querySelector(".talk-ok")) return;
+  userNode.firstChild.append(el("p", { class: "talk-ok" }, "✓ Nothing to fix"));
+}
+
 async function renderTalkChat(body, id) {
   let chat;
   try { chat = await api.get(`/api/chats/${id}`); } catch { location.hash = "#talk"; return; }
@@ -730,13 +763,28 @@ async function renderTalkChat(body, id) {
   const state = { busy: false, recording: null, queue: null, abort: null, gone: false };
   const opt = (key, fallback) => prefs.get(`talk.${key}`, fallback);
 
-  const log = el("div", { class: "messages talk-log" }, chat.messages.map(talkMessageEl));
+  const { scenarios } = await api.get("/api/talk/scenarios");
+  const scene = scenarios.find(sc => sc.id === chat.scenario) || { title: chat.title, goal: chat.goal, role: "", steps: [], phrases: [] };
+  const shown = chat.messages.map(talkMessageEl);
+  chat.messages.forEach((m, i) => { if (m.role === "user" && chat.messages[i + 1]?.talk) markClean(shown[i], chat.messages[i + 1]); });
+  const log = el("div", { class: "messages talk-log" }, shown);
+  // The goal as steps, each ticked once the learner has said one of its words.
+  const steps = scene.steps.map(s => el("li", {}, s.label));
+  const tickSteps = () => {
+    const said = [...log.querySelectorAll(".msg-user .bubble")].map(b => b.textContent.toLowerCase()).join("\n");
+    scene.steps.forEach((s, i) => {
+      const done = s.words.some(w => said.includes(w.toLowerCase()));
+      if (done === steps[i].classList.contains("done")) return;
+      steps[i].classList.toggle("done", done);
+      steps[i].replaceChildren(s.label, done ? el("span", { class: "talk-step-done" }, " ✓", el("span", { class: "visually-hidden" }, " done")) : "");
+    });
+  };
   const status = el("div", { class: "talk-status", "aria-live": "polite" });
   const mic = el("button", { class: "talk-mic", type: "button", "aria-label": "Speak" }, icon("mic"));
   const typed = el("input", { type: "text", class: "talk-type", placeholder: "Type in Japanese or English…", maxlength: 500, hidden: true });
   const keyboard = el("button", { class: "btn btn-ghost", type: "button", title: "Type instead" }, icon("keyboard"), "Type");
   const hintBtn = el("button", { class: "btn btn-ghost", type: "button", title: "What could I say?" }, icon("hint"), "Hint");
-  const finish = el("button", { class: "btn btn-ghost", type: "button" }, "Finish");
+  const finish = el("button", { class: "btn", type: "button" }, "Finish and see the tips");
   const toggle = (key, label, fallback, apply) => {
     const box = el("input", { type: "checkbox", checked: opt(key, fallback) });
     box.addEventListener("change", () => { prefs.set(`talk.${key}`, box.checked); apply?.(box.checked); });
@@ -801,7 +849,7 @@ async function renderTalkChat(body, id) {
     mic.setAttribute("aria-label", "Stop Sensei");
     say("Sensei is thinking… tap to stop.");
     let userEl = null;
-    if (payload.content) { userEl = talkMessageEl({ role: "user", content: payload.content }); log.append(userEl); }
+    if (payload.content) { userEl = talkMessageEl({ role: "user", content: payload.content }); log.append(userEl); tickSteps(); }
     const bubble = el("div", { class: "bubble" }, writingMark());
     const pending = el("div", { class: "msg msg-assistant" }, el("div", { class: "avatar", lang: "ja" }, "先"), el("div", {}, bubble));
     log.append(pending);
@@ -858,7 +906,7 @@ async function renderTalkChat(body, id) {
           buffer = buffer.slice(cut + 2);
           if (!chunk.startsWith("data: ")) continue;
           const ev = JSON.parse(chunk.slice(6));
-          if (ev.type === "user" && userEl) { const fresh = talkMessageEl(ev.message); userEl.replaceWith(fresh); userEl = fresh; }
+          if (ev.type === "user" && userEl) { const fresh = talkMessageEl(ev.message); userEl.replaceWith(fresh); userEl = fresh; tickSteps(); }
           else if (ev.type === "delta") { text += ev.text; feed(false); }
           else if (ev.type === "notice") pending.before(el("div", { class: "notice" }, ev.message));
           else if (ev.type === "error") failed = ev.message;
@@ -878,6 +926,7 @@ async function renderTalkChat(body, id) {
               refreshBadge();
             }
             pending.replaceWith(done);
+            if (userEl) markClean(userEl, { talk: ev.message.talk, mistakes: ev.mistakes || ev.message.mistakes });
             const fixes = done.querySelector(".correction-card");
             if (fixes) unfold(fixes);
             scroll();
@@ -971,25 +1020,40 @@ async function renderTalkChat(body, id) {
   const summary = el("div", { class: "talk-summary", hidden: true });
 
   body.replaceChildren(
-    el("div", { class: "talk-head" },
-      el("div", {},
-        el("a", { class: "back", href: "#talk" }, "← Conversations"),
-        el("h2", {}, chat.title),
-        el("p", { class: "muted" }, chat.goal)),
-      el("div", { class: "talk-options" },
-        toggle("romaji", "Romaji", true, on => shownWithClass("hide-talk-romaji", !on)),
-        toggle("english", "English", false, on => shownWithClass("show-talk-en", on)),
-        toggle("sayEnglish", "Say the English", true),
-        handsFree)),
-    log,
-    summary,
-    el("div", { class: "talk-bar" },
-      status,
-      allowanceSlot,
-      el("div", { class: "talk-controls" }, keyboard, mic, hintBtn),
-      typed,
-      el("div", { class: "talk-foot" }, finish)),
+    talkHeader(scene.title, chat.scenario === "free" ? "A spoken chat. Sensei is your teacher." : `A spoken role-play. ${scene.role}`),
+    sceneChips(scenarios, chat.scenario),
+    el("div", { class: "talk-layout" },
+      el("section", { class: "talk-main", "aria-label": "The conversation" },
+        log,
+        summary,
+        el("div", { class: "talk-bar" },
+          status,
+          allowanceSlot,
+          el("div", { class: "talk-controls" }, keyboard, mic, hintBtn),
+          typed,
+          el("div", { class: "talk-options" },
+            handsFree,
+            toggle("romaji", "Show romaji", true, on => shownWithClass("hide-talk-romaji", !on)),
+            toggle("english", "Show English", false, on => shownWithClass("show-talk-en", on)),
+            toggle("sayEnglish", "Say the English", true),
+            el("span", { class: "muted" }, "Stuck? Say it in English.")))),
+      el("aside", { class: "talk-side", "aria-label": "About this scene" },
+        el("section", { class: "talk-side-card" },
+          el("h3", {}, "Your goal"),
+          el("p", { class: "muted" }, scene.goal),
+          steps.length ? el("ol", { class: "talk-steps" }, steps) : ""),
+        scene.phrases.length ? el("section", { class: "talk-side-card" },
+          el("h3", {}, "Useful here"),
+          el("div", { class: "talk-phrases" }, scene.phrases.map(([ja, en]) => el("div", { class: "talk-phrase" },
+            el("div", {}, el("span", { lang: "ja" }, ja), el("small", { class: "muted" }, en)),
+            speakButton(ja.replace(/〜/g, "")))))) : "",
+        el("section", { class: "talk-side-card" },
+          el("h3", {}, "After the talk"),
+          el("p", { class: "muted" }, "Each correction goes to your reviews as Sensei makes it. When you finish, you see all of Sensei's tips together."),
+          finish,
+          el("a", { href: "#talk" }, "Earlier conversations")))),
   );
+  tickSteps();
   idle();
   scroll();
   onCleanup(() => {

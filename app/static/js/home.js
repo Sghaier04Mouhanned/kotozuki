@@ -184,19 +184,152 @@ async function renderHome() {
 
 /* ================= progress ================= */
 
+// Each level as a moon lit as far as its building blocks go, the pace of the last four weeks and
+// when the level being studied is covered at that pace, one level's building blocks, the last 30
+// days, the quiz skills (a quiz on the weakest) and the quiz scores.
 async function renderProgressPage() {
-  const stats = await api.get("/api/kana/stats");
+  const body = $("#progress-body");
+  const [stats, data] = await Promise.all([api.get("/api/kana/stats"), api.get("/api/progress")]);
   updateBadge(stats.due_count);
-  // Kana known per script; the whole chart lives under Learn.
-  $("#kana-summary").replaceChildren(...Object.entries(SCRIPT_LABEL).map(([script, label]) => {
-    const s = stats.scripts[script];
-    const known = s.known + s.mastered;
-    return el("a", { class: "kana-sum-row", href: "#learn", onclick: () => prefs.set("script.learn", script) },
-      el("span", { lang: "ja" }, label),
-      el("div", { class: "progress" }, el("div", { class: "progress-fill", style: `width:${known / s.total * 100}%` })),
-      el("span", { class: "muted" }, `${known} / ${s.total} known${s.learning ? ` · ${s.learning} learning` : ""}`));
-  }));
-  await renderProgress();
+  const t = data.totals;
+  const count = (n, one, many = `${one}s`) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
+  const levels = Object.keys(data.lessons);
+  const known = c => c.known + c.mastered;
+  const kana = ["learning", "known", "mastered", "total"].reduce((sum, k) =>
+    ({ ...sum, [k]: data.kana.hiragana[k] + data.kana.katakana[k] }), {});
+  // A level's building blocks: reviewed ones (kana, words, kanji) by status, the others done or not.
+  const blocks = level => [
+    level === "N5" && { name: "Kana", ...kana },
+    data.words?.[level] && { name: "Words", ...data.words[level] },
+    data.kanji?.[level] && { name: "Kanji", ...data.kanji[level] },
+    { name: "Lessons", ...data.lessons[level] },
+    data.reading?.[level] && { name: "Reading", ...data.reading[level] },
+    data.listening?.[level] && { name: "Listening", ...data.listening[level] },
+  ].filter(b => b && b.total);
+  const covered = b => (b.done ?? known(b)) / b.total;
+  const share = level => { const bs = blocks(level); return bs.length ? bs.reduce((a, b) => a + covered(b), 0) / bs.length : 0; };
+  const current = levels.find(lvl => data.lessons[lvl].done < data.lessons[lvl].total) || levels.at(-1);
+  let shown = levels.includes(shownLevel.progress) ? shownLevel.progress : current;
+
+  // ----- the five levels -----
+  const moons = levels.map(level => el("button", { class: "progress-moon", type: "button", "data-level": level,
+    title: `${level}: the average of its building blocks`, onclick: () => showBlocks(level) },
+    miniMoon(share(level), 60), el("b", {}, level), el("span", { class: "muted" }, `${Math.round(share(level) * 100)}%`)));
+
+  // ----- the building blocks of one level -----
+  const blocksHead = el("h2", { id: "progress-blocks-h" });
+  const blocksBox = el("div", { class: "progress-blocks" });
+  function showBlocks(level) {
+    shown = shownLevel.progress = level;
+    for (const m of moons) {
+      m.classList.toggle("active", m.dataset.level === level);
+      m.setAttribute("aria-pressed", String(m.dataset.level === level));
+    }
+    blocksHead.textContent = `${level} building blocks`;
+    blocksBox.replaceChildren(...blocks(level).map(b => {
+      const parts = b.done !== undefined ? [["done", b.done]] : [["learning", b.learning], ["known", b.known], ["mastered", b.mastered]];
+      return el("div", { class: "progress-block" },
+        el("div", { class: "progress-block-head" }, el("b", {}, b.name),
+          el("span", { class: "muted" }, `${(b.done ?? known(b)).toLocaleString("en")} / ${b.total.toLocaleString("en")}`)),
+        el("div", { class: "progress-stack", role: "img", "aria-label": b.done !== undefined
+          ? `${b.done} of ${b.total} done` : `${b.learning} learning, ${b.known} known, ${b.mastered} mastered, of ${b.total}` },
+          parts.map(([cls, n]) => el("i", { class: cls, style: `width:${n / b.total * 100}%` }))));
+    }));
+  }
+
+  // ----- the 30 days -----
+  const totals = data.activity.map(d => d.kana + d.deck + d.quiz);
+  const busiest = totals.indexOf(Math.max(...totals));
+  const chart = el("div", { class: "chart-svg" });
+  const table = el("div", { hidden: true });
+  const tableBtn = el("button", { class: "link-btn", type: "button", onclick: () => {
+    table.hidden = !table.hidden;
+    tableBtn.textContent = table.hidden ? "Show as a table" : "Hide the table";
+    if (!table.hidden) table.replaceChildren(activityTable(data.activity));
+  } }, "Show as a table");
+  const studied = totals.filter(Boolean).length;
+
+  // ----- quiz skills: the weakest one gets a quiz -----
+  const skills = Object.entries(QUIZ_TYPES).map(([type, [jp, en]]) => ({ type, jp, en, ...data.quiz_by_type[type] }));
+  const tried = skills.filter(s => s.total >= 3);
+  const weakest = tried.length ? tried.reduce((a, b) => b.correct / b.total < a.correct / a.total ? b : a) : null;
+  const skillMeter = s => el("div", { class: `meter${s.total ? "" : " no-data"}` },
+    el("div", { class: "meter-label" }, el("span", {}, `${s.en} `, el("span", { lang: "ja", class: "muted" }, s.jp)),
+      el("span", { class: "value" }, s.total ? `${Math.round(s.correct / s.total * 100)}%` : "not yet")),
+    el("div", { class: "meter-track", role: "progressbar", "aria-label": s.en, "aria-valuemin": 0, "aria-valuemax": 100,
+      "aria-valuenow": s.total ? Math.round(s.correct / s.total * 100) : 0 },
+      el("div", { class: "meter-fill", style: `width:${s.total ? s.correct / s.total * 100 : 0}%` })));
+  const quizChart = el("div", { class: "chart-svg" });
+  const n = data.quiz_history.length;
+
+  body.replaceChildren(
+    el("div", { class: "page-top" },
+      pageHead("進歩", "Your progress", `${count(t.study_days, "study day")} · ${count(t.reviews, "review")} · ${count(t.quizzes, "quiz", "quizzes")} · ${count(t.mock_tests, "mock test")}`),
+      el("a", { class: "btn btn-ghost", href: "#home" }, "Back to Today")),
+    el("section", { class: "progress-levels", "aria-label": "The five levels" },
+      el("div", { class: "progress-moons", role: "group", "aria-label": "Show a level's building blocks" }, moons),
+      el("div", { class: "progress-pace" }, el("b", {}, `On the way to ${current}`), el("p", { class: "muted" }, paceLine(data, current)))),
+    el("section", { class: "progress-card", "aria-labelledby": "progress-blocks-h" },
+      el("div", { class: "progress-card-head" }, blocksHead, el("span", { class: "muted" }, "mastered = remembered three weeks or more")),
+      blocksBox,
+      el("div", { class: "legend" }, [["learning", "Learning"], ["known", "Known"], ["mastered", "Mastered"], ["done", "Done"]]
+        .map(([cls, name]) => el("span", {}, el("i", { class: `dot ${cls}` }), name))),
+      el("p", { class: "hint" }, "A rough guide, not an official score: the real test also asks for more words, reading and listening than these cover.")),
+    el("div", { class: "progress-pair" },
+      el("section", { class: "progress-card", "aria-labelledby": "progress-days-h" },
+        el("div", { class: "progress-card-head" }, el("h2", { id: "progress-days-h" }, "The last 30 days"),
+          el("div", { class: "legend" }, SERIES.map(([, label, color]) => el("span", {}, el("i", { class: "dot", style: `background:${color}` }), label)))),
+        chart,
+        el("p", { class: "muted progress-days-note" }, studied
+          ? `${studied} of 30 days studied · the busiest, ${shortDate(data.activity[busiest].date)}: ${totals[busiest]} reviews and questions. `
+          : "", tableBtn),
+        table),
+      el("section", { class: "progress-card", "aria-labelledby": "progress-skills-h" },
+        el("div", { class: "progress-card-head" }, el("h2", { id: "progress-skills-h" }, "Quiz skills"),
+          el("span", { class: "muted" }, "your last 10 quizzes")),
+        el("div", { class: "meters" }, skills.map(skillMeter)),
+        weakest ? el("button", { class: "link-btn", type: "button", onclick: () => { quizLaunch = { types: [weakest.type] }; location.hash = "#quiz"; } },
+          `A quiz on ${weakest.en.toLowerCase()}`) : "")),
+    el("section", { class: "progress-card", "aria-labelledby": "progress-scores-h" },
+      el("div", { class: "progress-card-head" }, el("h2", { id: "progress-scores-h" }, "Quiz scores"),
+        el("span", { class: "muted" }, !n ? "" : n === 1 ? "your first quiz" : `your last ${n} quizzes`)),
+      quizChart),
+  );
+  showBlocks(shown);
+  const draw = () => {
+    drawActivity(chart, data.activity);
+    drawQuizTrend(quizChart, data.quiz_history);
+  };
+  draw();
+  let resizeTimer;
+  const onResize = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(draw, 150); };
+  window.addEventListener("resize", onResize);
+  onCleanup(() => window.removeEventListener("resize", onResize));
+}
+
+// "At this pace (about 22 words and 1 lesson a week), N5 is covered around late March": the lessons
+// and words left in the level at the pace of the last four weeks, whichever takes longer.
+function paceLine(data, level) {
+  const weeks = data.pace.days / 7;
+  const lessons = data.lessons[level], words = data.words?.[level];
+  const lessonsLeft = lessons.total - lessons.done;
+  const wordsLeft = words ? words.total - words.learning - words.known - words.mastered : 0;
+  if (!lessonsLeft && !wordsLeft) return `Every ${level} lesson is done and every ${level} word is in your reviews.`;
+  const perWeek = { lessons: data.pace.lessons / weeks, words: data.pace.words / weeks };
+  if ((lessonsLeft && !perWeek.lessons) || (wordsLeft && !perWeek.words)) {
+    return `Finish a lesson and learn some words this month, and an estimate of when ${level} is covered appears here.`;
+  }
+  const needed = Math.max(lessonsLeft / (perWeek.lessons || Infinity), wordsLeft / (perWeek.words || Infinity));
+  const lessonsAWeek = Math.round(perWeek.lessons);
+  const lessonPace = lessonsAWeek ? `${lessonsAWeek} lesson${lessonsAWeek === 1 ? "" : "s"} a week`
+    : `a lesson every ${Math.round(1 / perWeek.lessons)} weeks`;
+  const rate = `about ${Math.round(perWeek.words)} words and ${lessonPace}`;
+  if (needed > 260) return `At this pace (${rate}), ${level} is more than five years away.`;
+  const when = new Date(Date.now() + needed * 7 * 86400e3);
+  const part = when.getDate() <= 10 ? "early " : when.getDate() <= 20 ? "mid-" : "late ";
+  const month = when.toLocaleDateString("en", { month: "long" });
+  const year = when.getFullYear() !== new Date().getFullYear() ? ` ${when.getFullYear()}` : "";
+  return `At this pace (${rate}), ${level} is covered around ${part}${month}${year}.`;
 }
 
 /* ================= today's plan ================= */
@@ -533,67 +666,4 @@ function drawQuizTrend(container, history) {
     }
   });
   container.prepend(root);
-}
-
-async function renderProgress() {
-  const data = await api.get("/api/progress");
-  const t = data.totals;
-  $("#progress-totals").textContent =
-    `${t.study_days} study day${t.study_days === 1 ? "" : "s"} · ${t.reviews} reviews · ${t.quizzes} quiz${t.quizzes === 1 ? "" : "zes"}`;
-
-  const meter = (label, value, total, text) => el("div", { class: `meter${total ? "" : " no-data"}` },
-    el("div", { class: "meter-label" }, el("span", {}, label), el("span", { class: "value" }, text)),
-    el("div", { class: "meter-track", role: "progressbar", "aria-label": label,
-      "aria-valuenow": total ? Math.round(value / total * 100) : 0, "aria-valuemin": 0, "aria-valuemax": 100 },
-      el("div", { class: "meter-fill", style: `width:${total ? Math.min(100, value / total * 100) : 0}%` })));
-  const known = c => c.known + c.mastered;
-  const quizMeters = Object.entries(QUIZ_TYPES).map(([type, [jp, en]]) => {
-    const s = data.quiz_by_type[type];
-    return meter(`${jp} ${en}`, s?.correct || 0, s?.total || 0,
-      s ? `${Math.round(s.correct / s.total * 100)}% of last ${s.total}` : "no quizzes yet");
-  });
-  // One level at a time, starting at the level of the first unfinished lesson; kana sit with N5.
-  const levels = Object.keys(data.lessons);
-  const showLevel = level => {
-    shownLevel.progress = level;
-    const lessons = data.lessons[level], kanji = data.kanji?.[level], words = data.words?.[level];
-    const reading = data.reading?.[level], listening = data.listening?.[level];
-    $("#progress-level-tabs").replaceChildren(levelTabs(levels, level, showLevel));
-    $("#progress-meters").replaceChildren(...[
-      level === "N5" && meter("Hiragana", known(data.kana.hiragana), data.kana.hiragana.total, `${known(data.kana.hiragana)} / ${data.kana.hiragana.total}`),
-      level === "N5" && meter("Katakana", known(data.kana.katakana), data.kana.katakana.total, `${known(data.kana.katakana)} / ${data.kana.katakana.total}`),
-      meter("Lessons", lessons.done, lessons.total, `${lessons.done} / ${lessons.total} complete`),
-      words && meter("Words", known(words), words.total, `${known(words)} / ${words.total} known`),
-      kanji && meter("Kanji", known(kanji), kanji.total, `${known(kanji)} / ${kanji.total} known`),
-      reading && meter("Reading passages", reading.done, reading.total, `${reading.done} / ${reading.total} read`),
-      listening && meter("Listening items", listening.done, listening.total, `${listening.done} / ${listening.total} done`),
-    ].filter(Boolean));
-    $("#progress-note").textContent = `Rough guide, not an official score: the real ${level} also tests more vocabulary, reading and listening than these lessons cover.`;
-  };
-  showLevel(shownLevel.progress || levels.find(lvl => data.lessons[lvl].done < data.lessons[lvl].total) || levels.at(-1));
-  $("#quiz-meters").replaceChildren(...quizMeters);
-
-  const draw = () => {
-    drawActivity($("#activity-chart"), data.activity);
-    drawQuizTrend($("#quiz-chart"), data.quiz_history);
-  };
-  draw();
-  const last = data.quiz_history.at(-1);
-  const n = data.quiz_history.length;
-  $("#quiz-trend-note").textContent = !last ? "" : n === 1 ? "Your first quiz" : `Last ${n} quizzes`;
-
-  const tableBtn = $("#activity-table-btn");
-  const table = $("#activity-table");
-  table.hidden = true;
-  tableBtn.textContent = "Show table";
-  tableBtn.onclick = () => {
-    table.hidden = !table.hidden;
-    tableBtn.textContent = table.hidden ? "Show table" : "Hide table";
-    if (!table.hidden) table.replaceChildren(activityTable(data.activity));
-  };
-
-  let resizeTimer;
-  const onResize = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(draw, 150); };
-  window.addEventListener("resize", onResize);
-  onCleanup(() => window.removeEventListener("resize", onResize));
 }

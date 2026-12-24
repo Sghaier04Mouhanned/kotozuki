@@ -32,15 +32,16 @@ def _start_of_today() -> float:
 @router.get("/groups")
 def get_groups(script: str = "hiragana"):
     """Every group with its kana and how far along you are with each one: its status, and for
-    kana in your reviews how many times you answered it, how many were right and when it's due.
-    next_group is the first set not learned yet, the suggested next one (any set can be learned)."""
+    kana in your reviews how many times you answered it, how many were right, how many it was
+    missed in the last seven days and when it's due. next_group is the first set not learned yet, the suggested next one (any set can be learned)."""
     _check_script(script)
     with connect() as conn:
         rows = conn.execute(
             """SELECT c.kana, c.state, c.stability, c.due_ts,
-                      COUNT(r.id) AS reviews, COALESCE(SUM(r.correct), 0) AS right
+                      COUNT(r.id) AS reviews, COALESCE(SUM(r.correct), 0) AS right,
+                      COALESCE(SUM(r.correct = 0 AND r.reviewed_at >= ?), 0) AS missed_week
                FROM kana_cards c LEFT JOIN kana_reviews r ON r.card_id = c.id
-               WHERE c.script = ? GROUP BY c.id""", (script,)
+               WHERE c.script = ? GROUP BY c.id""", (time.time() - 7 * 86400, script)
         ).fetchall()
     cards = {r["kana"]: r for r in rows}
 
@@ -51,7 +52,8 @@ def get_groups(script: str = "hiragana"):
             card = cards.get(item["kana"])
             item["status"] = srs.status(card["state"], card["stability"]) if card else "locked"
             if card:
-                item.update(reviews=card["reviews"], right=card["right"], due=card["due_ts"])
+                item.update(reviews=card["reviews"], right=card["right"], due=card["due_ts"],
+                            missed_week=card["missed_week"])
         g["unlocked"] = any(i["status"] != "locked" for i in g["items"])
         if not g["unlocked"] and next_group is None:
             next_group = g["id"]

@@ -30,6 +30,21 @@ def statuses(conn) -> dict[str, str]:
     return out
 
 
+def due_times(conn) -> dict[str, float]:
+    """List word id -> when it's next due: the soonest of its word and recall cards (paused
+    cards left out), matched to the lists as in statuses()."""
+    rows = conn.execute(
+        """SELECT v.word, v.reading, v.entry_id, MIN(c.due_ts) AS due FROM vocab v
+           JOIN deck_cards c ON c.kind IN ('vocab', 'recall') AND c.ref_id = v.id AND c.suspended = 0
+           GROUP BY v.id""").fetchall()
+    out: dict[str, float] = {}
+    for r in rows:
+        w = words.match(r["word"], r["reading"], r["entry_id"])
+        if w is not None and (w["id"] not in out or r["due"] < out[w["id"]]):
+            out[w["id"]] = r["due"]
+    return out
+
+
 def _require_level(level: str) -> None:
     if level not in words.LEVELS:
         raise HTTPException(404, f"level must be one of {list(words.LEVELS)}")
@@ -60,10 +75,12 @@ def list_words(level: str = "N5"):
     _require_level(level)
     with connect() as conn:
         status = statuses(conn)
+        due = due_times(conn)
     return {
         "counts": {lvl: len(words.by_level(lvl)) for lvl in words.LEVELS},
         "words": [{"id": w["id"], "word": w["word"], "reading": w["reading"], "meaning": w["meaning"],
-                   "note": w["note"], "lesson": w["lesson"], "status": status.get(w["id"], "locked")}
+                   "note": w["note"], "lesson": w["lesson"], "status": status.get(w["id"], "locked"),
+                   "due": due.get(w["id"])}
                   for w in words.by_level(level)],
     }
 

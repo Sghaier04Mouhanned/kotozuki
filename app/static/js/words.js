@@ -23,57 +23,131 @@ function wordRuby(word, parts, attrs = {}) {
   return span;
 }
 
-function wordRow(w) {
-  return el("a", { class: "list-row word-row", href: `#words/${w.id}` },
-    el("i", { class: `dot ${w.status}`, title: w.status === "locked" ? "not studied" : w.status }),
-    el("div", { class: "list-main" },
-      el("div", { class: "list-title", lang: "ja" }, w.word, w.reading !== w.word && el("small", {}, w.reading)),
-      el("div", { class: "list-sub" }, w.meaning, w.note && el("span", { class: "word-note", lang: "ja" }, ` · ${w.note}`))),
-    w.lesson ? el("span", { class: "tag", title: "Taught in a lesson" }, "lesson") : el("span"));
+// A word's first sense, for the short lines ("tall, expensive; high" -> "tall, expensive").
+const firstSense = meaning => meaning.split(/[;(]/)[0].trim();
+
+// When a studied word comes back: "due now", "next in 3 days", "next in 2 months".
+function nextReview(ts) {
+  const hours = (ts - Date.now() / 1000) / 3600;
+  if (hours <= 0) return "due now";
+  if (hours < 1) return "next in a few minutes";
+  if (hours < 24) return `next in ${Math.round(hours)} h`;
+  const days = Math.round(hours / 24);
+  if (days < 45) return `next in ${days} day${days === 1 ? "" : "s"}`;
+  const months = Math.round(days / 30);
+  return `next in ${months} month${months === 1 ? "" : "s"}`;
 }
 
+const WORD_FILTERS = [["all", "All"], ["new", "Not yet"], ["learning", "Learning"], ["known", "Known"]];
+const WORD_BATCHES = [5, 10, 20];
+
+// A level's list: how many are in the reviews, the next few to learn (5, 10 or 20, with a look at
+// them), then the whole list as a table with each word's status and when it comes back.
 async function renderWords() {
   const body = $("#words-body");
+  body.classList.toggle("bare", !routeArg);  // a word's own page stays on its panel
   if (routeArg) return renderWordDetail(body, decodeURIComponent(routeArg));
   const level = prefs.get("words.level", "N5");
-  const filter = prefs.get("words.filter", "all");
+  let filter = prefs.get("words.filter", "all");
+  if (!WORD_FILTERS.some(([f]) => f === filter)) filter = "all";  // "studying", from before the table
+  let batch = prefs.get("words.batch", 10);
+  if (!WORD_BATCHES.includes(batch)) batch = 10;
   const { words: items } = await api.get(`/api/words?level=${level}`);
-  const known = items.filter(w => w.status === "known" || w.status === "mastered").length;
+  const isKnown = w => w.status === "known" || w.status === "mastered";
   const studying = items.filter(w => w.status !== "locked").length;
+  const upcoming = items.filter(w => w.status === "locked");  // in the order "Learn these" adds them
+  const counts = { all: items.length, new: upcoming.length, learning: items.filter(w => w.status === "learning").length,
+    known: items.filter(isKnown).length };
   let query = "";
   let meaningStart = null;  // English matches only at the start of a word: "eat" is not "weather"
   let shown = WORDS_PAGE;
 
-  const tabs = el("div", { class: "segmented" }, Object.keys(WORD_LEVELS).map(lvl =>
-    el("button", { type: "button", class: lvl === level ? "active" : "",
-      onclick: () => { prefs.set("words.level", lvl); renderWords(); } }, lvl)));
-  const filters = el("div", { class: "segmented" }, [["all", "All"], ["new", "Not studied"], ["studying", "Studying"]].map(([f, label]) =>
-    el("button", { type: "button", class: f === filter ? "active" : "",
-      onclick: () => { prefs.set("words.filter", f); renderWords(); } }, label)));
-  const learnBtn = el("button", { class: "btn btn-primary", type: "button", disabled: studying === items.length },
-    el("span", { class: "arrow" }, "Add next 10 to reviews"));
+  const tabs = el("div", { class: "segmented level-tabs", role: "group", "aria-label": "JLPT level" }, Object.keys(WORD_LEVELS).map(lvl =>
+    el("button", { type: "button", class: lvl === level ? "active" : "", "aria-pressed": String(lvl === level),
+      onclick: () => { prefs.set("words.level", lvl); renderWords(); } },
+      lvl, lvl === level ? el("span", { class: "tab-count", title: `${studying} of ${items.length} in your reviews` }, `${studying}/${items.length}`) : "")));
+
+  // ----- the next words to learn -----
+  const preview = el("div", { class: "words-preview", lang: "ja" });
+  const learnBtn = el("button", { class: "btn btn-primary", type: "button" });
+  const sizes = el("div", { class: "segmented", role: "radiogroup", "aria-label": "How many words" }, WORD_BATCHES.map(n =>
+    el("button", { type: "button", role: "radio", onclick: () => { batch = n; prefs.set("words.batch", n); showBatch(); } }, String(n))));
+  function showBatch() {
+    sizes.querySelectorAll("button").forEach(b => {
+      const on = Number(b.textContent) === batch;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-checked", String(on));
+    });
+    const next = upcoming.slice(0, batch);
+    learnBtn.disabled = !next.length;
+    learnBtn.textContent = next.length ? `Learn these ${next.length}` : "Every word is in your reviews";
+    preview.replaceChildren(...next.slice(0, 5).map(w => el("a", { class: "words-preview-word", href: `#words/${w.id}` },
+      el("span", {}, w.word), el("small", { lang: "en" }, firstSense(w.meaning)))),
+      next.length > 5 ? el("p", { class: "words-preview-more" }, el("span", { lang: "en" }, `and ${next.length - 5} more: `),
+        next.slice(5).map(w => w.word).join("、")) : "");
+  }
   learnBtn.addEventListener("click", async () => {
     learnBtn.disabled = true;
-    const { added } = await api.post("/api/words/learn-next", { level, count: 10 });
+    const { added } = await api.post("/api/words/learn-next", { level, count: batch });
     refreshBadge();
     await renderWords();
     if (added.length) $("#words-added").textContent = `Added ${added.join("、")} to your reviews.`;
   });
-  const search = el("input", { class: "word-search", type: "search", placeholder: "Search a word, reading or meaning",
-    "aria-label": "Search the list", autocomplete: "off", spellcheck: "false" });
-  const list = el("div", { class: "list word-list" });
+  showBatch();
+  const nextCard = el("section", { class: "words-next", "aria-labelledby": "words-next-h" },
+    el("div", { class: "words-next-main" },
+      el("span", { class: "muted" }, `${studying} of ${items.length} ${level} words in your reviews`),
+      el("h2", { id: "words-next-h" }, "Learn the next words"),
+      el("div", { class: "progress" }, el("div", { class: "progress-fill", style: `width:${items.length ? studying / items.length * 100 : 0}%` })),
+      el("div", { class: "words-next-pick" }, sizes, learnBtn),
+      el("span", { class: "muted", id: "words-added", role: "status" })),
+    preview);
+
+  // ----- the list -----
+  const filters = el("div", { class: "words-filters", role: "group", "aria-label": "Show" }, WORD_FILTERS.map(([f, label]) =>
+    el("button", { type: "button", class: "chip-filter", "data-filter": f, onclick: () => {
+      filter = f;
+      prefs.set("words.filter", f);
+      shown = WORDS_PAGE;
+      draw();
+    } }, f === "learning" || f === "known" ? el("i", { class: `dot ${f}` }) : "", `${label} ${counts[f]}`)));
+  const search = el("input", { type: "search", placeholder: `Search ${level} words`, autocomplete: "off", spellcheck: "false" });
+  const rows = el("tbody");
   const more = el("button", { class: "btn btn-ghost", type: "button" });
 
+  function wordLine(w) {
+    const line = el("tr", {},
+      el("td", { class: "words-word" }, el("a", { href: `#words/${w.id}`, lang: "ja" }, w.word),
+        w.lesson ? el("span", { class: "tag", title: "Taught in a lesson" }, "lesson") : ""),
+      el("td", { class: "words-reading", lang: "ja" }, w.reading !== w.word ? w.reading : ""),
+      el("td", { class: "words-meaning" }, w.meaning, w.note ? el("span", { class: "word-note", lang: "ja" }, ` · ${w.note}`) : ""),
+      el("td", { class: `words-status ${w.status}` }, w.status === "locked" ? "not yet" : [el("i", { class: `dot ${w.status}` }), w.status]),
+      el("td", { class: "words-when" }, w.status !== "locked"
+        ? el("span", { class: "muted" }, w.due ? nextReview(w.due) : "paused")
+        : el("button", { class: "btn btn-ghost words-learn", type: "button", "aria-label": `Learn ${w.word}`, onclick: async e => {
+          e.currentTarget.disabled = true;
+          await api.post(`/api/words/${encodeURIComponent(w.id)}/learn`, {});
+          refreshBadge();
+          Object.assign(w, { status: "learning", due: Date.now() / 1000 });
+          line.replaceWith(wordLine(w));
+        } }, "+ Learn")));
+    return line;
+  }
   const matches = w => {
     if (filter === "new" && w.status !== "locked") return false;
-    if (filter === "studying" && w.status === "locked") return false;
+    if (filter === "learning" && w.status !== "learning") return false;
+    if (filter === "known" && !isKnown(w)) return false;
     return !query || w.word.includes(query) || w.reading.includes(query) || meaningStart.test(w.meaning);
   };
   function draw() {
+    filters.querySelectorAll("button").forEach(b => {
+      b.classList.toggle("active", b.dataset.filter === filter);
+      b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
+    });
     const visible = items.filter(matches);
-    list.replaceChildren(...visible.slice(0, shown).map(wordRow));
-    if (!visible.length) list.append(el("p", { class: "muted" },
-      query ? `No words match in the ${level} list. Try another level.` : "No words match."));
+    rows.replaceChildren(...visible.slice(0, shown).map(wordLine));
+    if (!visible.length) rows.append(el("tr", {}, el("td", { colspan: 5, class: "muted" },
+      query ? `No words match in the ${level} list. Try another level.` : "No words match.")));
     more.hidden = visible.length <= shown;
     more.textContent = `Show more (${visible.length - shown} left)`;
   }
@@ -86,23 +160,18 @@ async function renderWords() {
   more.addEventListener("click", () => { shown += WORDS_PAGE; draw(); });
 
   body.replaceChildren(
-    el("div", { class: "panel-head" },
-      el("h2", {}, "Words"),
+    el("div", { class: "page-top" },
+      pageHead("単語", "Words", "The JLPT word lists, the most useful first. Words you learn come into your reviews, both ways."),
       tabs),
-    el("p", { class: "muted", style: "margin-top:-.4rem" }, WORD_LEVELS[level],
-      ". Words your lessons teach come first, then the most common. Tap a word for example sentences."),
-    el("div", { class: "progress-line" },
-      el("div", { class: "progress" }, el("div", { class: "progress-fill", style: `width:${items.length ? known / items.length * 100 : 0}%` })),
-      el("span", {}, `${known} / ${items.length} known · ${studying} studying`)),
-    el("div", { class: "kanji-actions" }, learnBtn,
-      el("span", { class: "muted", id: "words-added", role: "status" })),
-    el("div", { class: "word-tools" }, filters, search),
-    el("div", { class: "legend" },
-      el("span", {}, el("i", { class: "dot locked" }), "Not studied"),
-      el("span", {}, el("i", { class: "dot learning" }), "Learning"),
-      el("span", {}, el("i", { class: "dot known" }), "Known"),
-      el("span", {}, el("i", { class: "dot mastered" }), "Mastered")),
-    list,
+    el("p", { class: "muted level-intro" }, `${WORD_LEVELS[level]}. Words your lessons teach come first, then the most common.`),
+    nextCard,
+    el("div", { class: "words-tools" }, filters,
+      el("label", { class: "notebook-search" }, icon("search"), el("span", { class: "visually-hidden" }, "Search the list"), search)),
+    el("div", { class: "words-table-wrap" },
+      el("table", { class: "words-table" },
+        el("thead", {}, el("tr", {}, ["Word", "Reading", "Meaning", "Status"].map(h => el("th", { scope: "col" }, h)),
+          el("th", { scope: "col" }, el("span", { class: "visually-hidden" }, "Next review, or learn it")))),
+        rows)),
     el("div", { class: "btn-row" }, more),
     el("p", { class: "credit" }, "Word lists: Jonathan Waller's JLPT lists (tanos.co.uk, CC BY), via open-anki-jlpt-decks (MIT). There has been no official JLPT word list since 2010."),
   );
@@ -399,19 +468,16 @@ async function recordWriting(ch, mistakes, { hinted, elapsedMs }) {
   }
 }
 
-function kanjiTile(k) {
-  return el("a", { class: `kanji-tile cell ${k.status}`, href: `#kanji/${encodeURIComponent(k.kanji)}`,
-    title: `${k.kanji}: ${k.meaning}` },
-    el("span", { class: "k", lang: "ja" }, k.kanji),
-    el("span", { class: "r" }, k.meaning));
-}
-
+// A level's kanji as tiles coloured by status, the chosen one opened beside them (its strokes,
+// readings and words), and writing practice under them.
 async function renderKanji() {
   const body = $("#kanji-body");
+  body.classList.toggle("bare", !routeArg);  // a kanji's own page and the writing session stay on their panel
   if (routeArg === "write") return renderWritingSession(body);
   if (routeArg) return renderKanjiDetail(body, decodeURIComponent(routeArg));
   const data = await api.get("/api/kanji");
   if (!data.available) {
+    body.classList.remove("bare");
     body.replaceChildren(el("div", { class: "empty" },
       el("h2", {}, "Kanji data isn't installed"),
       el("p", {}, "Download KANJIDIC2 (data/dict/kanjidic2.xml.gz) and KanjiVG (data/kanjivg) to use this section.")));
@@ -419,14 +485,14 @@ async function renderKanji() {
   }
   const group = prefs.get("kanji.group", "N5");
   const items = data.groups[group] || [];
-  const known = items.filter(k => k.status === "known" || k.status === "mastered").length;
   const studying = items.filter(k => k.status !== "locked").length;
 
-  const tabs = el("div", { class: "segmented" }, Object.entries(KANJI_GROUPS).map(([g, [label]]) =>
-    el("button", { type: "button", class: g === group ? "active" : "",
-      onclick: () => { prefs.set("kanji.group", g); renderKanji(); } }, label)));
+  const tabs = el("div", { class: "segmented level-tabs", role: "group", "aria-label": "Kanji list" }, Object.entries(KANJI_GROUPS).map(([g, [label]]) =>
+    el("button", { type: "button", class: g === group ? "active" : "", "aria-pressed": String(g === group),
+      onclick: () => { prefs.set("kanji.group", g); renderKanji(); } },
+      label, g === group ? el("span", { class: "tab-count", title: `${studying} of ${items.length} in your reviews` }, `${studying}/${items.length}`) : "")));
   const learnBtn = el("button", { class: "btn btn-primary", type: "button", disabled: studying === items.length },
-    el("span", { class: "arrow" }, "Add next 5 to reviews"));
+    "Learn the next 5 kanji");
   learnBtn.addEventListener("click", async () => {
     learnBtn.disabled = true;
     const { added } = await api.post("/api/kanji/learn-next", { group, count: 5 });
@@ -435,26 +501,78 @@ async function renderKanji() {
     if (added.length) $("#kanji-added").textContent = `Added ${added.join(" ")} to your reviews.`;
   });
 
+  const open = el("aside", { class: "kanji-open", "aria-live": "polite" });
+  let chosen = null;
+  const tiles = items.map(k => el("button", { class: `kanji-tile cell ${k.status}`, type: "button", "data-kanji": k.kanji,
+    title: `${k.kanji}: ${k.meaning}`, "aria-pressed": "false", onclick: () => openKanji(k.kanji).catch(showError) },
+    el("span", { class: "k", lang: "ja" }, k.kanji),
+    el("span", { class: "r" }, k.meaning)));
+
+  async function openKanji(ch, quiet) {
+    chosen = ch;
+    for (const t of tiles) {
+      t.classList.toggle("chosen", t.dataset.kanji === ch);
+      t.setAttribute("aria-pressed", String(t.dataset.kanji === ch));
+    }
+    const k = await api.get(`/api/kanji/${encodeURIComponent(ch)}`);
+    if (chosen !== ch || !open.isConnected) return;
+    prefetchSpeech(k.examples.slice(0, 3).map(x => x.word));
+    const diagram = strokeDiagram(k.stroke_paths, { size: 132 });
+    const page = `#kanji/${encodeURIComponent(ch)}`;
+    const add = el("button", { class: "btn btn-primary", type: "button", disabled: k.status !== "locked" },
+      k.status === "locked" ? "Add to reviews" : "In your reviews ✓");
+    add.addEventListener("click", async () => {
+      add.disabled = true;
+      await api.post(`/api/kanji/${encodeURIComponent(ch)}/learn`, {});
+      add.textContent = "In your reviews ✓";
+      tiles.find(t => t.dataset.kanji === ch)?.classList.replace("locked", "learning");
+      refreshBadge();
+    });
+    open.replaceChildren(
+      el("div", { class: "kanji-open-head" },
+        el("div", { class: "kanji-open-strokes" }, diagram.node),
+        el("div", { class: "kanji-open-name" },
+          el("span", { class: "muted" }, `${k.strokes} stroke${k.strokes === 1 ? "" : "s"} · ${KANJI_GROUPS[k.group][0]}`),
+          el("b", {}, k.meanings.join(", ")),
+          el("button", { class: "link-btn", type: "button", onclick: diagram.play }, "Play the strokes"))),
+      k.on.length || k.kun.length ? el("dl", { class: "kanji-open-readings" },
+        k.on.length ? [el("dt", {}, "On"), el("dd", { lang: "ja" }, k.on.join("、"))] : "",
+        k.kun.length ? [el("dt", {}, "Kun"), el("dd", { lang: "ja" }, k.kun.join("、"))] : "") : "",
+      k.examples.length ? el("div", { class: "kanji-open-words" },
+        el("span", { class: "muted" }, "Words with it"),
+        k.examples.slice(0, 3).map(x => el("div", { class: "kanji-open-word" },
+          el("span", { lang: "ja" }, x.word, x.reading !== x.word ? el("small", {}, ` ${x.reading}`) : ""),
+          el("span", { class: "muted" }, firstSense(x.meaning)),
+          speakButton(x.word)))) : "",
+      el("div", { class: "kanji-open-actions" }, add, el("a", { class: "btn", href: page }, icon("pen"), "Write it")),
+      el("a", { class: "kanji-open-more", href: page }, "Its page: every word and the writing pad"));
+    later(diagram.play, 200);
+    if (!quiet && matchMedia("(max-width: 900px)").matches) open.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   body.replaceChildren(
-    el("div", { class: "panel-head" },
-      el("h2", {}, "Kanji"),
+    el("div", { class: "page-top" },
+      pageHead("漢字", "Kanji", "Each JLPT level's kanji with their strokes, readings and words. Write them from memory to review them."),
       tabs),
-    el("p", { class: "muted", style: "margin-top:-.4rem" }, KANJI_GROUPS[group][1],
-      ". Tap a kanji for its stroke order, readings and example words."),
-    el("div", { class: "progress-line" },
-      el("div", { class: "progress" }, el("div", { class: "progress-fill", style: `width:${items.length ? known / items.length * 100 : 0}%` })),
-      el("span", {}, `${known} / ${items.length} known · ${studying} studying`)),
-    el("div", { class: "kanji-actions" }, learnBtn,
-      el("a", { class: "btn", href: "#kanji/write" }, icon("pen"), "Writing practice"),
-      el("span", { class: "muted", id: "kanji-added", role: "status" })),
-    el("div", { class: "legend" },
-      el("span", {}, el("i", { class: "dot locked" }), "Not studied"),
-      el("span", {}, el("i", { class: "dot learning" }), "Learning"),
-      el("span", {}, el("i", { class: "dot known" }), "Known"),
-      el("span", {}, el("i", { class: "dot mastered" }), "Mastered")),
-    el("div", { class: "kanji-grid" }, items.map(kanjiTile)),
+    el("p", { class: "muted level-intro" }, `${KANJI_GROUPS[group][1]}.`),
+    el("div", { class: "kanji-layout" },
+      el("section", { class: "kanji-board", "aria-label": `${KANJI_GROUPS[group][0]} kanji` },
+        el("div", { class: "kanji-board-head" },
+          el("span", { class: "muted" }, `${KANJI_GROUPS[group][0]} · ${studying} of ${items.length} studied`),
+          learnBtn),
+        el("p", { class: "muted", id: "kanji-added", role: "status" }),
+        el("div", { class: "kanji-grid" }, tiles),
+        el("div", { class: "legend" }, [["learning", "Learning"], ["known", "Known"], ["mastered", "Mastered"], ["locked", "Not yet"]]
+          .map(([st, name]) => el("span", {}, el("i", { class: `dot ${st}` }), name)))),
+      open),
+    el("section", { class: "kanji-write-strip", "aria-labelledby": "kanji-write-h" },
+      el("h2", { id: "kanji-write-h" }, "Practise writing"),
+      el("span", { class: "muted" }, "Ten of your kanji from their meaning and reading, written from memory. Each stroke is checked."),
+      el("a", { class: "btn", href: "#kanji/write" }, icon("pen"), "Start writing")),
     el("p", { class: "credit" }, "Readings and meanings: KANJIDIC2 (EDRDG, CC BY-SA 4.0). Stroke order: KanjiVG (Ulrich Apel, CC BY-SA 3.0)."),
   );
+  const first = items.find(k => k.status === "locked") || items[0];
+  if (first) openKanji(first.kanji, true).catch(() => open.replaceChildren(el("p", { class: "muted" }, "Choose a kanji to see it here.")));
 }
 
 function writingSection(paths, ch) {

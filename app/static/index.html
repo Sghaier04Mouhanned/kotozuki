@@ -100,55 +100,10 @@
       <div class="panel" id="backup-panel"></div>
     </section>
 
-    <!-- PROGRESS: the building blocks of each level, quiz skills, the last 30 days, the kana (the chart is under Learn) -->
+    <!-- PROGRESS: the five levels as moons, the pace, a level's building blocks, the last 30 days,
+         quiz skills and scores (js/home.js renderProgressPage) -->
     <section class="view" id="view-progress" hidden>
-      <div class="panel" id="progress-panel">
-        <div class="panel-head">
-          <h2>Your progress</h2>
-          <span class="muted" id="progress-totals"></span>
-        </div>
-        <div class="chart-head">
-          <h3 class="sub-head">JLPT building blocks</h3>
-          <div id="progress-level-tabs"></div>
-        </div>
-        <div class="meters" id="progress-meters"></div>
-        <p class="hint" id="progress-note"></p>
-
-        <div class="chart-block">
-          <h3 class="sub-head">Quiz skills</h3>
-          <div class="meters" id="quiz-meters"></div>
-        </div>
-
-        <div class="chart-block">
-          <div class="chart-head">
-            <h3 class="sub-head">Last 30 days</h3>
-            <button class="btn btn-ghost" id="activity-table-btn" type="button">Show table</button>
-          </div>
-          <div class="legend" id="activity-legend">
-            <span><i class="dot s1"></i>Kana reviews</span>
-            <span><i class="dot s2"></i>Word, kanji &amp; mistake reviews</span>
-            <span><i class="dot s3"></i>Quiz, reading &amp; listening</span>
-          </div>
-          <div class="chart-svg" id="activity-chart"></div>
-          <div id="activity-table" hidden></div>
-        </div>
-
-        <div class="chart-block">
-          <div class="chart-head">
-            <h3 class="sub-head">Quiz scores</h3>
-            <span class="muted" id="quiz-trend-note"></span>
-          </div>
-          <div class="chart-svg" id="quiz-chart"></div>
-        </div>
-      </div>
-
-      <div class="panel" id="kana-panel">
-        <div class="panel-head">
-          <h2>Kana</h2>
-          <a class="btn" href="#learn">Open the kana chart</a>
-        </div>
-        <div id="kana-summary"></div>
-      </div>
+      <div class="progress-page" id="progress-body"></div>
     </section>
 
     <!-- TUTOR -->
@@ -196,15 +151,12 @@
 
     <!-- LEARN -->
     <section class="view" id="view-learn" hidden>
-      <div class="panel">
-        <div class="panel-head">
-          <div class="segmented">
-            <a class="active" href="#learn">Chart</a>
-            <a href="#practice">Practice</a>
-          </div>
-          <div class="segmented" data-script-toggle="learn">
-            <button data-script="hiragana" class="active" lang="ja">ひらがな</button>
-            <button data-script="katakana" lang="ja">カタカナ</button>
+      <div class="panel bare" id="learn-panel">
+        <div class="page-top" id="learn-top">
+          <div id="learn-head"></div>
+          <div class="segmented" data-script-toggle="learn" role="group" aria-label="Script">
+            <button data-script="hiragana" class="active" lang="ja">ひらがな <span class="tab-count" id="learn-count-hiragana" lang="en"></span></button>
+            <button data-script="katakana" lang="ja">カタカナ <span class="tab-count" id="learn-count-katakana" lang="en"></span></button>
           </div>
         </div>
         <div id="learn-body"></div>

@@ -28,6 +28,7 @@ const ICONS = {
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
   stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none"/>',
   play: '<path d="M8 5.5l11 6.5-11 6.5z" fill="currentColor" stroke="none"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   pause: '<path d="M9 5.5v13M15 5.5v13" stroke-width="2.2"/>',
   prev: '<path d="M18 6l-8 6 8 6zM6 6v12"/>',
   next: '<path d="M6 6l8 6-8 6zM18 6v12"/>',

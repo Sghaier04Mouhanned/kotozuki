@@ -13,6 +13,7 @@ from .db import connect
 router = APIRouter(prefix="/api/progress", tags=["progress"])
 
 ACTIVITY_DAYS = 30
+PACE_DAYS = 28  # the pace on the progress page: lessons, words and kanji started in the last four weeks
 
 
 def _per_day(conn, sql: str, since: float) -> dict[str, int]:
@@ -70,6 +71,16 @@ def progress():
             """SELECT (SELECT COUNT(*) FROM kana_reviews) + (SELECT COUNT(*) FROM deck_reviews)
                     + (SELECT COUNT(*) FROM kanji_reviews)""").fetchone()[0]
         total_quizzes = conn.execute("SELECT COUNT(*) FROM quiz_sessions").fetchone()[0]
+        total_mocks = conn.execute("SELECT COUNT(*) FROM mock_tests WHERE finished_at IS NOT NULL").fetchone()[0]
+        pace_since = time.time() - PACE_DAYS * 86400
+        pace = {
+            "days": PACE_DAYS,
+            "lessons": conn.execute("SELECT COUNT(*) FROM lesson_progress WHERE status = 'done' AND updated_at >= ?",
+                                    (pace_since,)).fetchone()[0],
+            "words": conn.execute("SELECT COUNT(*) FROM deck_cards WHERE kind = 'vocab' AND created_at >= ?",
+                                  (pace_since,)).fetchone()[0],
+            "kanji": conn.execute("SELECT COUNT(*) FROM kanji_cards WHERE created_at >= ?", (pace_since,)).fetchone()[0],
+        }
 
     activity = []
     for n in range(ACTIVITY_DAYS):
@@ -134,5 +145,7 @@ def progress():
         "listening": {lvl: {"done": sum(1 for i in listening.ITEMS if listening.level(i) == lvl and i["id"] in heard_ids),
                             "total": sum(1 for i in listening.ITEMS if listening.level(i) == lvl)}
                       for lvl in sorted({listening.level(i) for i in listening.ITEMS}, reverse=True)},
-        "totals": {"study_days": len(all_days), "reviews": total_reviews, "quizzes": total_quizzes},
+        "totals": {"study_days": len(all_days), "reviews": total_reviews, "quizzes": total_quizzes,
+                   "mock_tests": total_mocks},
+        "pace": pace,
     }

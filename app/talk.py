@@ -46,6 +46,61 @@ SCENARIOS: dict[str, dict] = {
               "scene": "You are たけし, the learner's Japanese friend. Talk about what you each did last weekend, then make "
                        "plans together for this weekend: where to go, what time and where to meet. Stay polite (です/ます)."},
 }
+# Shown beside a conversation (js/sensei.js): who Sensei plays, the goal as steps (a step is ticked
+# once the learner says one of its words: speech recognition writes kana or kanji, so both are
+# listed), and a few phrases that help in the scene.
+SCENE_GUIDES: dict[str, dict] = {
+    "free": {"role": "Sensei is your teacher.",
+             "steps": [{"label": "Say how you are", "words": ["げんき", "元気", "まあまあ", "つかれ", "疲れ"]},
+                       {"label": "Talk about your day", "words": ["きょう", "今日", "ました"]},
+                       {"label": "Ask Sensei a question", "words": ["ですか", "ますか", "?", "？"]}],
+             "phrases": [["さいきん どうですか", "How have you been?"], ["しゅみは なんですか", "What are your hobbies?"],
+                         ["もう いちど おねがいします", "Once more, please"]]},
+    "intro": {"role": "Sensei is さくら, a new classmate.",
+              "steps": [{"label": "Say your name", "words": ["わたしは", "私は", "ともうします", "と申します", "といいます", "と言います"]},
+                        {"label": "Say where you're from", "words": ["から", "しゅっしん", "出身"]},
+                        {"label": "Say what you like", "words": ["すき", "好き", "しゅみ", "趣味"]}],
+              "phrases": [["はじめまして", "Nice to meet you"], ["〜から きました", "I'm from ~"],
+                          ["よろしく おねがいします", "Glad to know you"]]},
+    "cafe": {"role": "Sensei serves at the counter.",
+             "steps": [{"label": "Order", "words": ["ください", "おねがい", "お願い", "ひとつ", "一つ"]},
+                       {"label": "Hot or iced", "words": ["ホット", "アイス"]},
+                       {"label": "Pay", "words": ["カード", "げんきん", "現金", "いくら", "おかいけい", "お会計"]}],
+             "phrases": [["ホットで おねがいします", "Hot, please"], ["いくらですか", "How much is it?"],
+                         ["カードで いいですか", "Is a card OK?"]]},
+    "restaurant": {"role": "Sensei is the waiter.",
+                   "steps": [{"label": "Say how many", "words": ["ひとり", "一人", "ふたり", "二人", "さんにん", "三人", "めい", "名"]},
+                             {"label": "Order food", "words": ["ください", "おねがい", "お願い"]},
+                             {"label": "Ask for the bill", "words": ["かいけい", "会計", "かんじょう", "勘定"]}],
+                   "phrases": [["ふたりです", "Two people"], ["これを ください", "This one, please"],
+                               ["おかいけい おねがいします", "The bill, please"]]},
+    "shop": {"role": "Sensei is the shop assistant.",
+             "steps": [{"label": "Ask for a size or colour", "words": ["サイズ", "いろ", "色", "おおきい", "大きい", "ちいさい", "小さい"]},
+                       {"label": "Ask the price", "words": ["いくら"]},
+                       {"label": "Try it on or pay", "words": ["しちゃく", "試着", "きても", "着ても", "カード", "げんきん", "現金", "これに します", "これにします"]}],
+             "phrases": [["Mサイズは ありますか", "Do you have a medium?"], ["しちゃくしても いいですか", "May I try it on?"],
+                         ["これに します", "I'll take this one"]]},
+    "directions": {"role": "Sensei is a passer-by near the station.",
+                   "steps": [{"label": "Ask the way", "words": ["どこ", "どうやって", "みち", "道"]},
+                             {"label": "Check the way", "words": ["みぎ", "右", "ひだり", "左", "まっすぐ"]},
+                             {"label": "Say thank you", "words": ["ありがとう"]}],
+                   "phrases": [["えきは どこですか", "Where is the station?"], ["まっすぐですか", "Straight on?"],
+                               ["ありがとうございました", "Thank you very much"]]},
+    "hotel": {"role": "Sensei is the receptionist.",
+              "steps": [{"label": "Give your name", "words": ["よやく", "予約", "なまえ", "名前", "ともうします", "と申します"]},
+                        {"label": "Ask about breakfast", "words": ["ちょうしょく", "朝食", "あさごはん", "朝ごはん"]},
+                        {"label": "Ask about the Wi-Fi", "words": ["wi-fi", "wifi", "ワイファイ", "インターネット", "パスワード"]}],
+              "phrases": [["よやくした 〜です", "I have a booking; I'm ~"], ["ちょうしょくは なんじですか", "What time is breakfast?"],
+                          ["Wi-Fiの パスワードは？", "The Wi-Fi password?"]]},
+    "plans": {"role": "Sensei is your friend たけし.",
+              "steps": [{"label": "Say what you did", "words": ["ました"]},
+                        {"label": "Suggest a plan", "words": ["ませんか", "ましょう"]},
+                        {"label": "Agree on a time and place", "words": ["じに", "時に", "まちあわせ", "待ち合わせ", "あいましょう", "会いましょう"]}],
+              "phrases": [["いっしょに いきませんか", "Shall we go together?"], ["なんじに しますか", "What time shall we make it?"],
+                          ["〜で あいましょう", "Let's meet at ~"]]},
+}
+for _id, _guide in SCENE_GUIDES.items():
+    SCENARIOS[_id].update(_guide)
 
 _PROMPT = """\
 You are Sensei, a friendly Japanese conversation partner inside a study app. This is a spoken \

@@ -430,7 +430,8 @@ const QUIZ_SECONDS = 24;  // a question, on average: 15 questions take about 6 m
 const KANJI_SOURCES = { studied: "your kanji", N5: "the N5 list", N4: "the N4 list", N3: "the N3 list", N2: "the N2 list",
   N1: "the N1 list", lessons: "your lessons" };
 
-// A ready-made quiz, or the level of a mock test, to start as soon as its page opens (from the Practice page).
+// A ready-made quiz (from the Practice page) or one kind of question (the weakest, from the progress
+// page), or the level of a mock test, to start as soon as its page opens.
 let quizLaunch = null;
 let mockLaunch = null;
 
@@ -494,7 +495,9 @@ async function renderQuiz() {
   if (!QUIZ_COUNTS.includes(settings.count)) settings.count = 15;
   const launch = quizLaunch;
   quizLaunch = null;
-  if (launch) Object.assign(settings, { source: launch.key, lessons: launch.lessons, include_saved: launch.include_saved, count: launch.count });
+  if (launch?.key) Object.assign(settings, { source: launch.key, lessons: launch.lessons, include_saved: launch.include_saved, count: launch.count });
+  const ownTypes = settings.types;  // a quiz on one skill leaves the kinds the learner picked saved as they were
+  if (launch?.types) settings.types = launch.types;
   const preset = () => presets.find(p => p.key === settings.source);
   if (settings.source !== "custom" && !preset()) settings.source = "custom";  // e.g. the saved words, all removed since
   // A ready-made quiz follows the learner: "your last three lessons" are the three studied last, today.
@@ -673,7 +676,7 @@ async function renderQuiz() {
     if (!types.length) { error.textContent = "Pick at least one kind of question."; return; }
     if (!lessonIds.length && !include) { error.textContent = "Pick at least one lesson."; return; }
     if (settings.source === "custom") settings.lessons = lessonIds;
-    prefs.set("quiz", settings);
+    prefs.set("quiz", launch?.types ? { ...settings, types: ownTypes } : settings);
     try {
       const { questions } = await api.post("/api/quiz/new", { lessons: lessonIds, include_saved: include, count: settings.count,
         types, kanji_source: settings.kanji_source });
