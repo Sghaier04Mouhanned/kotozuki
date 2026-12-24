@@ -120,8 +120,11 @@ function updateBadge(count) {
   const before = badge.hidden ? 0 : Number(badge.textContent);
   badge.hidden = !count;
   badge.textContent = count;
-  // the number fades in again when it changes (not when it first appears)
-  if (count && before && count !== before) anim(badge, [{ opacity: .4 }, { opacity: 1 }], { duration: 200 });
+  // the number nods when it changes (not when it first appears)
+  if (count && before && count !== before) {
+    anim(badge, motionOK() ? [{ transform: "none" }, { transform: "scale(1.35)" }, { transform: "none" }]
+      : [{ opacity: .4 }, { opacity: 1 }], { duration: 300 });
+  }
 }
 
 async function refreshBadge() {
@@ -151,8 +154,13 @@ $("#theme-toggle").addEventListener("click", e => {
     showTheme();
   };
   if (!document.startViewTransition || !motionOK()) return swap();
-  // Night and daylight cross-fade (280 ms, style.css).
-  document.startViewTransition(swap);
+  // Day breaks (or night falls) from the switch outwards, like ink spreading on paper.
+  const b = e.currentTarget.getBoundingClientRect();
+  const x = b.left + b.width / 2, y = b.top + b.height / 2;
+  const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  document.startViewTransition(swap).ready.then(() => document.documentElement.animate(
+    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+    { duration: 600, easing: "cubic-bezier(.4,0,.2,1)", pseudoElement: "::view-transition-new(root)" })).catch(() => {});
 });
 showTheme();
 

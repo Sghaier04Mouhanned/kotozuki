@@ -209,7 +209,7 @@ async function openWordPopup(span, seg, next) {
         try {
           await api.post("/api/vocab", { entry_id: entry.id, word: main });
           save.textContent = "Saved ✓";
-          flyToNotebook();
+          flyToNotebook(save, main);
           if (tutor.chatId && !$("#view-tutor").hidden) {  // saved from a chat: listed beside it
             const key = `chat.words.${tutor.chatId}`, label = reading ? `${main} ${reading}` : main;
             prefs.set(key, [...new Set([...prefs.get(key, []), label])].slice(-30));

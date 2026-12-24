@@ -185,7 +185,7 @@ async function renderReview() {
   // missed: the cards answered wrong this session, listed at the end ({key, ask, answer, say}).
   // last: the last answer, which can be taken back ({kind, reviewId, show, correct, missKey}).
   // view: counts the cards shown, so a timer from a card no longer shown does nothing.
-  // celebrated: the end of this session has had its marks.
+  // celebrated: the end of this session has had its count-up.
   // dealt: the session's first card has risen into place.
   // results: right or not, for each card answered, in order (the marks at the top).
   const session = { reviewed: 0, correct: 0, results: [], missed: [], last: null, view: 0, celebrated: false, dealt: false };
@@ -866,9 +866,14 @@ async function renderReview() {
         undo,
       ),
     ));
-    // The first time a session's end is shown: a session without a miss gets a hanamaru round its moon.
+    // The first time a session's end is shown: its numbers count up, and a session without a miss
+    // gets a hanamaru round its moon.
     if (session.reviewed && !session.celebrated) {
       session.celebrated = true;
+      body.querySelectorAll(".summary strong").forEach(n => {
+        const [, value, suffix] = n.textContent.match(/([0-9]+)(%?)/);
+        countUp(n, Number(value), { suffix });
+      });
       if (pct === 100) hanamaruOn(mark);
     }
     if (moreDue) return;

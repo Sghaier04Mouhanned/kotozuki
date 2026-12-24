@@ -83,11 +83,11 @@ const bigMark = name => el("div", { class: "big" }, icon(name));
 
 /* ================= motion ================= */
 
-// Short, quiet movement with the browser's own Web Animations: only fades and slides of a few pixels,
-// played once, on one curve that starts quick and settles without going past the end. Lengths: 120 ms
-// for hover and press, 200 ms for a choice marked, 280 ms for something opening, 420 ms for a page or
-// card arriving, 700 ms for a score or bar filling. When the system asks for reduced motion, things
-// change at once, or fade in place.
+// Movement with the browser's own Web Animations, played once: pages and cards arrive with a short
+// rise on one curve that never goes past the end; the marks of the study room (a seal stamped, a word
+// flying into the Notebook, an ensō drawn, ripples while a voice plays, night and day spreading from
+// the switch) keep their own, longer gestures. When the system asks for reduced motion, things change
+// at once, or fade in place.
 const EASE = "cubic-bezier(.22,.61,.36,1)";
 const motionOK = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
 const stillness = { finished: Promise.resolve(), cancel() {} };
@@ -106,10 +106,10 @@ function rise(node, delay = 0) {
     : anim(node, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay });
 }
 
-// A card that has been answered fades out, 8 px to the side: left (dir -1) when missed, right (1) otherwise.
+// A card that has been answered leaves sideways: left (dir -1) when missed, right (1) otherwise.
 function slideAway(node, dir) {
   const a = motionOK()
-    ? anim(node, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${dir * 8}px)` }],
+    ? anim(node, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${dir * 48}px) rotate(${dir * 2}deg)` }],
         { duration: 200, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" })
     : anim(node, [{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: "forwards" });
   return a.finished.catch(() => {});
@@ -157,9 +157,10 @@ function tween(ms, step) {
   requestAnimationFrame(frame);
 }
 
-// A number takes its new value at once: numbers don't count up (only a bar or ring beside one travels).
-function countUp(node, to, { suffix = "" } = {}) {
-  if (node) node.textContent = `${Math.round(to)}${suffix}`;
+// A number counts up to its value.
+function countUp(node, to, { from = 0, suffix = "", ms = 700 } = {}) {
+  if (!node) return;
+  tween(ms, e => { node.textContent = `${Math.round(from + (to - from) * e)}${suffix}`; });
 }
 
 // A right answer gets a teacher's red seal, 良 ("good"), stamped at the corner of what was typed.
@@ -172,11 +173,13 @@ function stampSeal(field) {
   stamp(seal);
 }
 
-// A seal pressed onto the page: it fades in from 104% to its size, keeping its slight tilt.
+// A seal pressed down onto the page: it comes from above, lands a little crooked and settles.
 function stamp(node, delay = 0) {
   if (!motionOK()) return anim(node, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay });
-  return anim(node, [{ opacity: 0, transform: "rotate(-8deg) scale(1.04)" }, { opacity: 1, transform: "rotate(-8deg) scale(1)" }],
-    { duration: 240, delay });
+  return anim(node, [
+    { opacity: 0, transform: "rotate(-14deg) scale(1.7)" },
+    { opacity: 1, transform: "rotate(-8deg) scale(.9)", offset: .7 },
+    { opacity: 1, transform: "rotate(-8deg) scale(1)" }], { duration: 320, delay, easing: "cubic-bezier(.3,.1,.3,1)" });
 }
 
 // A small red seal on finished work, e.g. 済 ("done"); stamped when `fresh`.
@@ -196,17 +199,29 @@ function newSince(key, ids, scope = "") {
   return new Set(ids.filter(id => !before.includes(id)));
 }
 
-// A word just saved: the Notebook's link (the sidebar's or the bottom bar's) takes a soft tint for a
-// moment, so the learner sees where it went.
-function flyToNotebook() {
+// A word just saved flies along an arc into the Notebook (the sidebar's or the bottom bar's link),
+// which nods as it lands.
+function flyToNotebook(from, text) {
   const target = document.querySelector('.side-nav a[data-section="notebook"]');
   if (!target?.offsetWidth) return;
-  target.classList.add("took");
-  setTimeout(() => target.classList.remove("took"), 700);
+  const nod = () => anim(target.querySelector("svg"), motionOK()
+    ? [{ transform: "none" }, { transform: "translateY(-3px) scale(1.18)" }, { transform: "none" }]
+    : [{ opacity: .4 }, { opacity: 1 }], { duration: 360 });
+  if (!motionOK()) return nod();
+  const a = from.getBoundingClientRect(), b = target.getBoundingClientRect();
+  const x = a.left + a.width / 2, y = a.top + a.height / 2;
+  const dx = b.left + b.width / 2 - x, dy = b.top + b.height / 2 - y;
+  const word = el("span", { class: "fly-word", lang: "ja", "aria-hidden": "true", style: `left:${x}px;top:${y}px` }, text);
+  document.body.append(word);
+  anim(word, [
+    { transform: "translate(-50%, -50%) scale(1)", opacity: 1 },
+    { transform: `translate(calc(-50% + ${dx * .45}px), calc(-50% + ${dy * .45 - 70}px)) scale(.9)`, opacity: 1, offset: .5 },
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.35)`, opacity: .15 }],
+    { duration: 700, easing: "cubic-bezier(.45,0,.55,1)", fill: "forwards" }).finished.then(() => { word.remove(); nod(); });
 }
 
 // A hanamaru (花丸), the flower a Japanese teacher draws round perfect work: a spiral, then a ring of
-// petals, in red pen round `host`. It fades in, already drawn.
+// petals, drawn in red pen round `host`.
 function hanamaruOn(host) {
   const pts = [], c = 32, turns = Math.PI * 2 * 2.3;
   for (let a = 0; a <= turns; a += 0.12) { const r = 2 + a * 1.25; pts.push([c + r * Math.cos(a - 1.2), c + r * Math.sin(a - 1.2)]); }
@@ -221,29 +236,41 @@ function hanamaruOn(host) {
   svg.innerHTML = `<path pathLength="1" d="M${pts.map(p => p.map(n => n.toFixed(1)).join(" ")).join(" L")}"/>`;
   host.classList.add("has-hanamaru");
   host.append(svg);
-  anim(svg, [{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: motionOK() ? 120 : 0 });
+  const path = svg.firstChild;
+  if (!motionOK()) return anim(svg, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+  anim(path, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 900, delay: 250, easing: "cubic-bezier(.45,.05,.35,1)" });
 }
 
 // The Stop button of something Sensei is writing (a reply, a board, a story).
 const stopButton = (onclick, label = "Stop") => el("button", { class: "btn btn-stop", type: "button", onclick,
   title: "Stop Sensei: nothing more is written" }, icon("stop"), label);
 
-// While something is being said, its play button slowly brightens and dims (colour only, see
-// .rippling in style.css); it stops with the voice (`playing`, a promise from speak()). Gives `playing` back.
+// While something is being said, rings spread from its play button like ripples on a pond;
+// they stop with the voice (`playing`, a promise from speak()). Gives `playing` back.
 function ripplesWhile(button, playing) {
-  if (!button?.isConnected) return playing;
-  button.ripplesFor = playing;  // pressed again while it plays: it goes on for the new sound
-  button.classList.add("rippling");
+  if (!button?.isConnected || !motionOK()) return playing;
+  button.ripplesFor = playing;  // pressed again while it plays: the rings go on for the new sound
+  if (!button.querySelector(".ripple")) {
+    button.classList.add("rippling");
+    [0, 1, 2].forEach(i => {
+      const ring = el("span", { class: "ripple", "aria-hidden": "true" });
+      button.append(ring);
+      ring.animate([{ transform: "scale(1)", opacity: .55 }, { transform: "scale(1.9)", opacity: 0 }],
+        { duration: 1500, delay: i * 500, iterations: Infinity, easing: "ease-out" });
+    });
+  }
   Promise.race([Promise.resolve(playing), new Promise(r => setTimeout(r, 20000))]).finally(() => {
-    if (button.ripplesFor === playing) button.classList.remove("rippling");
+    if (button.ripplesFor !== playing) return;
+    button.querySelectorAll(".ripple").forEach(r => r.remove());
+    button.classList.remove("rippling");
   });
   return playing;
 }
 
-// Words just streamed into `box` fade in (200 ms). `fresh`
+// Words just streamed into `box` come out of a soft blur, like ink settling into paper. `fresh`
 // lists the newest pieces ({n: characters, at: arrival time}); drawn again with the next piece,
 // each keeps its place in the fade (a negative animation delay). Pieces done fading are dropped.
-const INK_MS = 200;
+const INK_MS = 520;
 function inkWords(box, fresh) {
   const now = performance.now();
   while (fresh.length && now - fresh[0].at > INK_MS) fresh.shift();
@@ -268,8 +295,7 @@ function inkWords(box, fresh) {
 }
 
 // A score drawn as an ensō (円相), the circle a calligrapher paints in one stroke, as far round
-// as the score goes (drawn once, 700 ms), with the number in it; `sealChar` (合格 for a pass) is
-// pressed on when it's done.
+// as the score goes, with the number in it; `sealChar` (合格 for a pass) is stamped when it's done.
 function ensoScore(score, max, caption, sealChar = null) {
   const c = 70, turn = Math.max(0.02, Math.min(1, score / max)) * Math.PI * 2;
   const path = (wobble, phase) => {
@@ -292,9 +318,10 @@ function ensoScore(score, max, caption, sealChar = null) {
     svg, el("div", { class: "enso-text", "aria-hidden": "true" }, number, el("span", {}, caption)), seal);
   if (motionOK()) {
     svg.querySelectorAll(".enso").forEach((p, i) => anim(p, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }],
-      { duration: 700, delay: 150 + i * 30 }));
+      { duration: 1100 + i * 50, delay: 200 + i * 40, easing: "cubic-bezier(.5,.05,.3,1)" }));
+    setTimeout(() => countUp(number, score, { ms: 1100 }), 200);
   }
-  if (seal) stamp(seal, motionOK() ? 880 : 0);
+  if (seal) stamp(seal, motionOK() ? 1350 : 0);
   return node;
 }
 
@@ -305,8 +332,8 @@ function dealIn(stage) {
   rise(stage);
 }
 
-// A grammar card answered right: the answer is written into the sentence's gap (its "（　）"),
-// fading in where it belongs.
+// A grammar card answered right: the answer leaves the box it was typed in and drops into the
+// sentence's gap (its "（　）"), which closes around it.
 function dropIntoGap(line, input, answer) {
   const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
   let node;
@@ -314,9 +341,26 @@ function dropIntoGap(line, input, answer) {
   if (!node || !answer) return;
   const hole = node.splitText(node.data.indexOf("（　）"));
   hole.splitText(3);
-  const gap = el("span", { class: "gap-fill filled" }, answer);
+  const gap = el("span", { class: "gap-fill" }, "（　）");
   hole.replaceWith(gap);
-  anim(gap, [{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
+  const fill = () => { gap.textContent = answer; gap.classList.add("filled"); };
+  if (!motionOK()) { fill(); return anim(gap, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 }); }
+  const a = input.getBoundingClientRect(), g = gap.getBoundingClientRect();
+  const x = a.left + a.width / 2, y = a.top + a.height / 2;
+  const dx = g.left + g.width / 2 - x, dy = g.top + g.height / 2 - y;
+  const chip = el("span", { class: "drop-chip", lang: "ja", "aria-hidden": "true", style: `left:${x}px;top:${y}px` }, answer);
+  document.body.append(chip);
+  anim(chip, [
+    { transform: "translate(-50%, -50%)" },
+    { transform: `translate(calc(-50% + ${dx * .5}px), calc(-50% + ${dy * .5 - 46}px)) scale(1.1)`, offset: .45 },
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`, offset: .82 },
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 4}px)) scale(1.04, .94)`, offset: .92 },
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))` }],
+    { duration: 620, easing: "cubic-bezier(.4,0,.3,1)", fill: "forwards" }).finished.then(() => {
+      chip.remove();
+      fill();
+      anim(gap, [{ transform: "scale(1.12)" }, { transform: "none" }], { duration: 260 });
+    });
 }
 
 // Sensei is writing: a brush stroke drawn over and over until the first words arrive.

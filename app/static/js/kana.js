@@ -252,12 +252,14 @@ async function renderKanaChart(script) {
 
   body.replaceChildren(el("div", { class: "kana-layout" }, chart,
     el("div", { class: "kana-side" }, detail, trickyCard, writingCard)));
-  // Kana studied since this chart was last shown take a warm tint for a moment, one after another.
+  // Kana studied since this chart was last shown light up one after another, like lanterns.
   const lit = newSince(`kana.studied.${script}`, all.filter(i => i.status !== "locked").map(i => i.kana));
   const litCells = [...lit].map(k => cells.get(k)).filter(Boolean);
-  const step = Math.min(60, 900 / Math.max(1, litCells.length));  // a whole chart at once takes under a second
+  const step = Math.min(150, 1800 / Math.max(1, litCells.length));  // a whole chart at once still takes ~2 s
   litCells.forEach((cell, i) => setTimeout(() => {
     cell.classList.add("lantern-lit");
+    anim(cell, motionOK() ? [{ transform: "scale(1)" }, { transform: "scale(1.12)", offset: .4 }, { transform: "none" }]
+      : [{ opacity: .4 }, { opacity: 1 }], { duration: 460, easing: "ease-out" });
     setTimeout(() => cell.classList.remove("lantern-lit"), 2400);
   }, 250 + i * step));
   if (next) showSet(next, true);

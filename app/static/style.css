@@ -248,7 +248,8 @@ body.signed-out { display: block; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); min-height: 36px; }
 .btn-ghost:hover { background: var(--hover); border-color: transparent; color: var(--text); }
 .btn-row { display: flex; gap: .6rem; flex-wrap: wrap; justify-content: center; margin-top: 1.1rem; }
-.arrow::after { content: "→"; margin-left: .45rem; display: inline-block; }
+.arrow::after { content: "→"; margin-left: .45rem; transition: transform .15s; display: inline-block; }
+.btn:hover .arrow::after, .btn.arrow:hover::after { transform: translateX(2px); }
 
 .segmented { display: inline-flex; background: var(--deep); border: 1px solid var(--border); border-radius: 9px; padding: 3px; }
 .segmented button, .segmented a {
@@ -395,9 +396,9 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1rem; height: 1rem;
   width: 3.4rem; height: 3.4rem; border-radius: 10px; border: 1px solid var(--border);
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   cursor: pointer; color: var(--text); background: var(--locked); font: inherit;
-  transition: border-color .12s;
+  transition: transform .1s ease;
 }
-.cell:hover { border-color: var(--border-strong); }
+.cell:hover { transform: translateY(-2px); }
 .cell .k { font-family: var(--jp); font-size: 1.35rem; line-height: 1.1; }
 .cell .r { font-family: var(--mono); font-size: .62rem; opacity: .8; }
 .cell.locked { color: var(--muted); }
@@ -723,9 +724,9 @@ kbd {
 .lesson-card {
   display: flex; flex-direction: column; gap: .25rem; text-decoration: none; color: inherit;
   border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.1rem; background: var(--deep);
-  transition: border-color .12s;
+  transition: border-color .15s, transform .15s;
 }
-.lesson-card:hover { border-color: rgba(191, 147, 236, .5); }
+.lesson-card:hover { border-color: rgba(191, 147, 236, .5); transform: translateY(-1px); }
 .lesson-card.next { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), var(--deep)); }
 .lesson-card .num { font-family: var(--mono); font-size: .72rem; color: var(--muted); display: flex; justify-content: space-between; }
 .lesson-card .jp { font-family: var(--jp); font-size: 1.1rem; }
@@ -775,10 +776,9 @@ kbd {
   width: 2.4rem; height: 2.4rem; border-radius: 999px; cursor: pointer; font-size: 1rem; flex: none;
 }
 .mic:hover { background: var(--surface-2); }
-.mic.recording { background: var(--bad); border-color: var(--bad); color: #fff; animation: pulse 1.6s ease-in-out infinite; }
+.mic.recording { background: var(--bad); border-color: var(--bad); color: #fff; animation: pulse 1.2s infinite; }
 .mic.busy { opacity: .6; cursor: progress; }
-/* the mic listening: it slowly dims and brightens (opacity only) */
-@keyframes pulse { 50% { opacity: .7; } }
+@keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--bad) 50%, transparent); } 50% { box-shadow: 0 0 0 8px transparent; } }
 .composer .mic { align-self: center; }
 .voice-note { color: var(--accent); margin-right: .5rem; }
 .voice-note:empty { display: none; }
@@ -881,8 +881,10 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .focus-mode .card-stage .answer { max-width: 22rem; min-height: 56px; font-size: 1.3rem; text-align: center; }
 .review-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem 1.75rem; margin: 0 0 1.5rem;
   color: var(--muted-page); font-size: .85rem; }
-/* an answer marked: its colour changes, nothing moves */
+/* an answer marked: its colour changes, and a right one settles in */
 .answer { transition: border-color .2s var(--ease), background-color .2s var(--ease), color .2s var(--ease); }
+.answer.ok { animation: kz-answer .35s ease-out; }
+@keyframes kz-answer { from { transform: scale(.97); } }
 
 /* ---- motion (base.js): marks, Sensei writing, the Notebook ---- */
 .card-stage { position: relative; }
@@ -907,16 +909,19 @@ body.focus-mode { display: block; padding-bottom: 0; }
 /* today's week: each bar fills up from the floor */
 .week-bar { transform-origin: bottom; }
 /* the Notebook: the tag of something just paused fades in */
-.paused-tag.fresh { animation: ink-breathe-in .2s var(--ease); }
+.paused-tag.fresh { animation: tag-in .22s cubic-bezier(.2,.7,.2,1); }
+@keyframes tag-in { from { opacity: 0; transform: scale(.8); } }
+@media (prefers-reduced-motion: reduce) { .paused-tag.fresh { animation-name: ink-breathe-in; } }
 @keyframes ink-breathe-in { from { opacity: 0; } }
 
-/* ---- motion, third set (base.js): a voice playing, new words, the ensō, the filled particle ---- */
-/* a play button while its voice plays: its ring slowly brightens and dims (colour only) */
-.rippling { animation: kz-playing 1.6s ease-in-out infinite; }
-@keyframes kz-playing { 50% { border-color: var(--accent); color: var(--accent); } }
-/* Sensei's newest words fade in */
-.ink-in { animation: ink-in .2s var(--ease) both; }
-@keyframes ink-in { from { opacity: 0; } }
+/* ---- motion, third set (base.js): ripples, ink, the ensō, the dropped particle ---- */
+/* rings spreading from a play button while it plays */
+.rippling { position: relative; overflow: visible; }
+.ripple { position: absolute; inset: 0; border-radius: inherit; border: 2px solid var(--accent); pointer-events: none; opacity: 0; }
+.speak .ripple { border-radius: 50%; }
+/* Sensei's newest words come out of a soft blur */
+.ink-in { animation: ink-in .52s ease-out both; }
+@keyframes ink-in { from { opacity: 0; filter: blur(4px); } }
 /* a score drawn as an ensō (円相), with a seal for a pass */
 .enso-score { position: relative; width: 150px; height: 150px; margin: .25rem auto .5rem; }
 .enso-score svg { width: 100%; height: 100%; overflow: visible; }
@@ -926,13 +931,16 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .enso-text b { font-family: var(--serif); font-size: 2.2rem; line-height: 1; font-variant-numeric: tabular-nums; }
 .enso-text span { font-size: .75rem; color: var(--muted); }
 .enso-seal { position: absolute; right: -16px; bottom: 4px; width: 2.9rem; height: 2.9rem; font-size: .95rem; letter-spacing: -.05em; }
-/* a grammar card's answer written into its gap */
+/* a grammar card's answer dropping into its gap */
 #review-body { position: relative; }
+.drop-chip { position: fixed; z-index: 60; pointer-events: none; padding: .1rem .55rem; border-radius: 9px; font-family: var(--jp); font-size: 1.4rem;
+  background: var(--ok-soft); border: 2px solid var(--ok); color: var(--text); backdrop-filter: blur(4px); }
 .gap-fill { display: inline-block; }
 .gap-fill.filled { color: var(--ok); border-bottom: 2px solid var(--ok); padding: 0 .15em; }
-/* kana just studied take a warm tint on the chart for a moment, then settle */
-.kana-cell { transition: background-color .4s var(--ease), border-color .4s var(--ease); }
-.kana-cell.lantern-lit { background: color-mix(in srgb, var(--moon) 26%, var(--surface)); border-color: color-mix(in srgb, var(--moon) 75%, transparent); }
+/* kana just studied light up on the chart, like lanterns, then settle */
+.kana-cell { transition: background 1.2s ease, box-shadow 1.2s ease, border-color 1.2s ease; }
+.kana-cell.lantern-lit { background: color-mix(in srgb, var(--moon) 26%, var(--surface)); border-color: color-mix(in srgb, var(--moon) 75%, transparent);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--moon) 35%, transparent); transition-duration: .25s; }
 @media (prefers-reduced-motion: reduce) {
   .ink-in { animation: none; }
   .kana-cell { transition: none; }
@@ -952,27 +960,31 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .plan-check.fresh path { stroke-dasharray: 1; animation: ink-tick .45s .25s cubic-bezier(.4,0,.2,1) both; }
 @keyframes tick-fill { from { background: transparent; border-color: var(--border-strong); } }
 @keyframes ink-tick { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-/* the moon of a finished level: a halo shows round it once, then fades */
+/* the moon of a finished level: a halo spreads from it once */
 .moon-halo { fill: none; stroke: var(--moon); stroke-width: 2; transform-box: fill-box; transform-origin: center; pointer-events: none; }
-/* a word just saved: the Notebook's link takes a soft tint for a moment (base.js flyToNotebook) */
-.side-nav a.took { background: var(--accent-soft); color: var(--text); }
+/* a saved word on its way into the Notebook */
+.fly-word { position: fixed; z-index: 60; pointer-events: none; padding: .2rem .6rem; border-radius: 999px;
+  background: var(--accent-soft); border: 1px solid var(--accent); color: var(--text); font-family: var(--jp); font-size: 1rem;
+  white-space: nowrap; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); backdrop-filter: blur(4px); }
 /* choices (quiz, mock tests, reading, listening): a right pick is sealed 良; a wrong one stays still, turns
-   to the miss colour, and the right one is outlined a moment later */
+   to the miss colour, and the right one glows a moment later */
 .quiz-choice { position: relative; }
 button.quiz-choice { transition: background-color .2s var(--ease), border-color .2s var(--ease), color .2s var(--ease); }
-.quiz-choices:has(> button.quiz-choice.bad) > button.quiz-choice.ok { transition-delay: .12s; }
+.quiz-choices:has(> button.quiz-choice.bad) > button.quiz-choice.ok { transition-delay: .12s; animation: show-right .7s .12s ease-out; }
+@keyframes show-right { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 50%, transparent); } to { box-shadow: 0 0 0 12px transparent; } }
 .quiz-choices:not(:has(> .quiz-choice.bad)) > button.quiz-choice.ok::after {
   content: "良"; position: absolute; right: -10px; top: -12px; width: 30px; height: 30px; display: grid; place-items: center;
   border: 2px solid var(--seal); border-radius: 7px; color: var(--seal); background: color-mix(in srgb, var(--seal) 8%, var(--surface));
   font-family: var(--serif); font-weight: 700; font-size: 17px; line-height: 1; transform: rotate(-8deg); pointer-events: none;
-  animation: seal-in .24s var(--ease) both; }
-/* a seal pressed on: from 104% to its size, keeping its tilt */
-@keyframes seal-in { from { opacity: 0; transform: rotate(-8deg) scale(1.04); } to { opacity: 1; transform: rotate(-8deg) scale(1); } }
-/* night and daylight cross-fade (shell.js) */
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: .28s; animation-timing-function: var(--ease); }
+  animation: seal-in .32s cubic-bezier(.3,.1,.3,1) both; }
+/* a seal pressed down: it comes from above, lands a little crooked and settles */
+@keyframes seal-in { 0% { opacity: 0; transform: rotate(-14deg) scale(1.7); } 70% { opacity: 1; transform: rotate(-8deg) scale(.9); }
+  100% { opacity: 1; transform: rotate(-8deg) scale(1); } }
+/* night and daylight: the new one spreads from the switch (shell.js); nothing else moves meanwhile */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 @media (prefers-reduced-motion: reduce) {
   .plan-check.fresh, .plan-check.fresh path { animation: none; }
-  button.quiz-choice, .answer, .rippling { transition: none; animation: none; }
+  button.quiz-choice, .answer, .quiz-choices:has(> button.quiz-choice.bad) > button.quiz-choice.ok { transition: none; animation: none; }
   .quiz-choices:not(:has(> .quiz-choice.bad)) > button.quiz-choice.ok::after { animation: ink-breathe-in .16s both; }
 }
 .write-answer { display: flex; align-items: center; gap: 1rem; margin-top: .5rem; }
