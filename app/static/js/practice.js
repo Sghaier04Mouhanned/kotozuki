@@ -1236,6 +1236,7 @@ function storyCard(s) {
 
 async function renderStory() {
   const body = $("#story-body");
+  body.classList.toggle("bare", !!routeArg);  // a story sits on the page, the list on its panel
   if (routeArg) return renderStoryPage(body, Number(routeArg));
   const [info] = await Promise.all([api.get("/api/story"), refreshAllowance()]);
   const head = el("div", { class: "panel-head" }, practiceTabs("story"),
@@ -1311,36 +1312,50 @@ async function renderStory() {
       el("div", { class: "lesson-grid" }, past.map(storyCard))) : "");
 }
 
+// A story on paper, its lines played one at a time; beside it the new words (one opened) and the questions.
 async function renderStoryPage(body, id) {
   await ttsChecked;
   const s = await api.get(`/api/story/${id}`);
-  const opt = (key, def) => prefs.get(key, def);
-  const page = el("div", { class: ["reading-page", "story-page",
-    opt("reading.furigana", true) ? "" : "no-furigana",
-    opt("story.romaji", false) ? "" : "no-romaji",
-    opt("story.english", false) ? "" : "no-english"].filter(Boolean).join(" ") });
-  const toggle = (label, key, def, cls) => el("label", { class: "toggle" },
-    el("input", { type: "checkbox", checked: opt(key, def), onchange: e => {
-      prefs.set(key, e.target.checked);
-      page.classList.toggle(cls, !e.target.checked);
-    } }), label);
+  const shows = { furigana: prefs.get("reading.furigana", true), romaji: prefs.get("story.romaji", false),
+    english: prefs.get("story.english", false) };
+  const page = el("div", { class: "reading-page passage-page story-page" });
+  const showHelp = () => {
+    page.classList.toggle("no-furigana", !shows.furigana);
+    page.classList.toggle("no-romaji", !shows.romaji);
+    page.classList.toggle("no-english", !shows.english);
+  };
+  showHelp();
+  const helpButton = (label, key, pref) => {
+    const b = el("button", { type: "button", class: shows[key] ? "active" : "", "aria-pressed": String(shows[key]), onclick: () => {
+      shows[key] = !shows[key];
+      prefs.set(pref, shows[key]);
+      b.classList.toggle("active", shows[key]);
+      b.setAttribute("aria-pressed", String(shows[key]));
+      showHelp();
+    } }, label);
+    return b;
+  };
 
   const script = s.lines.map(l => ({ who: l.who, text: l.jp }));
-  const lineNodes = s.lines.map((l, i) => el("div", { class: `listen-line story-line role-${l.who}` },
-    el("div", { class: "listen-who", lang: "ja" }, l.name || ""),
-    el("div", { class: "listen-text" },
+  const lineNo = el("span", { class: "muted story-line-no" });
+  const showLine = i => {
+    lineNodes.forEach((n, k) => n.classList.toggle("speaking", k === i));
+    lineNo.textContent = i >= 0 ? `Line ${i + 1} of ${s.lines.length}` : `${s.lines.length} lines`;
+  };
+  const lineNodes = s.lines.map((l, i) => el("div", { class: `story-line role-${l.who}` },
+    el("button", { class: "speak story-say", type: "button", "aria-label": `Play line ${i + 1}`, title: "Play this line",
+      onclick: () => playOne(i) }, icon("play")),
+    el("div", { class: "story-line-text" },
+      l.name && el("span", { class: "story-who", lang: "ja" }, l.name),
       richEl("div", { class: "jp-line", lang: "ja" }, l.segments),
-      el("div", { class: "story-romaji" }, l.romaji),
-      el("div", { class: "en story-en" }, l.en)),
-    el("button", { class: "btn btn-ghost story-say", type: "button", "aria-label": "Play this line",
-      title: "Play this line", onclick: () => playOne(i) }, icon("sound"))));
+      el("div", { class: "story-fold story-ro" }, el("div", {}, el("div", { class: "story-romaji" }, l.romaji))),
+      el("div", { class: "story-fold story-tr" }, el("div", {}, el("div", { class: "story-en" }, l.en))))));
+  showLine(-1);
 
-  const player = dialoguePlayer(script, s.voices, {
-    onLine: i => lineNodes.forEach((n, k) => n.classList.toggle("speaking", k === i)),
-  });
+  const player = dialoguePlayer(script, s.voices, { onLine: showLine });
   onCleanup(() => player.stop());
   let playing = false;
-  const playBtn = el("button", { class: "btn", type: "button" }, icon("play"), "Play story");
+  const playBtn = el("button", { class: "btn btn-primary", type: "button" }, icon("play"), "Play story");
   playBtn.addEventListener("click", async () => {
     if (playing) { player.stop(); return; }
     playing = true;
@@ -1351,33 +1366,53 @@ async function renderStoryPage(body, id) {
   });
   function playOne(i) {
     player.stop();
+    showLine(i);
     if (!s.voices) return speak(script[i].text);
     currentAudio?.pause();
     currentAudio = new Audio(dialogueUrl(script[i], s.voices));
+    currentAudio.onended = () => showLine(-1);
     currentAudio.play().catch(() => speak(script[i].text));
   }
 
-  // New words: the ones Sensei was asked to use, then other list words the story needed.
+  // New words: the ones Sensei was asked to use, then other list words the story needed. One is open
+  // beside the story; a click on it in the text, or in the list, opens another.
   const allNew = [...s.new_words, ...s.extra_words];
+  const wordCard = el("section", { class: "passage-side-card story-word", "aria-live": "polite" });
+  const wordButtons = allNew.map((w, i) => el("button", { class: "story-new-word", type: "button", "aria-pressed": "false",
+    onclick: () => openWord(i) },
+    el("span", { class: "story-new-jp", lang: "ja" }, w.word), el("span", { class: "muted" }, firstSense(w.meaning))));
+  function openWord(i, quiet = false) {
+    const w = allNew[i];
+    wordButtons.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i)));
+    wordCard.replaceChildren(el("div", { class: "story-word-body" },
+      el("div", { class: "story-word-top" },
+        el("div", {},
+          el("div", { class: "story-word-jp", lang: "ja" }, w.parts ? wordRuby(w.word, w.parts) : w.word),
+          w.reading !== w.word && !w.parts ? el("div", { class: "muted", lang: "ja" }, w.reading) : ""),
+        speakButton(w.reading)),
+      el("b", {}, w.meaning),
+      el("span", { class: w.saved ? "story-word-state ok" : "story-word-state" },
+        w.saved ? "New today · in your reviews ✓" : "New today · not in your reviews yet")));
+    if (!quiet) rise(wordCard.firstChild);
+  }
+  page.addEventListener("click", e => {
+    const span = e.target.closest(".rich .w.new");
+    const seg = span && span.closest(".rich")?.segments?.[span.dataset.i];
+    const at = seg ? allNew.findIndex(w => w.word === seg.t || w.word === seg.b) : -1;
+    if (at !== -1) openWord(at);
+  });
   const unsaved = allNew.filter(w => !w.saved).length;
   const addWords = el("button", { class: "btn", type: "button", disabled: !unsaved },
-    unsaved ? `＋ Add ${unsaved} new word${unsaved > 1 ? "s" : ""} to reviews` : "New words are in your reviews ✓");
+    unsaved ? `Add ${unsaved} new word${unsaved > 1 ? "s" : ""} to reviews` : "New words are in your reviews ✓");
   addWords.addEventListener("click", async () => {
     addWords.disabled = true;
     const r = await api.post(`/api/story/${id}/words`, {});
     addWords.textContent = `${r.words_added} word${r.words_added === 1 ? "" : "s"} added ✓`;
+    allNew.forEach(w => { w.saved = true; });
+    const open = wordButtons.findIndex(b => b.getAttribute("aria-pressed") === "true");
+    if (open !== -1) openWord(open, true);
     refreshBadge();
   });
-  const wordsSection = allNew.length ? el("div", { class: "lesson-section" },
-    el("h3", {}, "New words"),
-    el("p", { class: "muted" }, "Highlighted in the story. Tap any word for its meaning."),
-    el("table", { class: "vocab-table" }, el("tbody", {}, allNew.map(w =>
-      el("tr", {},
-        el("td", {}, el("div", { class: "vw", lang: "ja" }, w.parts ? wordRuby(w.word, w.parts) : w.word)),
-        el("td", { class: "vr", lang: "ja" }, w.reading !== w.word ? w.reading : ""),
-        el("td", { class: "vm" }, w.meaning),
-        el("td", {}, speakButton(w.reading)))))),
-    el("div", { class: "lesson-actions" }, addWords)) : "";
 
   // Questions are in English: they test understanding of the Japanese, not more reading.
   const chosen = s.questions.map(() => null);
@@ -1387,6 +1422,7 @@ async function renderStoryPage(body, id) {
   const summary = el("div", { role: "status" });
   const qNodes = s.questions.map((q, qi) => {
     const explain = el("div");
+    const state = el("span", { class: "passage-q-state" });
     const buttons = q.choices.map((c, ci) => el("button", { class: "quiz-choice reading-choice", type: "button",
       "aria-pressed": "false", onclick: () => {
         if (checked) return;
@@ -1394,8 +1430,9 @@ async function renderStoryPage(body, id) {
         buttons.forEach((b, i) => { b.classList.toggle("picked", i === ci); b.setAttribute("aria-pressed", String(i === ci)); });
         check.disabled = chosen.includes(null);
       } }, el("span", { class: "key" }, ci + 1), el("span", {}, c)));
-    return { buttons, explain, node: el("div", { class: "reading-q" },
-      el("div", { class: "reading-q-head" }, el("span", { class: "reading-q-num" }, `Q${qi + 1}`), el("div", {}, q.q)),
+    return { buttons, explain, state, node: el("section", { class: "passage-q", "aria-label": `Question ${qi + 1}` },
+      el("div", { class: "passage-q-top" }, el("span", {}, `Question ${qi + 1} of ${s.questions.length}`), state),
+      el("p", { class: "story-q" }, q.q),
       el("div", { class: "quiz-choices reading-choices" }, buttons), explain) };
   });
   check.addEventListener("click", async () => {
@@ -1411,12 +1448,12 @@ async function renderStoryPage(body, id) {
         if (i === r.answer) b.classList.add("ok");
         else if (i === r.chosen) b.classList.add("bad");
       });
-      q.explain.replaceChildren(
-        el("p", { class: `feedback ${r.correct ? "ok" : "bad"}` }, r.correct ? "✓ Correct" : `✗ The answer is ${r.answer + 1}`),
-        r.why ? el("div", { class: "quiz-explain" }, r.why) : "");
+      q.state.className = `passage-q-state ${r.correct ? "ok" : "bad"}`;
+      q.state.textContent = r.correct ? "✓ Right" : `✗ The answer is ${r.answer + 1}`;
+      if (r.why) q.explain.replaceChildren(el("p", { class: "passage-why" }, el("b", {}, "Why: "), r.why));
     });
     summary.replaceChildren(res.total
-      ? el("p", { class: "reading-score" }, el("strong", {}, `${res.correct} / ${res.total} correct`))
+      ? el("p", { class: "reading-score" }, el("strong", {}, `${res.correct} / ${res.total} correct`), " · marked as read")
       : el("p", { class: "feedback ok" }, "Marked as read ✓"));
     if (!res.total) check.textContent = "Read ✓";
   });
@@ -1429,36 +1466,36 @@ async function renderStoryPage(body, id) {
   });
 
   page.append(
-    el("div", { class: "lesson-head" },
-      el("a", { class: "back", href: "#story" }, "← Stories"),
-      el("div", { class: "lesson-level" }, `Daily story · JLPT ${s.level} · ${storyDate(s.created_at, {})}`),
-      el("h2", {}, s.title),
-      s.title_jp && el("div", { class: "jp", lang: "ja" }, s.title_jp),
-      el("p", { class: "goal" }, `You know ${Math.round(s.coverage * 100)}% of the words (${s.known} of ${s.total})` +
-        (allNew.length ? ` · ${allNew.length} new word${allNew.length > 1 ? "s" : ""}, highlighted` : ""))),
-    el("div", { class: "reading-toolbar" },
-      playBtn,
-      toggle("Furigana", "reading.furigana", true, "no-furigana"),
-      toggle("Romaji", "story.romaji", false, "no-romaji"),
-      toggle("English", "story.english", false, "no-english"),
-      !s.voices && hasVoice() && el("span", { class: "muted" }, "Browser voice (VOICEVOX isn't running)")),
-    el("div", { class: "reading-text listen-transcript" }, lineNodes),
-    wordsSection,
-    el("div", { class: "lesson-section" },
-      el("h3", {}, s.questions.length ? "Questions" : "Done reading?"),
-      qNodes.map(q => q.node),
-      el("div", { class: "lesson-actions" }, check),
-      summary),
-    el("div", { class: "lesson-actions" },
-      el("a", { class: "btn btn-primary", href: "#story" }, "Write another story"),
-      remove),
-    el("p", { class: "hint" }, `Story and translation by ${s.model} (AI). The app checked every word against your list.`));
+    el("div", { class: "page-top" },
+      el("header", { class: "page-head" },
+        el("a", { class: "back", href: "#story" }, "← Stories"),
+        el("span", { class: "page-kicker" }, `Daily story · JLPT ${s.level} · ${storyDate(s.created_at, {})}`),
+        el("h1", {}, s.title_jp ? [el("span", { lang: "ja" }, s.title_jp), " ", el("small", { class: "story-title-en" }, s.title)] : s.title),
+        el("p", {}, `You know ${Math.round(s.coverage * 100)}% of the words (${s.known} of ${s.total})` +
+          (allNew.length ? `. The ${allNew.length} new one${allNew.length > 1 ? "s are" : " is"} underlined.` : "."))),
+      el("div", { class: "segmented", role: "group", "aria-label": "Reading help" },
+        helpButton("Furigana", "furigana", "reading.furigana"), helpButton("Romaji", "romaji", "story.romaji"),
+        helpButton("English", "english", "story.english"))),
+    el("div", { class: "passage-layout" },
+      el("article", { class: "passage-paper story-paper", "aria-label": "The story" },
+        el("div", { class: "story-paper-top" }, playBtn, lineNo,
+          !s.voices && hasVoice() ? el("span", { class: "muted" }, "· browser voice (VOICEVOX isn't running)") : ""),
+        el("div", { class: "story-lines" }, lineNodes),
+        el("p", { class: "passage-note" }, `Story and translation by ${s.model} (AI). The app checked every word against your list. Click any word to look it up.`)),
+      el("aside", { class: "passage-side" },
+        allNew.length ? wordCard : "",
+        allNew.length ? el("section", { class: "passage-side-card", "aria-labelledby": "story-new-h" },
+          el("div", { class: "lesson-part-head" }, el("h2", { id: "story-new-h" }, "New words"),
+            el("span", { class: "muted" }, `${allNew.length}`)),
+          el("div", { class: "story-new-list" }, wordButtons),
+          addWords) : "",
+        qNodes.map(q => q.node),
+        el("div", { class: "passage-check" }, s.questions.length ? "" : el("p", { class: "muted" }, "Done reading?"), check, summary),
+        el("div", { class: "passage-next" },
+          el("a", { class: "btn btn-primary", href: "#story" }, "Write another story"), remove))));
   body.replaceChildren(page);
+  if (allNew.length) openWord(0, true);
   window.scrollTo(0, 0);
-  // The new words are marked one after another, as with a highlighter pen.
-  [...page.querySelectorAll(".rich .w.new")].slice(0, 12).forEach((w, i) => motionOK()
-    ? anim(w, [{ backgroundSize: "0% 100%" }, { backgroundSize: "100% 100%" }], { duration: 420, delay: 300 + i * 260, easing: "cubic-bezier(.6,0,.3,1)" })
-    : anim(w, [{ opacity: .4 }, { opacity: 1 }], { duration: 200 }));
 }
 
 /* ================= pitch-accent shadowing ================= */
@@ -1755,46 +1792,138 @@ function pitchFeedback(res) {
     })));
 }
 
+// The questions still to get right, by level. A reading question opens in place (its passage and
+// the question) and, answered right, folds away into "Cleared lately"; a listening one opens its page.
 async function renderMissed() {
   const body = $("#missed-body");
-  body.classList.remove("bare");  // a question opened from here sits on the page (renderPassage, renderListeningItem)
+  body.classList.toggle("bare", !routeArg);  // a question opened from here sits on its panel (renderPassage, renderListeningItem)
   if (routeArg) {
     const [kind, ref, question] = routeArg.split("/");
     const nav = missedNav(routeArg);
     if (kind === "reading") return renderPassage(body, ref, { only: Number(question), ...nav });
     return renderListeningItem(body, ref, { retry: true, ...nav });
   }
-  const { questions, cleared } = await api.get("/api/missed");
+  const { questions, cleared, cleared_recent: lately } = await api.get("/api/missed");
+  const left = { n: questions.length };
+  const start = el("a", { class: "btn btn-primary" });
+  const count = el("span", { class: "muted" });
+  const showLeft = () => {
+    start.hidden = !left.n;
+    start.textContent = `Go through them (${left.n} to go)`;
+    const first = questions.find(q => !q.gone);
+    if (first) start.href = `#missed/${missedKey(first)}`;
+    count.textContent = `${left.n} to go`;
+  };
+
+  const clearedList = el("div", { class: "missed-cleared" }, lately.map(q => clearedRow(q.prompt, storyDate(q.cleared_at))));
+  function clearedRow(prompt, when, fresh = false) {
+    const row = el("div", { class: "missed-cleared-row" },
+      el("span", { class: "ok-text", "aria-hidden": "true" }, "✓"),
+      el("span", { lang: "ja" }, prompt), el("span", { class: "muted" }, when));
+    if (fresh) rise(row);
+    return row;
+  }
+
+  const items = questions.map(q => {
+    const open = el("div", { class: "missed-open" }, el("div", {}));
+    const toggle = q.kind === "reading"
+      ? el("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => toggleOpen() }, "Try again")
+      : el("a", { class: "btn", href: `#missed/${missedKey(q)}` }, "Listen again");
+    const item = el("div", { class: "missed-item" },
+      el("div", { class: "missed-row" },
+        el("span", { class: "missed-icon", "aria-hidden": "true" }, icon(q.kind === "reading" ? "book" : "headphones")),
+        el("div", { class: "missed-main" },
+          el("span", { class: "missed-q", lang: "ja" }, q.prompt),
+          el("span", { class: "muted" }, `${q.label} · ${q.title}${q.of > 1 ? ` · question ${q.question + 1}` : ""} · missed `,
+            q.times_wrong > 1 ? `${q.times_wrong} times, last in ` : "in ", MISSED_SOURCE[q.source])),
+        toggle),
+      open);
+    let loaded = false;
+    async function toggleOpen() {
+      const opening = !item.classList.contains("open");
+      item.classList.toggle("open", opening);
+      toggle.setAttribute("aria-expanded", String(opening));
+      toggle.textContent = opening ? "Close" : "Try again";
+      if (!opening || loaded) return;
+      loaded = true;
+      const p = await api.get(`/api/reading/${q.ref}`);
+      const pq = p.questions[q.question];
+      const note = el("p", { class: "missed-note", role: "status" });
+      let answered = false;
+      const buttons = pq.choices.map((c, ci) => el("button", { class: "quiz-choice jp reading-choice", type: "button",
+        onclick: async () => {
+          if (answered) return;
+          answered = true;
+          const res = await api.post(`/api/missed/reading/${q.ref}/${q.question}`, { answer: ci });
+          const r = res.results[0];
+          buttons.forEach((b, i) => {
+            b.disabled = true;
+            if (i === r.answer) b.classList.add("ok");
+            else if (i === r.chosen) b.classList.add("bad");
+          });
+          note.className = `missed-note ${r.correct ? "ok" : "bad"}`;
+          note.textContent = r.correct ? `Right. ${r.why} It leaves the list.` : `Not this time. ${r.why} It stays on the list.`;
+          if (!r.correct) return;
+          q.gone = true;
+          left.n--;
+          later(async () => {
+            await foldAway(item);
+            item.remove();
+            clearedList.prepend(clearedRow(q.prompt, "just now", true));
+            showLeft();
+            if (!left.n) list.append(el("p", { class: "missed-clear ok-text" }, "All clear: every question you missed has since been answered right."));
+          }, 1100);
+        } }, el("span", { class: "key" }, ci + 1), inlineRuby(c)));
+      open.firstChild.replaceChildren(el("div", { class: "missed-try" },
+        el("div", { class: "passage-paper missed-paper" }, p.text.map(tx => richEl("div", { class: "jp-line", lang: "ja" }, tx.segments))),
+        richEl("div", { class: "jp-line missed-question", lang: "ja" }, pq.segments),
+        el("div", { class: "quiz-choices reading-choices" }, buttons),
+        note));
+    }
+    return item;
+  });
+
   const levels = [...new Set(questions.map(q => q.level))];
-  body.replaceChildren(
-    el("div", { class: "panel-head" }, practiceTabs("missed"),
-      el("span", { class: "muted" }, cleared ? `${cleared} cleared so far` : "")),
-    el("p", { class: "muted" },
-      "Reading and listening questions you got wrong, in practice or in a mock test. Answer one right and it leaves the list; ",
-      "get it wrong again and it stays."),
+  const list = el("section", { class: "missed-list", "aria-label": "Questions to try again" },
+    el("div", { class: "missed-list-head" }, el("h2", {}, "To try again"), count),
     questions.length
-      ? el("div", { class: "lesson-actions" },
-        el("a", { class: "btn btn-primary", href: `#missed/${missedKey(questions[0])}` },
-          el("span", { class: "arrow" }, `Start (${questions.length} to go)`)))
-      : el("p", { class: "empty" }, cleared
+      ? levels.flatMap(level => [
+          levels.length > 1 ? el("h3", { class: "missed-level" }, `JLPT ${level}`) : "",
+          ...items.filter((_, i) => questions[i].level === level)])
+      : el("p", { class: "missed-clear" }, cleared
         ? "All clear: every question you missed has since been answered right."
-        : "No mistakes yet. Reading and listening questions you get wrong, in practice or a mock test, will show up here."),
-    ...levels.map(level => {
-      const ofLevel = questions.filter(q => q.level === level);
-      return el("section", { class: "level-block", "aria-labelledby": `missed-${level}` },
-        el("div", { class: "level-head" },
-          el("h3", { id: `missed-${level}` }, `JLPT ${level}`),
-          el("span", { class: "muted" }, `${ofLevel.length} to try again`)),
-        el("div", { class: "list" }, ofLevel.map(q =>
-          el("a", { class: "list-row missed-row", href: `#missed/${missedKey(q)}` },
-            el("span", { class: `tag missed-kind ${q.kind}`, lang: "ja" }, q.kind === "reading" ? "読解" : "聴解"),
-            el("div", { class: "list-main" },
-              el("div", { class: "list-title", lang: "ja" }, q.prompt),
-              el("div", { class: "list-sub" },
-                `${q.label} · ${q.title}${q.of > 1 ? ` · question ${q.question + 1}` : ""} · missed `,
-                q.times_wrong > 1 ? `${q.times_wrong} times, last in ` : "in ", MISSED_SOURCE[q.source])),
-            el("span", { class: "muted", "aria-hidden": "true" }, "→")))));
-    }));
+        : "No mistakes yet. Reading and listening questions you get wrong, in practice or a mock test, will show up here."));
+  if (questions.length && levels.length === 1) list.querySelector("h2").textContent = `JLPT ${levels[0]}`;
+
+  // which kinds of question keep going wrong
+  const kinds = Object.entries(questions.reduce((m, q) => ({ ...m, [q.label]: (m[q.label] || 0) + 1 }), {}))
+    .sort((a, b) => b[1] - a[1]);
+  const most = kinds[0]?.[1] || 1;
+  const practise = kinds[0] && (kinds[0][0].startsWith("Reading") ? ["#reading", "Practise reading"] : ["#listening", "Practise listening"]);
+  showLeft();
+  body.replaceChildren(
+    el("div", { class: "page-top" },
+      el("header", { class: "page-head" },
+        el("a", { class: "back", href: "#reading" }, "← Read & listen"),
+        el("span", { lang: "ja", class: "page-kicker" }, "間違い"),
+        el("h1", {}, "Mistakes"),
+        el("p", { class: "muted" }, "Reading and listening questions you got wrong, in practice or a mock test. Answer one right and it leaves the list.")),
+      start),
+    el("div", { class: "missed-layout" },
+      list,
+      el("aside", { class: "missed-side" },
+        kinds.length ? el("section", { class: "passage-side-card", "aria-labelledby": "missed-kinds" },
+          el("h2", { id: "missed-kinds" }, "What keeps going wrong"),
+          kinds.map(([label, n]) => el("div", { class: "missed-kind" },
+            el("div", { class: "missed-kind-head" }, el("span", {}, label), el("span", { class: "muted" }, n)),
+            el("div", { class: "missed-kind-bar" }, el("i", { style: `width:${n / most * 100}%` })))),
+          el("a", { href: practise[0] }, `${practise[1]} →`)) : "",
+        el("section", { class: "passage-side-card", "aria-labelledby": "missed-lately" },
+          el("div", { class: "lesson-part-head" }, el("h2", { id: "missed-lately" }, "Cleared lately"),
+            el("span", { class: "muted" }, cleared ? `${cleared} so far` : "")),
+          lately.length ? "" : el("p", { class: "muted" }, "Questions you get right again show here."),
+          clearedList))),
+  );
 }
 
 // The back link, and after an answer, a link to the next question still on the list.

@@ -53,7 +53,7 @@ let moonFilling = false;  // a finished level's full moon is being shown: the ne
 // becomes full on the way gets its halo (fullMoon), then `then` runs.
 function drawMoon(level, done, total, from, then = null) {
   const f = total ? done / total : 0;
-  tween(from === f ? 0 : 1100, e => {
+  tween(from === f ? 0 : 700, e => {
     const now = from + (f - from) * e;
     $("#side-moon").setAttribute("d", moonPath(24, 24, 20, now));
     $("#moon-lit").setAttribute("d", moonPath(100, 100, 62, now));
@@ -70,8 +70,7 @@ function drawMoon(level, done, total, from, then = null) {
 
 async function refreshLevel() { showLevel(await api.get("/api/progress")); }
 
-// A level's moon has just become full (every lesson done): a halo spreads from it, and on Today
-// a few petals fall.
+// A level's moon has just become full (every lesson done): a halo shows round it, then fades.
 function fullMoon() {
   for (const lit of [$("#side-moon"), $("#moon-lit")]) {
     const svg = lit.ownerSVGElement;
@@ -80,23 +79,15 @@ function fullMoon() {
     for (const [k, v] of Object.entries({ class: "moon-halo", cx: lit === $("#side-moon") ? 24 : 100,
       cy: lit === $("#side-moon") ? 24 : 100, r: lit === $("#side-moon") ? 20 : 62 })) halo.setAttribute(k, v);
     svg.append(halo);
-    anim(halo, motionOK() ? [{ transform: "scale(1)", opacity: .8 }, { transform: "scale(1.45)", opacity: 0 }]
-      : [{ opacity: .8 }, { opacity: 0 }], { duration: 1600, delay: 150, easing: "ease-out", fill: "both" })
+    anim(halo, [{ opacity: .8 }, { opacity: 0 }], { duration: 700, delay: 150, fill: "both" })
       .finished.then(() => halo.remove());
   }
-  if (!$("#view-home").hidden) petalsOn($(".today-hero"), 12);
 }
 
-// The paper lantern the streak hangs from (index.html): a swing from its cord, and a glow.
+// The paper lantern the streak hangs from (index.html): its light comes on for a moment.
 function swingLantern() {
-  const svg = $("#streak-chip svg");
-  if (!svg) return;
-  if (motionOK()) {
-    anim(svg, [{ transform: "rotate(0deg)" }, { transform: "rotate(-12deg)" }, { transform: "rotate(8deg)" }, { transform: "rotate(-4deg)" },
-      { transform: "rotate(2deg)" }, { transform: "rotate(0deg)" }], { duration: 1400, delay: 300, easing: "ease-out" });
-  }
-  const light = svg.querySelector(".lantern-light");
-  if (light) anim(light, [{ opacity: 0 }, { opacity: .45, offset: .3 }, { opacity: 0 }], { duration: 1600, delay: 300, easing: "ease-out" });
+  const light = $("#streak-chip svg")?.querySelector(".lantern-light");
+  if (light) anim(light, [{ opacity: 0 }, { opacity: .45, offset: .3 }, { opacity: 0 }], { duration: 700, delay: 300 });
 }
 
 const WEEKDAYS_JA = "日月火水木金土";
@@ -127,7 +118,7 @@ function drawWeek(days) {
   // The first time Today is shown, the days fill one after another.
   if (homeAnimated) return;
   $("#week-bars").querySelectorAll(".week-bar:not(.empty)").forEach((bar, i) => motionOK()
-    ? anim(bar, [{ transform: "scaleY(0)" }, { transform: "scaleY(1.06)", offset: .7 }, { transform: "none" }], { duration: 320, delay: 80 * i })
+    ? anim(bar, [{ transform: "scaleY(0)" }, { transform: "none" }], { duration: 420, delay: 30 * Math.min(i, 3) })
     : anim(bar, [{ opacity: 0 }, { opacity: .55 }], { duration: 160 }));
 }
 

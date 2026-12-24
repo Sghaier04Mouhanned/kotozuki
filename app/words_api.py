@@ -5,7 +5,7 @@ import time
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from . import furigana, lessons, srs, words
+from . import board, furigana, kanji, lessons, srs, words
 from .db import connect
 from .deck_api import add_card
 
@@ -112,9 +112,15 @@ def word_detail(word_id: str):
     i = order.index(word_id)
     with connect() as conn:
         status = statuses(conn).get(word_id, "locked")
+        due = due_times(conn).get(word_id)
+    # the kanji it's written with, those in the study set
+    in_word = [e for e in map(kanji.get, dict.fromkeys(w["word"])) if e] if kanji.available() else []
     return {
         **{k: w[k] for k in ("id", "level", "word", "reading", "meaning", "note", "lesson")},
         "status": status,
+        "due": due,
+        "kanji": [{"kanji": e["kanji"], "meanings": e["meanings"][:2], "on": e["on"][:2], "kun": e["kun"][:2],
+                   "strokes": e["strokes"]} for e in in_word],
         "parts": _ruby_parts(w["word"], w["reading"]),
         "lesson_label": f"{lessons.label(lesson)}: {lesson['title']}" if lesson else None,
         "examples": [{**e, "segments": furigana.annotate(e["jp"])} for e in words.examples(w)],
@@ -122,6 +128,16 @@ def word_detail(word_id: str):
         "next": order[i + 1] if i + 1 < len(order) else None,
         "position": i + 1, "level_size": len(order),
     }
+
+
+@router.get("/{word_id}/pitch")
+async def word_pitch(word_id: str):
+    """The word's pitch accent from the voice engine, as the shadowing charts draw it; `phrases`
+    is None when the engine isn't running."""
+    w = words.get(word_id)
+    if w is None:
+        raise HTTPException(404, "word not in the lists")
+    return {"phrases": await board._pitch(w["word"])}
 
 
 @router.post("/{word_id}/learn")

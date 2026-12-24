@@ -45,7 +45,7 @@ const WORD_BATCHES = [5, 10, 20];
 // them), then the whole list as a table with each word's status and when it comes back.
 async function renderWords() {
   const body = $("#words-body");
-  body.classList.toggle("bare", !routeArg);  // a word's own page stays on its panel
+  body.classList.add("bare");  // the list and a word's own page both sit on the page
   if (routeArg) return renderWordDetail(body, decodeURIComponent(routeArg));
   const level = prefs.get("words.level", "N5");
   let filter = prefs.get("words.filter", "all");
@@ -178,44 +178,102 @@ async function renderWords() {
   draw();
 }
 
+// "Add to reviews", which becomes "In your reviews ✓" in place: one label fades up and out as the
+// other comes in. add() does the saving.
+function reviewsButton(added, add) {
+  const b = el("button", { class: `btn reviews-btn${added ? " added" : " btn-primary"}`, type: "button", disabled: added,
+    "aria-label": added ? "In your reviews" : "Add to reviews" },
+    el("span", { class: "reviews-add", "aria-hidden": "true" }, "Add to reviews"),
+    el("span", { class: "reviews-in", "aria-hidden": "true" }, "In your reviews ✓"));
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    await add();
+    b.classList.replace("btn-primary", "added");
+    b.setAttribute("aria-label", "In your reviews");
+    refreshBadge();
+  });
+  return b;
+}
+
+// A word: its pitch (from the voice engine), meanings and example sentences; beside them when it
+// comes back in the reviews and the kanji it's written with.
 async function renderWordDetail(body, id) {
   const w = await api.get(`/api/words/${encodeURIComponent(id)}`);
   prefetchSpeech([w.reading, ...w.examples.map(e => e.jp)]);
-  const add = el("button", { class: "btn btn-primary", type: "button", disabled: w.status !== "locked" },
-    w.status === "locked" ? el("span", { class: "arrow" }, "Add to reviews") : "In your reviews ✓");
-  add.addEventListener("click", async () => {
-    add.disabled = true;
+  const reviews = el("div", { class: "word-reviews" });
+  const showReviews = fresh => {
+    reviews.replaceChildren(...(w.status === "locked"
+      ? [el("p", { class: "muted" }, "Not yet. Added, it joins your next reviews, then comes back less often as you remember it.")]
+      : [el("b", { class: "word-reviews-when" }, w.due ? capital(nextReview(w.due)) : "In your reviews"),
+        el("span", { class: "muted" }, `${STATUS_NAMES[w.status] || "Learning"} · as a word card and a recall card`)]));
+    if (fresh) rise(reviews);
+  };
+  showReviews(false);
+  const add = reviewsButton(w.status !== "locked", async () => {
     await api.post(`/api/words/${encodeURIComponent(id)}/learn`, {});
-    add.textContent = "In your reviews ✓";
-    refreshBadge();
+    Object.assign(w, await api.get(`/api/words/${encodeURIComponent(id)}`));
+    showReviews(true);
   });
 
-  body.replaceChildren(
-    el("div", { class: "lesson-head" },
-      el("a", { class: "back", href: "#words" }, "← All words"),
-      el("div", { class: "lesson-level" }, `${w.level} · ${w.position} / ${w.level_size}`)),
-    el("div", { class: "word-detail" },
-      el("div", { class: "word-detail-head" },
-        wordRuby(w.word, w.parts, { class: "word-big" }),
-        speakButton(w.reading)),
-      !w.parts && w.reading !== w.word && el("div", { class: "word-detail-reading", lang: "ja" }, w.reading),
-      el("h2", { class: "kanji-meaning" }, w.meaning),
-      w.note && el("p", { class: "muted", lang: "ja" }, w.note),
-      w.lesson_label && el("p", { class: "muted" }, "Taught in ", el("a", { href: `#lessons/${w.lesson}` }, w.lesson_label)),
-      el("div", { class: "btn-row", style: "justify-content:flex-start" }, add)),
-    el("div", { class: "lesson-section" },
-      el("h3", {}, "Example sentences"),
-      w.examples.length
-        ? w.examples.map(e => el("div", { class: "example" },
-            richEl("div", { class: "jp-line", lang: "ja" }, e.segments),
-            el("div", { class: "en" }, e.en),
-            el("a", { class: "example-source", href: e.href }, e.source),
-            el("div", { class: "example-actions" }, speakButton(e.jp))))
-        : el("p", { class: "muted" }, "None of your lessons or listening scripts use this word yet.")),
-    el("div", { class: "lesson-actions" },
-      w.prev && el("a", { class: "btn", href: `#words/${w.prev}` }, "← Previous word"),
-      w.next && el("a", { class: "btn", href: `#words/${w.next}` }, "Next word →")),
-  );
+  // the pitch, when the voice engine is running
+  const pitchCard = el("section", { class: "lesson-part word-pitch", "aria-labelledby": "word-pitch-h", hidden: true });
+  api.get(`/api/words/${encodeURIComponent(id)}/pitch`).then(r => {
+    if (!r.phrases?.length || !pitchCard.isConnected) return;
+    pitchCard.append(
+      el("div", { class: "lesson-part-head" }, el("h2", { id: "word-pitch-h" }, "Pitch"),
+        el("button", { class: "btn btn-ghost", type: "button", onclick: e => ripplesWhile(e.currentTarget, speak(w.reading)) }, icon("sound"), "Listen")),
+      el("div", { class: "pitch-chart" }, pitchChart(r.phrases)),
+      el("p", { class: "muted" }, "Dots: the voice's melody. The line over the kana marks the high moras and drops where the pitch falls."));
+    pitchCard.hidden = false;
+    rise(pitchCard);
+  }).catch(() => {});
+
+  const senses = w.meaning.split(/;\s*/).filter(Boolean);
+  body.replaceChildren(el("div", { class: "word-page" },
+    el("div", { class: "page-top" },
+      el("header", { class: "page-head word-hero" },
+        el("a", { class: "back", href: "#words" }, "← Words"),
+        el("div", { class: "word-hero-row" },
+          el("h1", { class: "word-hero-jp" }, wordRuby(w.word, w.parts)),
+          el("div", { class: "word-hero-info" },
+            !w.parts && w.reading !== w.word ? el("span", { lang: "ja", class: "word-hero-reading" }, w.reading) : "",
+            el("span", { class: "word-hero-meaning" }, firstSense(w.meaning)),
+            el("span", { class: "muted" }, `JLPT ${w.level} · word ${w.position} of ${w.level_size}`)))),
+      el("div", { class: "word-hero-actions" },
+        el("button", { class: "btn", type: "button", onclick: e => ripplesWhile(e.currentTarget, speak(w.reading)) }, icon("sound"), "Hear it"),
+        add)),
+    el("div", { class: "lesson-page-layout" },
+      el("div", { class: "lesson-page-main" },
+        pitchCard,
+        el("section", { class: "lesson-part", "aria-labelledby": "word-meanings-h" },
+          el("div", { class: "lesson-part-head" }, el("h2", { id: "word-meanings-h" }, senses.length > 1 ? "Meanings" : "Meaning")),
+          el("ol", { class: "word-senses" }, senses.map(m => el("li", {}, m))),
+          w.note && el("p", { class: "muted", lang: "ja" }, w.note),
+          w.lesson_label && el("p", { class: "muted" }, "Taught in ", el("a", { href: `#lessons/${w.lesson}` }, w.lesson_label))),
+        el("section", { class: "lesson-part", "aria-labelledby": "word-examples-h" },
+          el("div", { class: "lesson-part-head" }, el("h2", { id: "word-examples-h" }, "Example sentences"),
+            el("span", { class: "muted" }, "from your lessons and listening")),
+          w.examples.length
+            ? el("div", { class: "lesson-examples" }, w.examples.map(e => el("div", { class: "lesson-example" },
+                el("div", { class: "lesson-example-text" },
+                  richEl("div", { class: "jp-line", lang: "ja" }, e.segments),
+                  el("div", { class: "en" }, e.en, " · ", el("a", { class: "example-source", href: e.href }, e.source))),
+                el("div", { class: "example-actions" }, speakButton(e.jp)))))
+            : el("p", { class: "muted" }, "None of your lessons or listening scripts use this word yet."))),
+      el("aside", { class: "lesson-page-side" },
+        el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "word-reviews-h" },
+          el("h2", { id: "word-reviews-h" }, "In your reviews"), reviews),
+        w.kanji.length ? el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "word-kanji-h" },
+          el("h2", { id: "word-kanji-h" }, w.kanji.length > 1 ? "Its kanji" : "The kanji"),
+          w.kanji.map(k => el("a", { class: "word-kanji", href: `#kanji/${encodeURIComponent(k.kanji)}` },
+            el("span", { class: "word-kanji-ch", lang: "ja" }, k.kanji),
+            el("span", { class: "word-kanji-text" }, el("span", {}, k.meanings.join(", ")),
+              el("span", { class: "muted" }, `${k.strokes} strokes`, k.on.length || k.kun.length ? " · " : "",
+                el("span", { lang: "ja" }, [...k.on, ...k.kun].join("、")))),
+            el("span", { class: "muted", "aria-hidden": "true" }, "→")))) : "",
+        el("nav", { class: "lesson-part lesson-side-card lesson-side-links", "aria-label": "Other words" },
+          w.prev && el("a", { href: `#words/${w.prev}` }, "← Previous word"),
+          w.next && el("a", { href: `#words/${w.next}` }, "Next word →"))))));
   window.scrollTo(0, 0);
 }
 
@@ -472,7 +530,7 @@ async function recordWriting(ch, mistakes, { hinted, elapsedMs }) {
 // readings and words), and writing practice under them.
 async function renderKanji() {
   const body = $("#kanji-body");
-  body.classList.toggle("bare", !routeArg);  // a kanji's own page and the writing session stay on their panel
+  body.classList.toggle("bare", routeArg !== "write");  // the writing session stays on its panel
   if (routeArg === "write") return renderWritingSession(body);
   if (routeArg) return renderKanjiDetail(body, decodeURIComponent(routeArg));
   const data = await api.get("/api/kanji");
@@ -519,14 +577,9 @@ async function renderKanji() {
     prefetchSpeech(k.examples.slice(0, 3).map(x => x.word));
     const diagram = strokeDiagram(k.stroke_paths, { size: 132 });
     const page = `#kanji/${encodeURIComponent(ch)}`;
-    const add = el("button", { class: "btn btn-primary", type: "button", disabled: k.status !== "locked" },
-      k.status === "locked" ? "Add to reviews" : "In your reviews ✓");
-    add.addEventListener("click", async () => {
-      add.disabled = true;
+    const add = reviewsButton(k.status !== "locked", async () => {
       await api.post(`/api/kanji/${encodeURIComponent(ch)}/learn`, {});
-      add.textContent = "In your reviews ✓";
       tiles.find(t => t.dataset.kanji === ch)?.classList.replace("locked", "learning");
-      refreshBadge();
     });
     open.replaceChildren(
       el("div", { class: "kanji-open-head" },
@@ -744,54 +797,58 @@ async function renderWritingSession(body) {
   show();
 }
 
+// A kanji: its strokes drawn in order, its readings and words; beside them a pad to write it.
 async function renderKanjiDetail(body, ch) {
   const k = await api.get(`/api/kanji/${encodeURIComponent(ch)}`);
   prefetchSpeech(k.examples.map(e => e.word));
-  const diagram = strokeDiagram(k.stroke_paths);
-  const kunForSpeech = r => r.replace(/[()]/g, "");
-  const reading = (label, list, speakText) => list.length ? el("div", { class: "kanji-reading" },
-    el("span", { class: "label" }, label),
-    el("span", { class: "values", lang: "ja" }, list.join("、")),
-    speakButton(speakText(list[0]))) : "";
+  const diagram = strokeDiagram(k.stroke_paths, { size: 200 });
+  const kunForSpeech = r => r.replace(/[()]/g, "").replace(/\..*/, "");
+  const reading = (label, jp, list, speakText) => list.length ? el("div", { class: "kanji-reading-card" },
+    el("span", { class: "muted" }, label, " ", el("span", { lang: "ja" }, jp)),
+    el("div", { class: "kanji-reading-row" },
+      el("span", { class: "kanji-reading-values", lang: "ja" }, list.join("、")),
+      speakButton(speakText(list[0])))) : "";
+  const add = reviewsButton(k.status !== "locked", () => api.post(`/api/kanji/${encodeURIComponent(ch)}/learn`, {}));
 
-  const add = el("button", { class: "btn btn-primary", type: "button", disabled: k.status !== "locked" },
-    k.status === "locked" ? el("span", { class: "arrow" }, "Add to reviews") : "In your reviews ✓");
-  add.addEventListener("click", async () => {
-    add.disabled = true;
-    await api.post(`/api/kanji/${encodeURIComponent(ch)}/learn`, {});
-    add.textContent = "In your reviews ✓";
-    refreshBadge();
-  });
-
-  body.replaceChildren(
-    el("div", { class: "lesson-head" },
-      el("a", { class: "back", href: "#kanji" }, "← All kanji"),
-      el("div", { class: "lesson-level" }, `${KANJI_GROUPS[k.group][0]} · ${k.position} / ${k.group_size} · ${k.strokes} strokes`)),
-    el("div", { class: "kanji-detail" },
-      el("div", { class: "kanji-stage" },
-        diagram.node,
-        el("button", { class: "btn btn-ghost", type: "button", onclick: diagram.play }, icon("replay"), "Replay strokes")),
-      el("div", { class: "kanji-info" },
-        el("div", { class: "kanji-big", lang: "ja" }, k.kanji),
-        el("h2", { class: "kanji-meaning" }, k.meanings.join(", ")),
-        reading("On (音)", k.on, r => r),
-        reading("Kun (訓)", k.kun, kunForSpeech),
-        k.lesson_label && el("p", { class: "muted" }, "First used in ",
-          el("a", { href: `#lessons/${k.lesson}` }, k.lesson_label)),
-        el("div", { class: "btn-row", style: "justify-content:flex-start" }, add))),
-    writingSection(k.stroke_paths, k.kanji),
-    el("div", { class: "lesson-section" },
-      el("h3", {}, "Example words"),
-      el("table", { class: "vocab-table" }, el("tbody", {}, k.examples.map(x =>
-        el("tr", {},
-          el("td", {}, richEl("div", { class: "vw", lang: "ja" }, x.segments)),
-          el("td", { class: "vr", lang: "ja" }, x.reading),
-          el("td", { class: "vm" }, x.meaning, x.lesson ? el("span", { class: "tag", style: "margin-left:.4rem" }, "lesson") : ""),
-          el("td", {}, speakButton(x.word))))))),
-    el("div", { class: "lesson-actions" },
-      k.prev && el("a", { class: "btn", href: `#kanji/${encodeURIComponent(k.prev)}` }, `← ${k.prev}`),
-      k.next && el("a", { class: "btn", href: `#kanji/${encodeURIComponent(k.next)}` }, `${k.next} →`)),
-  );
+  body.replaceChildren(el("div", { class: "word-page kanji-page" },
+    el("div", { class: "page-top" },
+      el("header", { class: "page-head word-hero" },
+        el("a", { class: "back", href: "#kanji" }, "← Kanji"),
+        el("div", { class: "word-hero-row" },
+          el("h1", { class: "word-hero-jp", lang: "ja" }, k.kanji),
+          el("div", { class: "word-hero-info" },
+            el("span", { class: "word-hero-meaning" }, k.meanings.slice(0, 3).join(", ")),
+            k.meanings.length > 3 ? el("span", { class: "muted" }, k.meanings.slice(3).join(", ")) : "",
+            el("span", { class: "muted" }, `${KANJI_GROUPS[k.group][0]} · ${k.position} of ${k.group_size} · ${k.strokes} strokes`)))),
+      el("div", { class: "word-hero-actions" }, add)),
+    el("div", { class: "lesson-page-layout" },
+      el("div", { class: "lesson-page-main" },
+        el("div", { class: "kanji-detail-row" },
+          el("section", { class: "lesson-part kanji-order", "aria-labelledby": "kanji-order-h" },
+            el("div", { class: "lesson-part-head" }, el("h2", { id: "kanji-order-h" }, "Stroke order"),
+              el("button", { class: "btn btn-ghost", type: "button", onclick: diagram.play }, icon("replay"), "Replay")),
+            el("div", { class: "kanji-order-stage" }, diagram.node),
+            el("span", { class: "muted kanji-credit" }, "Strokes from KanjiVG")),
+          el("section", { class: "lesson-part", "aria-labelledby": "kanji-readings-h" },
+            el("div", { class: "lesson-part-head" }, el("h2", { id: "kanji-readings-h" }, "Readings")),
+            reading("On, from Chinese", "(音)", k.on, r => r),
+            reading("Kun, Japanese", "(訓)", k.kun, kunForSpeech),
+            !k.on.length && !k.kun.length ? el("p", { class: "muted" }, "No readings listed.") : "",
+            k.lesson_label && el("p", { class: "muted" }, "First used in ", el("a", { href: `#lessons/${k.lesson}` }, k.lesson_label)))),
+        el("section", { class: "lesson-part", "aria-labelledby": "kanji-words-h" },
+          el("div", { class: "lesson-part-head" }, el("h2", { id: "kanji-words-h" }, "Words with ", el("span", { lang: "ja" }, k.kanji))),
+          k.examples.length ? el("div", { class: "kanji-words" }, k.examples.map(x => el("div", { class: "kanji-word" },
+            richEl("span", { class: "kanji-word-jp", lang: "ja" }, x.segments),
+            el("span", { class: "muted kanji-word-reading", lang: "ja" }, x.reading),
+            el("span", { class: "kanji-word-meaning" }, firstSense(x.meaning)),
+            x.lesson ? el("span", { class: "tag" }, "lesson") : el("span"),
+            speakButton(x.word))))
+            : el("p", { class: "muted" }, "No example words for this kanji yet."))),
+      el("aside", { class: "lesson-page-side" },
+        el("section", { class: "lesson-part kanji-write-card", "aria-label": "Write it" }, writingSection(k.stroke_paths, k.kanji)),
+        el("nav", { class: "lesson-part lesson-side-card lesson-side-links", "aria-label": "Other kanji" },
+          k.prev && el("a", { href: `#kanji/${encodeURIComponent(k.prev)}` }, "← ", el("span", { lang: "ja" }, k.prev)),
+          k.next && el("a", { href: `#kanji/${encodeURIComponent(k.next)}` }, "Next kanji: ", el("span", { lang: "ja" }, k.next), " →"))))));
   window.scrollTo(0, 0);
   later(diagram.play, 250);
 }

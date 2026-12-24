@@ -31,36 +31,49 @@ def _question(kind: str, ref: str, index: int) -> dict | None:
             "label": f"Listening · {en}", "prompt": prompt, "number": listening.number(item), "of": 1}
 
 
-def missed(conn) -> tuple[list[dict], int]:
+def missed(conn, recent: int = 0) -> tuple[list[dict], int] | tuple[list[dict], int, list[dict]]:
     """Questions whose latest answer is wrong, in study order, and how many once-missed
-    questions have since been answered right."""
+    questions have since been answered right; with `recent`, also the latest that many of
+    those cleared ones, newest first."""
     latest: dict[tuple, dict] = {}
     for r in conn.execute("SELECT kind, ref, question, correct, source, created_at FROM question_attempts "
                           "ORDER BY created_at, id"):
         e = latest.setdefault((r["kind"], r["ref"], r["question"]), {"wrong": 0})
         e["correct"] = bool(r["correct"])
+        e["at"] = r["created_at"]
         if not r["correct"]:
             e.update(wrong=e["wrong"] + 1, source=r["source"], missed_at=r["created_at"])
-    out, cleared = [], 0
+    out, cleared, done = [], 0, []
     for (kind, ref, index), e in latest.items():
         if not e["wrong"]:
             continue
         if e["correct"]:
             cleared += 1
+            done.append((e["at"], kind, ref, index))
             continue
         info = _question(kind, ref, index)
         if info:
             out.append({"kind": kind, "ref": ref, "question": index, "times_wrong": e["wrong"],
                         "source": e["source"], "missed_at": e["missed_at"], **info})
     out.sort(key=lambda q: (_LEVELS.index(q["level"]), q["kind"] != "reading", q["number"], q["question"]))
-    return out, cleared
+    if not recent:
+        return out, cleared
+    lately = []
+    for at, kind, ref, index in sorted(done, reverse=True):
+        info = _question(kind, ref, index)
+        if info:
+            lately.append({"kind": kind, "ref": ref, "question": index, "cleared_at": at,
+                           "prompt": info["prompt"], "label": info["label"]})
+        if len(lately) == recent:
+            break
+    return out, cleared, lately
 
 
 @router.get("")
 def list_missed():
     with connect() as conn:
-        questions, cleared = missed(conn)
-    return {"questions": questions, "cleared": cleared}
+        questions, cleared, lately = missed(conn, recent=5)
+    return {"questions": questions, "cleared": cleared, "cleared_recent": lately}
 
 
 class Answer(BaseModel):

@@ -158,13 +158,23 @@ async function renderWelcome() {
       card("聴", "Reading and listening", `${n.reading} reading passages and ${n.listening} listening exercises in natural voices, plus timed mock tests for every level.`),
       card("音", "Pitch accent", "Hear where the pitch rises and falls, record yourself, and see your melody drawn over the model voice, mora by mora.")));
 
-  const sensei = el("section", { class: "welcome-section" },
-    head("Sensei, when you want a teacher",
-      `A patient AI teacher that knows your level. Free learners get ${plans.free.sensei} replies and one story every day.`),
-    el("div", { class: "welcome-grid welcome-grid-3" },
-      card(icon("chat"), "Chat", "Ask anything about Japanese. Sensei answers at your level, explains why, and corrects the sentences you write.", false),
-      card(icon("talk"), "Talk", `Speak Japanese out loud in ${n.scenes} everyday scenes, from ordering at a café to checking in at a hotel, and hear Sensei answer.`, false),
-      card(icon("book"), "Stories", "A new short story each day, written with the words you already know, and questions to check you understood.", false)));
+  // Sensei: what it does, beside a correction like the ones it makes
+  const point = (title, text) => el("li", {}, el("b", {}, title), " ", el("span", { class: "muted" }, text));
+  const sensei = el("section", { class: "welcome-section welcome-sensei" },
+    el("div", { class: "welcome-sensei-text fade-up" },
+      el("h2", {}, "Sensei, when you want a teacher"),
+      el("p", {}, `A patient AI teacher that knows your level. Free learners get ${plans.free.sensei} replies and one story every day.`),
+      el("ul", { class: "welcome-points" },
+        point("Ask anything.", "Sensei answers at your level, explains why, and corrects the sentences you write."),
+        point("Talk.", `Speak Japanese out loud in ${n.scenes} everyday scenes, from ordering at a café to checking in at a hotel, and hear Sensei answer.`),
+        point("Stories.", "A new short story each day, written with the words you already know, and questions to check you understood."))),
+    el("div", { class: "welcome-chat fade-up", "aria-label": "An example: Sensei corrects a sentence" },
+      el("p", { class: "welcome-chat-you", lang: "ja" }, "きのう 学校を 行きました。"),
+      el("div", { class: "welcome-chat-sensei" },
+        el("p", {}, "Almost. ", el("span", { lang: "ja" }, "きのう 学校", el("b", {}, "に"), " 行きました。")),
+        el("p", { class: "muted" }, el("span", { lang: "ja" }, "行く"), " takes the place you go to with ", el("span", { lang: "ja" }, "に"),
+          " or ", el("span", { lang: "ja" }, "へ"), ". ", el("span", { lang: "ja" }, "を"), " is for a place you go through, as in ",
+          el("span", { lang: "ja" }, "公園を さんぽする"), "."))));
 
   // Sensei's whiteboard (Plus): the sample boards play right here, without signing in.
   const stage = el("div", { class: "welcome-board-stage" });
@@ -240,7 +250,21 @@ async function renderWelcome() {
             el("p", { class: "plan-note" }, "Payments open soon. Start free now: your progress stays with you when you upgrade.")]))),
     el("p", { class: "welcome-small fade-up" }, `Plus has a fair-use limit of ${plans.plus.sensei} replies a day. Prices in US dollars.`));
 
-  const faq = (q, ...a) => el("details", { class: "faq" }, el("summary", {}, q), el("p", {}, ...a));
+  // a question opens to its answer (its height and words, 280 ms); one open at a time
+  const faq = (q, ...a) => {
+    const button = el("button", { class: "faq-q", type: "button", "aria-expanded": "false" }, el("span", {}, q), icon("next"));
+    const item = el("div", { class: "faq" }, button, el("div", { class: "faq-a" }, el("div", {}, el("p", {}, ...a))));
+    button.addEventListener("click", () => {
+      const open = !item.classList.contains("open");
+      item.parentElement.querySelectorAll(".faq.open").forEach(other => {
+        other.classList.remove("open");
+        other.querySelector(".faq-q").setAttribute("aria-expanded", "false");
+      });
+      item.classList.toggle("open", open);
+      button.setAttribute("aria-expanded", String(open));
+    });
+    return item;
+  };
   const questions = el("section", { class: "welcome-section welcome-faq fade-up" },
     head("Questions"),
     faq("Who can use Kotozuki?",
@@ -347,17 +371,40 @@ function toast(message) {
 }
 
 const signInHead = (title, text) => el("div", { class: "signin-head" },
-  el("img", { class: "signin-logo", src: "/static/logo.svg", alt: "", width: 44, height: 44 }),
-  el("h1", { class: "signin-title" }, title),
+  el("h2", { class: "signin-title" }, title),
   text ? el("p", { class: "muted" }, text) : "");
 
+// The sign-in page: a few words beside the card. The card's content (the email form, then "check your
+// email") comes in from 8 px to the right when it changes.
+function signInCard(...children) {
+  let body = $("#signin-body");
+  body.classList.add("bare");
+  let card = body.querySelector(".signin-card");
+  const fresh = !card;
+  if (fresh) {
+    card = el("section", { class: "panel signin-card", "aria-label": "Sign in" });
+    body.replaceChildren(el("div", { class: "signin-layout" },
+      el("div", { class: "signin-intro" },
+        svg("svg", { class: "signin-moon", viewBox: "0 0 40 40", "aria-hidden": "true" }),
+        el("h1", {}, "Pick up where you left off"),
+        el("p", { class: "muted" }, "Your progress is saved to your account, so you can carry on from any device. ",
+          "No password to remember: the first link also creates your account."),
+        el("a", { href: "#welcome" }, "What's in Kotozuki?")),
+      card));
+    body.querySelector(".signin-moon").innerHTML = `<circle cx="20" cy="20" r="18" class="moon-dark"/><path class="moon-lit" d="${moonPath(20, 20, 18, .2)}"/>`;
+  }
+  const inner = el("div", { class: "signin-card-body" }, ...children);
+  card.replaceChildren(inner);
+  if (!fresh) anim(inner, motionOK() ? [{ opacity: 0, transform: "translateX(8px)" }, { opacity: 1, transform: "none" }]
+    : [{ opacity: 0 }, { opacity: 1 }], { duration: motionOK() ? 420 : 160 });
+}
+
 async function renderSignIn(email = "") {
-  const body = $("#signin-body");
   const notice = SIGN_IN_NOTICES[account.notice];
   account.notice = null;  // said once: afterwards the visitor's links lead to the landing page again
   const error = el("p", { class: "feedback bad signin-error", role: "alert" });
-  const input = el("input", { class: "signin-input", type: "email", name: "email", autocomplete: "email",
-    required: true, maxlength: 254, placeholder: "you@example.com", value: email, "aria-label": "Email address" });
+  const input = el("input", { class: "signin-input", id: "signin-email", type: "email", name: "email", autocomplete: "email",
+    required: true, maxlength: 254, placeholder: "you@example.com", value: email });
   const submit = el("button", { class: "btn btn-primary", type: "submit" }, el("span", { class: "arrow" }, "Email me a link"));
   const form = el("form", { class: "signin-form", onsubmit: async e => {
     e.preventDefault();
@@ -373,20 +420,17 @@ async function renderSignIn(email = "") {
       input.focus();
     }
   } }, input, submit);
-  body.replaceChildren(
-    signInHead("Sign in to Kotozuki",
-      "Enter your email and we'll send you a link. No password to remember: the first link also creates your account."),
+  signInCard(
+    signInHead("Sign in to Kotozuki", "Enter your email and we'll send you a link."),
     notice ? el("p", { class: `signin-notice ${notice[0]}`, role: "status" }, notice[1]) : "",
+    el("label", { class: "signin-label", for: "signin-email" }, "Email address"),
     form, error,
     el("p", { class: "signin-terms" }, "By continuing, you confirm you're 18 or older and agree to the ",
-      el("a", { href: "#terms" }, "terms of use"), " and the ", el("a", { href: "#privacy" }, "privacy policy"), "."),
-    el("p", { class: "hint" }, "Your progress is saved to your account, so you can carry on from any device. ",
-      el("a", { href: "#welcome" }, "What's in Kotozuki?")));
+      el("a", { href: "#terms" }, "terms of use"), " and the ", el("a", { href: "#privacy" }, "privacy policy"), "."));
   input.focus();
 }
 
 function showLinkSent(email, testLink, testCode) {
-  const body = $("#signin-body");
   const status = el("p", { class: "muted signin-status", role: "status" });
   const again = el("button", { class: "btn", type: "button" });
   let wait = 0;
@@ -440,7 +484,7 @@ function showLinkSent(email, testLink, testCode) {
   const testBox = el("div", { class: "signin-test", hidden: !testLink },
     el("p", {}, el("strong", {}, "Testing on this computer: "), "no email is sent, so here is the link."),
     testLink ? testLinkButton(testLink) : "", testLink ? testCodeNote(testCode) : "");
-  body.replaceChildren(
+  signInCard(
     signInHead("Check your email"),
     testBox,
     el("p", {}, "We sent a sign-in link to ", el("strong", {}, email), ". It works once, for the next 15 minutes."),
@@ -634,17 +678,20 @@ function planSection(info) {
   const a = allowance.now;
   if (!a) return "";
   const plus = a.plan === "plus";
-  const used = cap => `${a[cap].used} of ${a[cap].limit}`;
-  return el("section", { class: "account-section" },
-    el("h3", {}, "Your plan"),
-    el("dl", { class: "account-facts" },
-      el("dt", {}, "Plan"), el("dd", {}, plus ? "Plus" : "Free"),
-      el("dt", {}, "Sensei replies today"), el("dd", {}, used("sensei")),
-      el("dt", {}, plus ? "Story calls today" : "Stories today"), el("dd", {}, used("story"))),
-    subscriptionFacts(info?.subscription, info?.given_plan),
-    el("p", { class: "muted" }, `Daily allowances start again at midnight UTC, in ${untilReset()}. `,
-      "Deleting your account doesn't reset them."),
-    plus ? "" : upgradeCard());
+  const meter = (label, cap, i) => el("div", { class: "account-meter" },
+    el("div", { class: "account-meter-head" }, el("span", {}, label), el("span", { class: "muted" }, `${a[cap].used} of ${a[cap].limit} used`)),
+    el("div", { class: "account-meter-bar" },
+      el("i", { class: "grows", style: `width:${Math.min(100, a[cap].used / Math.max(1, a[cap].limit) * 100)}%;animation-delay:${150 + i * 50}ms` })));
+  return [
+    el("section", { class: "lesson-part account-card", "aria-labelledby": "account-plan-h" },
+      el("div", { class: "lesson-part-head" }, el("h2", { id: "account-plan-h" }, "Your plan"), el("span", { class: "muted" }, plus ? "Plus" : "Free")),
+      meter("Sensei replies today", "sensei", 0),
+      meter(plus ? "Story calls today" : "Stories today", "story", 1),
+      subscriptionFacts(info?.subscription, info?.given_plan),
+      el("p", { class: "muted" }, `They start again at midnight UTC, in ${untilReset()}. `,
+        "Lessons, reviews, kana, kanji, reading, listening and mock tests have no limit. Deleting your account doesn't reset the allowances.")),
+    plus ? "" : upgradeCard(),
+  ];
 }
 
 // The account page (website only): download the data, other devices, delete the account.
@@ -680,10 +727,9 @@ function installSection() {
   } else {
     text = "Browsers that can install websites as apps (Chrome, Edge, Safari on Mac, and most phone browsers) have it in their menu: Install, or Add to Home Screen.";
   }
-  return el("section", { class: "account-section" },
-    el("h3", {}, "The app"),
-    el("p", { class: "muted" }, text),
-    action ? el("div", { class: "btn-row account-actions" }, action) : "");
+  return el("section", { class: "lesson-part account-card account-app", "aria-labelledby": "account-app-h" },
+    el("div", {}, el("h2", { id: "account-app-h" }, "The app"), el("p", { class: "muted" }, text)),
+    action);
 }
 
 async function renderAccountPage() {
@@ -691,7 +737,7 @@ async function renderAccountPage() {
   const [info] = await Promise.all([api.get("/api/account"), refreshAllowance()]);
   const since = new Date(info.created_at * 1000).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 
-  const devicesNote = el("p", { class: "muted" });
+  const devicesNote = el("p", { class: "muted", role: "status" });
   const othersBtn = el("button", { class: "btn", type: "button" }, "Sign out other devices");
   const showDevices = n => {
     devicesNote.textContent = n === 0 ? "You're only signed in here."
@@ -703,13 +749,15 @@ async function renderAccountPage() {
     try {
       const { ended } = await api.post("/api/account/sign-out-others");
       showDevices(0);
-      toast(ended ? `Signed out of ${ended} other device${ended > 1 ? "s" : ""}.` : "No other devices were signed in.");
+      devicesNote.textContent = ended ? `Signed out of ${ended} other device${ended > 1 ? "s" : ""}. You're only signed in here.`
+        : "No other devices were signed in.";
+      anim(devicesNote, [{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
     } catch (err) { othersBtn.disabled = false; showError(err); }
   });
   showDevices(info.other_sessions);
 
-  const confirmInput = el("input", { class: "signin-input", type: "email", autocomplete: "off", spellcheck: "false",
-    placeholder: info.email, "aria-label": "Type your email address to confirm" });
+  const confirmInput = el("input", { class: "signin-input", id: "account-confirm", type: "email", autocomplete: "off", spellcheck: "false",
+    placeholder: info.email });
   const deleteBtn = el("button", { class: "btn btn-danger", type: "button", disabled: true }, "Delete my account");
   const deleteError = el("p", { class: "feedback bad signin-error", role: "alert" });
   confirmInput.addEventListener("input", () => {
@@ -727,34 +775,43 @@ async function renderAccountPage() {
     }
   });
 
+  // deleting is a step that opens first (its height and words, 280 ms)
+  const danger = el("section", { class: "lesson-part lesson-side-card account-danger", "aria-labelledby": "account-delete-h" });
+  const openDelete = el("button", { class: "btn btn-danger-ghost", type: "button", "aria-expanded": "false", onclick: () => {
+    const open = danger.classList.toggle("open");
+    openDelete.setAttribute("aria-expanded", String(open));
+    openDelete.textContent = open ? "Keep my account" : "Delete my account";
+    if (open) later(() => confirmInput.focus(), 280);
+  } }, "Delete my account");
+  danger.append(
+    el("h2", { id: "account-delete-h" }, "Delete my account"),
+    el("p", { class: "muted" }, "This deletes your account and all its data for good: progress, reviews, saved words, ",
+      "chats and stories. You'll be signed out on every device. It can't be undone, so download your data first if ",
+      "you might want it.", info.subscription?.access ? " Your Plus subscription ends straight away and isn't charged again." : ""),
+    openDelete,
+    el("div", { class: "account-fold" }, el("div", {},
+      el("label", { class: "account-confirm", for: "account-confirm" }, el("span", {}, "Type ", el("strong", {}, info.email), " to confirm")),
+      confirmInput, deleteError,
+      el("div", { class: "btn-row account-actions" }, deleteBtn))));
+
+  body.classList.add("bare");
   body.replaceChildren(
-    el("div", { class: "panel-head" }, el("h2", {}, "Your account")),
-    el("dl", { class: "account-facts" },
-      el("dt", {}, "Email"), el("dd", {}, info.email),
-      el("dt", {}, "Member since"), el("dd", {}, since)),
-    planSection(info),
-    el("section", { class: "account-section" },
-      el("h3", {}, "Your data"),
-      el("p", { class: "muted" }, `All your progress, saved words, chats and stories are in one file (${fileSize(info.data_size)}). `,
-        "Download a copy whenever you like. It's an SQLite database, the same kind the free local Kotozuki app uses, ",
-        "so you can also open it there with Restore from a file. ",
-        el("a", { href: "#privacy" }, "What we keep and why"), "."),
-      el("div", { class: "btn-row account-actions" },
-        el("a", { class: "btn btn-primary", href: "/api/backup/download", download: "" },
-          el("span", { class: "arrow" }, "Download my data")))),
-    el("section", { class: "account-section" },
-      el("h3", {}, "Devices"),
-      devicesNote,
-      el("div", { class: "btn-row account-actions" }, othersBtn)),
-    installSection(),
-    el("section", { class: "account-section account-danger" },
-      el("h3", {}, "Delete my account"),
-      el("p", { class: "muted" }, "This deletes your account and all its data for good: progress, reviews, saved words, ",
-        "chats and stories. You'll be signed out on every device. It can't be undone, so download your data first if ",
-        "you might want it.", info.subscription?.access ? " Your Plus subscription ends straight away and isn't charged again." : ""),
-      el("label", { class: "account-confirm" }, el("span", {}, "Type ", el("strong", {}, info.email), " to confirm"), confirmInput),
-      deleteError,
-      el("div", { class: "btn-row account-actions" }, deleteBtn)),
+    el("div", { class: "page-top" },
+      pageHead("アカウント", "Account & data", `Signed in as ${info.email} · member since ${since}`),
+      el("button", { class: "btn", type: "button", onclick: signOut }, "Sign out")),
+    el("div", { class: "lesson-page-layout" },
+      el("div", { class: "lesson-page-main" }, planSection(info), installSection()),
+      el("aside", { class: "lesson-page-side" },
+        el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "account-devices-h" },
+          el("h2", { id: "account-devices-h" }, "Devices"), devicesNote, othersBtn),
+        el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "account-data-h" },
+          el("h2", { id: "account-data-h" }, "Your data"),
+          el("p", { class: "muted" }, `Your progress, saved words, chats and stories are in one file (${fileSize(info.data_size)}): `,
+            "an SQLite database, the same kind the free local Kotozuki app uses, so you can also open it there with Restore from a file."),
+          el("div", { class: "account-data-actions" },
+            el("a", { class: "btn btn-primary", href: "/api/backup/download", download: "" }, "Download my data"),
+            el("a", { href: "#privacy" }, "What we keep and why"))),
+        danger)),
   );
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeAccountMenu(true); });

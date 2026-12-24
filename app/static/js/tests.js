@@ -368,21 +368,24 @@ async function renderMockReview(body, id) {
   renderMockReport(body, test, report);
 }
 
+// A finished mock test: its score as a ring and each section against its minimum, every answer
+// (all, or only the missed ones) opening to the right answer and why, and the kinds of question,
+// weakest first.
 function renderMockReport(body, test, report) {
+  body.classList.add("bare");
   const res = report.questions;
   const fails = report.sections.filter(s => !s.met_minimum);
-  const verdict = report.passed
-    ? el("p", { class: "feedback ok mock-verdict" }, "✓ Estimated: pass")
-    : el("p", { class: "feedback bad mock-verdict" }, fails.length
-      ? `✗ Estimated: not yet. ${fails.map(s => s.title).join(" and ")} below the section minimum`
-      : `✗ Estimated: not yet. ${report.pass_mark - report.score} points below the pass mark`);
+  const headline = report.passed
+    ? `Passed, ${report.score - report.pass_mark} point${report.score - report.pass_mark === 1 ? "" : "s"} over the line`
+    : fails.length ? `Not yet: under the minimum in ${fails.map(s => MOCK_SECTION_EN[s.title] || "language and reading").join(" and ")}`
+    : `Not yet: ${report.pass_mark - report.score} points below the pass mark`;
   const groups = MOCK_GROUP_ORDER.concat(["reading", "listening"]).filter(g => report.groups[g]);
   const missedWords = Object.values(res).filter(r => !r.correct && r.word).map(r => r.word);
   const missedRL = ["reading", "listening"].reduce((n, g) =>
     n + (report.groups[g] ? report.groups[g].total - report.groups[g].correct : 0), 0);
 
   const addMissed = el("button", { class: "btn", type: "button", disabled: !missedWords.length },
-    missedWords.length ? `＋ Add ${missedWords.length} missed word${missedWords.length > 1 ? "s" : ""} to reviews` : "No missed words");
+    missedWords.length ? `Add the ${missedWords.length} missed word${missedWords.length > 1 ? "s" : ""} to reviews` : "No missed words");
   addMissed.addEventListener("click", async () => {
     addMissed.disabled = true;
     const r = await api.post("/api/quiz/add-missed", { words: missedWords, kanji: [] });
@@ -390,85 +393,115 @@ function renderMockReport(body, test, report) {
     refreshBadge();
   });
 
-  // Each question again, with the right answer and the explanation.
-  const reviewChoices = (id, choices, jp) => {
+  // Each question as a row that opens to its choices, the right answer and the explanation.
+  const choicesOf = (id, choices, jp) => {
     const r = res[id];
     return el("div", { class: "quiz-choices reading-choices" }, choices.map((c, i) =>
       el("div", { class: `quiz-choice reading-choice${jp ? " jp" : ""}${i === r.answer ? " ok" : i === r.chosen ? " bad" : ""}` },
-        el("span", { class: "key" }, i + 1), mockChoice(c))));
+        el("span", { class: "key" }, i + 1), mockChoice(c),
+        i === r.chosen ? el("small", { class: "mock-yours" }, i === r.answer ? "yours ✓" : "yours") : "")));
   };
-  const verdictLine = id => {
+  const why = id => {
     const r = res[id];
-    return el("div", {},
-      el("p", { class: `feedback ${r.correct ? "ok" : "bad"}` }, r.correct ? "✓ Correct" : r.chosen == null ? `Not answered. The answer is ${r.answer + 1}` : `✗ The answer is ${r.answer + 1}`),
-      el("div", { class: "quiz-explain" }, r.why));
+    return el("p", { class: "passage-why" }, el("b", {}, r.correct ? "Right. " : r.chosen == null ? `Not answered. The answer is ${r.answer + 1}. ` : `The answer is ${r.answer + 1}. `), r.why);
   };
   let number = 0;
-  const review = [
-    ...[...test.vocab, ...test.grammar].map(q => el("div", { class: "reading-q mock-q" },
-      el("div", { class: "reading-q-head" }, el("span", { class: "reading-q-num" }, `${++number}`), mockPrompt(q),
-        el("span", { class: "tag tag-level" }, MOCK_GROUPS[q.group][1])),
-      reviewChoices(q.id, q.choices, q.jp_choices), verdictLine(q.id))),
-    ...test.passages.map(p => el("div", { class: "mock-passage" },
-      el("div", { class: "reading-text" }, p.text.map(t => el("div", { class: "reading-para" }, richEl("div", { class: "jp-line", lang: "ja" }, t.segments)))),
-      el("details", { class: "reading-translation" }, el("summary", {}, "English translation"),
-        (report.translations[p.id] || []).map(t => el("p", { class: "reading-en" }, t))),
-      p.questions.map(q => el("div", { class: "reading-q" },
-        el("div", { class: "reading-q-head" }, el("span", { class: "reading-q-num" }, `${++number}`), richEl("div", { class: "jp-line", lang: "ja" }, q.segments)),
-        reviewChoices(q.id, q.choices, true), verdictLine(q.id))))),
+  const rows = [
+    ...[...test.vocab, ...test.grammar].map(q => ({ id: q.id, n: ++number, kind: MOCK_GROUPS[q.group][1], prompt: mockPrompt(q),
+      detail: () => [choicesOf(q.id, q.choices, q.jp_choices), why(q.id)] })),
+    ...test.passages.flatMap(p => p.questions.map(q => ({ id: q.id, n: ++number, kind: "Reading",
+      prompt: richEl("div", { class: "jp-line", lang: "ja" }, q.segments),
+      detail: () => [
+        el("details", { class: "reading-translation" }, el("summary", {}, "The passage"),
+          el("div", { class: "reading-text" }, p.text.map(t => el("div", { class: "reading-para" }, richEl("div", { class: "jp-line", lang: "ja" }, t.segments)))),
+          (report.translations[p.id] || []).map(t => el("p", { class: "reading-en" }, t))),
+        choicesOf(q.id, q.choices, true), why(q.id)] }))),
     ...test.listening.map(it => {
       const lr = report.listening_review[it.qid];
-      return el("div", { class: "reading-q mock-q" },
-        el("div", { class: "reading-q-head" }, el("span", { class: "reading-q-num" }, `${++number}`),
-          el("div", {}, el("span", { lang: "ja" }, it.kind_jp), ` ${it.title}`)),
-        reviewChoices(it.qid, lr.choices, true), verdictLine(it.qid),
-        el("details", { class: "reading-translation" }, el("summary", {}, "Transcript"),
-          el("div", { class: "listen-transcript" }, lr.transcript.map(line =>
-            el("div", { class: `listen-line role-${line.who}` },
-              el("span", { class: "listen-who" }, line.label),
-              el("div", { class: "listen-text" },
-                richEl("div", { class: "jp-line", lang: "ja" }, line.segments),
-                line.en && el("div", { class: "en" }, line.en)),
-              el("span"))))));
+      return { id: it.qid, n: ++number, kind: "Listening", prompt: el("div", {}, el("span", { lang: "ja" }, it.kind_jp), ` ${it.title}`),
+        detail: () => [choicesOf(it.qid, lr.choices, true), why(it.qid),
+          el("details", { class: "reading-translation" }, el("summary", {}, "Transcript"),
+            el("div", { class: "listen-transcript" }, lr.transcript.map(line =>
+              el("div", { class: `listen-line role-${line.who}` },
+                el("span", { class: "listen-who" }, line.label),
+                el("div", { class: "listen-text" },
+                  richEl("div", { class: "jp-line", lang: "ja" }, line.segments),
+                  line.en && el("div", { class: "en" }, line.en)),
+                el("span")))))] };
     }),
   ];
+  const rowNodes = rows.map(r => {
+    const ok = res[r.id].correct;
+    const fold = el("div", { class: "mock-answer-fold" }, el("div", {}));
+    const head = el("button", { class: "mock-answer-head", type: "button", "aria-expanded": "false" },
+      el("span", { class: "mock-answer-n" }, r.n),
+      el("span", { class: "mock-answer-kind" }, r.kind),
+      el("span", { class: "mock-answer-q" }, r.prompt),
+      el("span", { class: `mock-answer-mark${ok ? " ok" : ""}` }, ok ? "✓" : "missed"),
+      icon("next"));
+    const node = el("div", { class: "mock-answer" }, head, fold);
+    head.addEventListener("click", () => {
+      const open = node.classList.toggle("open");
+      head.setAttribute("aria-expanded", String(open));
+      if (open && !fold.firstChild.childNodes.length) fold.firstChild.append(el("div", { class: "mock-answer-body" }, ...r.detail()));
+    });
+    return { node, ok };
+  });
+  const missedCount = rowNodes.filter(r => !r.ok).length;
+  const list = el("div", { class: "mock-answers" }, rowNodes.map(r => r.node));
+  const filter = (missedOnly, button) => {
+    filterBtns.forEach(b => { b.classList.toggle("active", b === button); b.setAttribute("aria-pressed", String(b === button)); });
+    rowNodes.forEach(r => { r.node.hidden = missedOnly && r.ok; });
+    [...list.children].filter(n => !n.hidden).slice(0, 4).forEach((n, i) => rise(n, i * 30));
+  };
+  const filterBtns = [[`All ${rows.length}`, false], [`Missed ${missedCount}`, true]].map(([label, only]) =>
+    el("button", { type: "button", class: only ? "" : "active", "aria-pressed": String(!only), onclick: e => filter(only, e.currentTarget) }, label));
 
-  body.replaceChildren(
-    el("div", { class: "lesson-head" },
-      el("a", { class: "back", href: "#mock" }, "← Mock tests"),
-      el("div", { class: "lesson-level" }, `JLPT ${test.level} mock test`),
-      el("h2", {}, `${report.score} / ${report.max} points`),
-      el("p", { class: "goal" }, `Pass mark ${report.pass_mark} · ${report.correct} of ${report.total} questions right`)),
-    ensoScore(report.score, report.max, `of ${report.max} points`, report.passed ? "合格" : null),
-    verdict,
-    el("table", { class: "vocab-table mock-sections" }, el("tbody", {}, report.sections.map(s =>
-      el("tr", {},
-        el("td", { lang: "ja" }, s.title),
-        el("td", {}, el("strong", {}, `${s.score}`), ` / ${s.max}`),
-        el("td", { class: s.met_minimum ? "muted" : "bad-text" }, `minimum ${s.minimum}`),
-        el("td", { class: "muted" }, `${s.correct} / ${s.total} right`))))),
-    el("div", { class: "lesson-section" },
-      el("h3", {}, "By question type"),
-      el("div", { class: "mock-breakdown" }, groups.map(g => {
-        const { correct, total } = report.groups[g];
-        return el("div", { class: "meter" },
-          el("div", { class: "meter-label" }, el("span", {}, el("span", { lang: "ja" }, MOCK_GROUPS[g][0]), ` ${MOCK_GROUPS[g][1]}`),
-            el("span", { class: "value" }, `${correct} / ${total}`)),
-          el("div", { class: "meter-track" }, el("div", { class: "meter-fill", style: `width:${total ? correct / total * 100 : 0}%` })));
-      })),
-      Object.keys(report.elapsed_ms || {}).length ? el("p", { class: "muted" }, "Time used: ",
-        test.parts.filter(p => report.elapsed_ms[p.key] != null).map(p =>
-          `${p.title} ${mmss(report.elapsed_ms[p.key])}${p.minutes ? ` of ${p.minutes}:00` : ""}`).join(" · ")) : ""),
-    el("div", { class: "lesson-actions" },
-      addMissed,
-      missedRL ? el("a", { class: "btn", href: "#missed" },
-        `Try the ${missedRL} missed reading and listening question${missedRL > 1 ? "s" : ""} again`) : "",
-      el("button", { class: "btn btn-primary", type: "button", onclick: e => startMock(body, test.level, e.currentTarget) },
-        el("span", { class: "arrow" }, `Take another ${test.level} test`))),
-    el("div", { class: "lesson-section" },
-      el("h3", {}, "Your answers"),
-      el("div", { class: "reading-page no-furigana" }, review)),
-  );
+  const kinds = groups.map(g => ({ g, ...report.groups[g] })).sort((a, b) => a.correct / a.total - b.correct / b.total);
+  const f = Math.min(1, report.score / report.max);
+  body.replaceChildren(el("div", { class: "mock-report" },
+    el("section", { class: "mock-last mock-result", "aria-labelledby": "mock-result-h" },
+      el("div", { class: `mock-ring fills${report.passed ? " passed" : ""}`, style: `--f:${(f * 100).toFixed(1)}%`, role: "img",
+        "aria-label": `${report.score} of ${report.max} points; the pass mark is ${report.pass_mark}` },
+        el("div", {}, el("b", {}, report.score), el("span", { class: "muted" }, `of ${report.max}`),
+          el("span", { class: `mock-ring-pill${report.passed ? " ok" : ""}` }, report.passed ? "passed" : "not yet"))),
+      el("div", { class: "mock-last-main" },
+        el("a", { class: "back", href: "#mock" }, "← Mock tests"),
+        el("span", { class: "page-kicker" }, `JLPT ${test.level} mock test`,
+          Object.keys(report.elapsed_ms || {}).length ? ` · ${Math.round(Object.values(report.elapsed_ms).reduce((a, b) => a + b, 0) / 60000)} minutes` : ""),
+        el("h1", { id: "mock-result-h" }, headline),
+        el("p", { class: "muted" }, `Pass mark ${report.pass_mark} · ${report.correct} of ${report.total} questions right`)),
+      el("div", { class: "mock-result-sections" }, report.sections.map((s, i) => el("div", { class: "mock-section" },
+        el("div", { class: "mock-section-head" },
+          el("span", {}, el("span", { lang: "ja" }, s.title.replace(/（.*?）/, "")),
+            el("span", { class: "muted" }, ` ${MOCK_SECTION_EN[s.title] || (s.key === "language" ? "language" : "language and reading")}`)),
+          el("span", { class: "muted" }, `${s.score} of ${s.max}`)),
+        el("div", { class: "mock-bar" },
+          el("i", { class: "grows", style: `width:${s.score / s.max * 100}%;animation-delay:${250 + i * 80}ms` }),
+          el("span", { class: "mock-min", style: `left:${s.minimum / s.max * 100}%`, title: `minimum ${s.minimum}` })),
+        el("span", { class: `mock-section-note${s.met_minimum ? "" : " bad"}` }, `minimum ${s.minimum} ${s.met_minimum ? "✓" : "✗"}`))))),
+    el("div", { class: "lesson-page-layout" },
+      el("section", { class: "lesson-part lesson-page-main mock-answers-card", "aria-labelledby": "mock-answers-h" },
+        el("div", { class: "lesson-part-head" }, el("h2", { id: "mock-answers-h" }, "Your answers"),
+          el("div", { class: "segmented", role: "group", "aria-label": "Show" }, filterBtns)),
+        el("div", { class: "reading-page no-furigana" }, list)),
+      el("aside", { class: "lesson-page-side" },
+        el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "mock-kinds-h" },
+          el("div", { class: "lesson-part-head" }, el("h2", { id: "mock-kinds-h" }, "By kind of question"), el("span", { class: "muted" }, "weakest first")),
+          kinds.map((k, i) => el("div", { class: "missed-kind" },
+            el("div", { class: "missed-kind-head" }, el("span", {}, el("span", { lang: "ja" }, MOCK_GROUPS[k.g][0]), ` ${MOCK_GROUPS[k.g][1]}`),
+              el("span", { class: "muted" }, `${k.correct} of ${k.total}`)),
+            el("div", { class: `missed-kind-bar${k.correct / k.total < .75 ? " weak" : ""}` },
+              el("i", { class: "grows", style: `width:${k.total ? k.correct / k.total * 100 : 0}%;animation-delay:${350 + i * 30}ms` })))),
+          Object.keys(report.elapsed_ms || {}).length ? el("p", { class: "muted" }, "Time used: ",
+            test.parts.filter(p => report.elapsed_ms[p.key] != null).map(p =>
+              `${p.title} ${mmss(report.elapsed_ms[p.key])}${p.minutes ? ` of ${p.minutes}:00` : ""}`).join(" · ")) : ""),
+        el("section", { class: "lesson-part lesson-side-card mock-next", "aria-label": "Next" },
+          missedRL ? el("a", { class: "btn", href: "#missed" },
+            `Try the ${missedRL} missed reading and listening question${missedRL > 1 ? "s" : ""} again`) : "",
+          addMissed,
+          el("button", { class: "btn btn-primary", type: "button", onclick: e => startMock(body, test.level, e.currentTarget) },
+            `Take another ${test.level} test`))))));
   window.scrollTo(0, 0);
 }
 

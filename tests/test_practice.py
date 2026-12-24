@@ -198,6 +198,46 @@ class Pages(unittest.TestCase):
             self.assertTrue(scene["steps"] and all(s["label"] and s["words"] for s in scene["steps"]), scene["id"])
             self.assertTrue(all(len(p) == 2 for p in scene["phrases"]), scene["id"])
 
+    def test_a_mistake_answered_right_shows_under_cleared_lately(self):
+        from app import reading
+        passage = reading.PASSAGES[0]
+        with db.connect() as conn:
+            conn.execute("DELETE FROM question_attempts")
+            db.record_attempts(conn, "reading", "practice", [(passage["id"], 0, False)])
+        c = client()
+        before = c.get("/api/missed").json()
+        self.assertEqual((len(before["questions"]), before["cleared"], before["cleared_recent"]), (1, 0, []))
+        right = passage["questions"][0]["answer"]
+        self.assertTrue(c.post(f"/api/missed/reading/{passage['id']}/0", json={"answer": right}).json()["results"][0]["correct"])
+        after = c.get("/api/missed").json()
+        self.assertEqual((after["questions"], after["cleared"]), ([], 1))
+        lately = after["cleared_recent"][0]
+        self.assertEqual((lately["ref"], lately["question"], lately["prompt"]), (passage["id"], 0, passage["questions"][0]["q"]))
+
+    def test_a_word_with_its_kanji_and_when_it_comes_back(self):
+        from app import kanji, words
+        with db.connect() as conn:
+            clear(conn)
+        w = next(x for x in words.by_level("N5") if x["word"] == "雨")
+        c = client()
+        detail = c.get(f"/api/words/{w['id']}").json()
+        self.assertEqual((detail["status"], detail["due"]), ("locked", None))
+        self.assertEqual([k["kanji"] for k in detail["kanji"]], ["雨"] if kanji.available() else [])
+        c.post(f"/api/words/{w['id']}/learn")
+        self.assertIsNotNone(c.get(f"/api/words/{w['id']}").json()["due"])
+
+    def test_a_words_pitch_comes_from_the_voice_engine(self):
+        from unittest.mock import AsyncMock, patch
+        from app import words
+        w = next(x for x in words.by_level("N5") if x["word"] == "雨")
+        phrases = [{"accent": 1, "flat": False, "moras": [{"kana": "ア", "high": True, "st": 2.0}, {"kana": "メ", "high": False, "st": -1.0}]}]
+        with patch("app.board._pitch", AsyncMock(return_value=None)):
+            self.assertIsNone(client().get(f"/api/words/{w['id']}/pitch").json()["phrases"])
+        with patch("app.board._pitch", AsyncMock(return_value=phrases)) as engine:
+            self.assertEqual(client().get(f"/api/words/{w['id']}/pitch").json()["phrases"], phrases)
+        engine.assert_awaited_once_with("雨")
+        self.assertEqual(client().get("/api/words/nope/pitch").status_code, 404)
+
 
 class QuizAbout(unittest.TestCase):
     def test_what_a_quiz_was_on_comes_back_with_its_result(self):

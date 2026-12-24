@@ -185,8 +185,8 @@ async function renderReview() {
   // missed: the cards answered wrong this session, listed at the end ({key, ask, answer, say}).
   // last: the last answer, which can be taken back ({kind, reviewId, show, correct, missKey}).
   // view: counts the cards shown, so a timer from a card no longer shown does nothing.
-  // celebrated: the end of this session has had its count-up and petals.
-  // dealt: the session's first card came in on a pile of dealt cards.
+  // celebrated: the end of this session has had its marks.
+  // dealt: the session's first card has risen into place.
   // results: right or not, for each card answered, in order (the marks at the top).
   const session = { reviewed: 0, correct: 0, results: [], missed: [], last: null, view: 0, celebrated: false, dealt: false };
   // A card comes up rising (the one before left sideways, in its grade()); the bar eases on from where it was.
@@ -866,15 +866,9 @@ async function renderReview() {
         undo,
       ),
     ));
-    // The first time a session's end is shown: its numbers count up and a few petals fall; a session
-    // without a miss gets a hanamaru round its moon.
+    // The first time a session's end is shown: a session without a miss gets a hanamaru round its moon.
     if (session.reviewed && !session.celebrated) {
       session.celebrated = true;
-      body.querySelectorAll(".summary strong").forEach(n => {
-        const [, value, suffix] = n.textContent.match(/([0-9]+)(%?)/);
-        countUp(n, Number(value), { suffix });
-      });
-      petalsOn(body.querySelector(".empty"));
       if (pct === 100) hanamaruOn(mark);
     }
     if (moreDue) return;
