@@ -81,7 +81,9 @@ def kanji_review(limit: int = 50):
         if e:
             cards.append({"id": r["id"], "kanji": e["kanji"], "meanings": e["meanings"],
                           "cue": cue(e["kanji"], e["meanings"][:3]), "on": e["on"],
-                          "kun": e["kun"], "examples": e["examples"][:2], "strokes": kanji.strokes(e["kanji"])})
+                          "kun": e["kun"], "examples": e["examples"][:2], "strokes": kanji.strokes(e["kanji"]),
+                          "level": e.get("group") if str(e.get("group", "")).startswith("N") else None,
+                          "after": srs.intervals(r["fsrs"])})
     return {"cards": cards, "due_count": count, "next_due": next_due}
 
 

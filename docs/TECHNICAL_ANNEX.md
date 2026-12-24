@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.55 |
+| **Document version** | 1.56 |
 | **Document date** | 18 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -76,6 +76,7 @@
 | 1.53 | 2026-12-23 | Project maintainer | A job the learner stops no longer counts toward the daily allowances (Article 10, *Plans and daily allowances*): a whiteboard stopped during its fix-up round, or a story stopped after one of its calls, used up a board and a Sensei reply, or a story call, with nothing shown. `disconnect.unless_gone` watches the job's usage records (`usage.start_job`) and, when the page stops waiting, marks them unfinished (`usage.stopped`); their tokens still count toward the token allowance. A stopped chat or Talk reply never counted, as it never finished. |
 | 1.54 | 2026-12-23 | Project maintainer | More movement in the theme (Article 3.8, *Motion*): night and daylight spread from the switch like ink (View Transitions); a right pick in a quiz, a mock test or a reading or listening question is sealed 良, a wrong one shakes and the right one glows; today's plan draws the tick of a step just done in ink and stamps 済 when it's all done; a finished lesson carries a 済 seal, stamped the first time it's shown; a level finished fills to its full moon, with a halo and falling petals, before the next level's moon rises; a saved word flies into the Notebook; the badge of cards due nods when its number changes. |
 | 1.55 | 2026-12-24 | Project maintainer | A third set of movement (Article 3.8, *Motion*): quiz and mock-test scores drawn as an ensō with a 良 or 合格 seal; a grammar card's right answer drops into the sentence's gap; ripples spread from a play button while it plays (`speak()` now says when the voice stops); a story's new words are marked as with a highlighter; Sensei's newest words come out of a soft blur; kana just studied light up on the chart like lanterns; the Notebook's tabs turn like pages; the streak hangs from a paper lantern that swings and glows when it grows; a review session opens with its cards dealt. A new test fails when two of the page's parts define the same name (the whiteboard's `inkIn` had replaced the chat's). |
+| 1.56 | 2026-12-24 | Project maintainer | Practice redesigned as drawn on the design canvas (Article 3.8, *Practice*): a Practice page (`#study`, the sidebar's Practice) with the cards due now by part, a pile, a 20-card session or one part, the week ahead as seven bars, two ready-made quizzes, the last mock score in a ring, and this week's misses to go over; Practice, Review, Quiz and Mock tests as four tabs; the review session's marks (one per card: right, to see again, this one, to come), its settings folded behind a sliders button, the card on a pile with its kind and level, and the grade buttons under it saying when the card comes back ("Good · in 4 days", `srs.intervals()`); the quiz set up in three steps (what, which kinds, how many) beside a summary, its result remembering what it was on (`quiz_sessions.about`). New endpoint `GET /api/practice` (`app/practice_api.py`); `tests/test_practice.py`. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -608,6 +609,7 @@ Each router follows the same pattern: Pydantic request models with explicit limi
 | `quiz_api` | `/api/quiz` | Quiz options, generation, results, adding missed items | Up to 40 questions; 8 types; kanji source `studied` or level groups. |
 | `mock_api` | `/api/mock` | Overview, start (builds and stores a test), submit once, review | Submitting twice returns `409`; unanswered questions count as missed. |
 | `plan_api` | `/api/plan` | Today's checklist and plan streak | Steps tick themselves from today's activity (Article 4.5). |
+| `practice_api` | `/api/practice` | The Practice page: cards due per part, the week ahead, this week's misses, the last mock test | Read-only, except that it starts the day's new recall and sentence cards as the Review page does; the week's days follow the browser's time zone (`tz`, minutes as from `Date.getTimezoneOffset()`). |
 | `progress_api` | `/api/progress` | 30 days of activity, quiz trends, per-level meters | Read-only aggregation. |
 | `story_api` | `/api/story` | Story status, writing, reading, answers, words, deletion, writer choice | Unlocks at 25 saved words; writer choice is local-only. |
 | `pitch_api` | `/api/pitch` | Pitch sets (word pairs, lesson examples), recording analysis | Requires VOICEVOX (`503` otherwise); stores best scores. |
@@ -667,21 +669,21 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 
 | File | Lines | Role |
 |---|---|---|
-| `app/static/index.html` | 383 | Shell: top bar (with the website's account slot), 25 `<section class="view">` containers, footer; loads the fonts (`static/fonts/fonts.css`) and the script's 13 parts, in order |
-| `app/static/js/base.js` | 693 | Part 1 of 13: helpers (`el`, `api`, `prefs`, icons), motion (`anim`, `rise`, `unfold`, `stampSeal`, `hanamaruOn`, `petalsOn`…), speech and the microphone |
+| `app/static/index.html` | 391 | Shell: top bar (with the website's account slot), 26 `<section class="view">` containers, footer; loads the fonts (`static/fonts/fonts.css`) and the script's 13 parts, in order |
+| `app/static/js/base.js` | 712 | Part 1 of 13: helpers (`el`, `api`, `prefs`, icons, `pageHead`, `waitText`), motion (`anim`, `rise`, `unfold`, `stampSeal`, `hanamaruOn`, `petalsOn`…), speech and the microphone |
 | `app/static/js/shell.js` | 207 | Part 2 of 13: routing helpers, sections and their menus, the night and daylight switch |
 | `app/static/js/home.js` | 561 | Part 3 of 13: the home page, progress, today's plan, backups, the progress dashboard |
 | `app/static/js/kana.js` | 375 | Part 4 of 13: learning kana and the kana chart |
-| `app/static/js/review.js` | 741 | Part 5 of 13: the Review tab |
+| `app/static/js/review.js` | 937 | Part 5 of 13: the Practice page and the Review tab |
 | `app/static/js/practice.js` | 1,437 | Part 6 of 13: practice, lessons, reading, listening, retried questions, stories, pitch shadowing |
 | `app/static/js/words.js` | 679 | Part 7 of 13: the JLPT word lists and kanji |
-| `app/static/js/tests.js` | 654 | Part 8 of 13: mock tests and the quiz |
+| `app/static/js/tests.js` | 811 | Part 8 of 13: mock tests, and the quiz with its ready-made choices |
 | `app/static/js/notebook.js` | 195 | Part 9 of 13: the Notebook |
 | `app/static/js/sensei.js` | 1,103 | Part 10 of 13: the chat with Sensei (and its reading aloud) and talk mode |
 | `app/static/js/board.js` | 1,068 | Part 11 of 13: Sensei's whiteboard |
 | `app/static/js/account.js` | 775 | Part 12 of 13: about you, the welcome page, legal pages, credits, sign-in, account and plans |
-| `app/static/js/boot.js` | 72 | Part 13 of 13: the table of views (`views`), and starting the page (`boot`) |
-| `app/static/style.css` | 1,895 | "Quiet study room" theme, night (night, wisteria, seal red, moonlight) and daylight (washi paper, ink, deeper wisteria and seal red, gold moon, `:root[data-theme="daylight"]`), colour tokens on `:root`; contrast ratios documented in comments |
+| `app/static/js/boot.js` | 73 | Part 13 of 13: the table of views (`views`), and starting the page (`boot`) |
+| `app/static/style.css` | 2,079 | "Quiet study room" theme, night (night, wisteria, seal red, moonlight) and daylight (washi paper, ink, deeper wisteria and seal red, gold moon, `:root[data-theme="daylight"]`), colour tokens on `:root`; contrast ratios documented in comments |
 | `app/static/logo.svg` | 21 | Crescent-and-star logo, also the favicon |
 | `app/static/manifest.webmanifest` | 27 | Installing as an app (v1.21): name, colours, icons, shortcuts |
 | `app/static/sw.js` | 37 | Service worker (v1.21): the offline page for page loads that fail; nothing else |
@@ -689,7 +691,9 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 | `app/static/icons/` | — | `icon-192.png`, `icon-512.png`, `maskable-512.png`, `apple-touch-icon.png` (180), from `docs/tools/make_icons.py` |
 | `app/static/pages.css` | 197 | The public kanji, word and grammar pages (v1.19): the same colour tokens, night and daylight (v1.40), no web fonts |
 
-**Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (25 views: home, tutor, talk, board, learn, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits, welcome, privacy, terms, signin, account, about; `account` exists on the website only). On the website, `renderTutor` and `renderTalk` first send a learner who hasn't answered the questionnaire to `#about/tutor` or `#about/talk` (`askAboutYouFirst`); the 👤 button in Sensei's header opens `#about` in both editions. The top bar keeps its links in one row from 1,081 px and uses two rows below (since v1.6; before, the links on the right could spill into the menu at medium widths). Errors in a view are caught by `showError`.
+**Routing.** `route()` reads `location.hash` (`#view/arg`), runs registered clean-up callbacks (`onCleanup`), shows the matching section and calls the view's async render function from the `views` table (26 views: home, tutor, talk, board, learn, study, review, practice, notebook, lessons, quiz, mock, kanji, words, reading, listening, missed, story, pitch, credits, welcome, privacy, terms, signin, account, about; `account` exists on the website only). On the website, `renderTutor` and `renderTalk` first send a learner who hasn't answered the questionnaire to `#about/tutor` or `#about/talk` (`askAboutYouFirst`); the 👤 button in Sensei's header opens `#about` in both editions. The top bar keeps its links in one row from 1,081 px and uses two rows below (since v1.6; before, the links on the right could spill into the menu at medium widths). Errors in a view are caught by `showError`.
+
+**Practice (v1.56).** Built as drawn on the design canvas. The sidebar's Practice opens `#study` (`renderStudy`, `review.js`), the first of four tabs (Practice, Review, Quiz, Mock tests; `practice` stays the kana drill under Learn). It shows from `GET /api/practice` the cards due now and in each part (kana, words, sentences, corrections, kanji) with one of them on top of a small pile, a button for a session of the Review page's size (or every card) and one to review a single part (setting `review.what`), the week ahead as seven bars (today's holding what is already waiting) and what comes due in the next 24 hours, two ready-made quizzes from `quizPresets()` (the last three lessons studied, everything studied at the learner's level; a third, the saved words, on the quiz page) that start as soon as the quiz page opens (`quizLaunch`), the last mock test's score in a ring with a button that opens that level's test (`mockLaunch`), and the misses of the last seven days, unfolded with their answers by "Go over them" (nothing graded). The Review page in focus mode keeps its settings behind a sliders button (Esc closes them first), shows "Card 8 of 20", the right answers and those to see again, and a mark per card of the session (a bar beyond 40), lays the card on a pile with its kind and level, and puts the grade buttons under the card, each saying when the card comes back (`after`, from `srs.intervals()`: the same scheduler without its random spread, so a long interval can differ by a day), with "or Enter" on Good where Enter grades Good; "Hear it again" joins "Stop reviewing this word" under the card once the answer is out. The quiz is set up in three steps (what to practise, kinds of question in three groups, how many: 10, 15, 20 or 30) beside a summary of the quiz with its estimated time and the last result, which now says what it was on (`about`, stored in `quiz_sessions`).
 
 **Motion (v1.51).** Movement uses the browser's Web Animations (`element.animate`) through a few helpers in `base.js`, with no library: only opacity and transforms (and the height of a box that unfolds or folds away), 120–340 ms with one easing (`cubic-bezier(.2,.7,.2,1)`), played once; only waiting (the ink wash that replaced spinners, Sensei's brush stroke) repeats. `motionOK()` reads `prefers-reduced-motion` each time: with reduced motion asked for, things fade in place in about 160 ms, nothing slides, counts show their number at once and no petals fall. Where it is used: `route()` fades a newly opened page up and moves the sidebar's highlight (`.side-ink`, a CSS transition); Review's `revealWith()` unfolds an answer, `slideAway()` sends an answered card left (Again or a wrong kana) or right before the next one `rise()`s, unless the answer was undone meanwhile; `stampSeal()` sets a 良 seal at the corner of a right typed answer; `.answer.bad` shakes; the end of a session counts up (`countUp()`), lets eight petals fall (`petalsOn()`) and, with every card right, draws a hanamaru (`hanamaruOn()`: a spiral and a ring of petals worked out as one SVG path, drawn by its stroke); Today's moon waxes from the phase last shown in this browser (the `moon.seen` preference) and the week and counts animate the first time Today is shown after the page loads; Sensei's waiting bubble is `writingMark()` and a new reply's corrections `unfold()`; the Notebook's remove buttons `foldAway()` their row. The page change uses Web Animations rather than the View Transitions API because a page draws after its data arrives, so a transition would capture it empty. Since v1.54, in the same spirit: the night and daylight switch is the one View Transition (`document.startViewTransition`), the new theme revealed by a circle growing from the switch (`clip-path` on `::view-transition-new(root)`; at once with reduced motion or without the API); choices (`.quiz-choices > button.quiz-choice`, in the quiz, mock tests, reading and listening) are marked by CSS alone, a right pick with a 良 seal (`::after`, when no choice of that question is `.bad`, through `:has()`), a wrong one shaking and the right one glowing; `stamp()` presses a seal down (also `stampSeal()`'s), and `sealMark()` makes a small 済 seal for a finished lesson's card and for today's plan when it's all done, stamped when `newSince()` (a list kept in a preference, per day for the plan) says it is new since this browser last showed it, never the first time it looks; a plan step just done has its tick drawn in ink (`.plan-check.fresh`, the check's `pathLength` 1 and a stroke-dash animation); when the level shown has moved on because a level was finished since the moon was last shown, `showLevel()` first fills that level's moon (`drawMoon()`), spreads a halo from it and lets twelve petals fall on Today (`fullMoon()`), then the next level's moon rises 2.4 seconds later (`moonFilling` makes a second `showLevel()` meanwhile wait); a word saved from the word popup flies along an arc into the Notebook link, which nods (`flyToNotebook()`); `updateBadge()` makes the badge of cards due nod when its number changes, not when it first appears. Since v1.55: `ensoScore()` draws a quiz's or a mock test's score as an ensō (円相), the circle a calligrapher paints in one stroke, as far round as the score, the number counting up inside, with a 良 seal for a quiz at 80% or more and 合格 for a mock test passed (the quiz's moon and score line give way to it); on a grammar card answered right, `dropIntoGap()` sends the answer from its box into the sentence's "（　）" along an arc, and the gap closes around it; `speak()` and `browserSpeak()` now give a promise settled when the voice stops, and `ripplesWhile()` spreads rings from the play button meanwhile (every `speakButton()` and a listening card's Play; pressed again, the rings go on for the new sound); a story's new words are marked one after another by a highlighter (their background swept in, at most twelve); in the chat, `inkWords()` wraps the newest pieces of a streamed reply (those under 0.52 s old) so they come out of a blur, each piece keeping its place in the fade when the bubble is drawn again (a negative animation delay); kana studied since the chart was last shown (`newSince`, `kana.studied.<script>`) light up in moonlight one after another, about two seconds for any number; the Notebook's tabs turn the page (`turnPage()`, a `rotateY` out and in, its side by the tabs' order); the streak hangs from a paper lantern (提灯, in `index.html`) that swings from its cord and glows when the streak has grown since Today was last shown (`streak.seen`); and a review session's first card lands on three dealt cards (`dealIn()`, once a session, not after an undo or a change of what is reviewed).
 
@@ -1313,7 +1317,7 @@ All primary keys below are `INTEGER PRIMARY KEY AUTOINCREMENT` unless stated oth
 |---|---|---|
 | `settings` | `key` TEXT PK, `value` TEXT NN | Per-learner key/value store: `llm.provider`, `llm.model`, `tts.speaker`, `tts.speed`, `story.writer`, `plan_days` (JSON list of dates) |
 | `lesson_progress` | `lesson_id` TEXT PK, `status` TEXT NN, `updated_at` REAL NN | CHECK `status IN ('started','done')` |
-| `quiz_sessions` | `id` PK, `created_at` REAL, `total` INTEGER, `correct` INTEGER, `by_type` TEXT | All NN; `by_type` JSON `{"reading": [correct, total], …}` |
+| `quiz_sessions` | `id` PK, `created_at` REAL, `total` INTEGER, `correct` INTEGER, `by_type` TEXT, `about` TEXT | All NN except `about`; `by_type` JSON `{"reading": [correct, total], …}`; `about` what the quiz was on, in words ("N5 lessons 4 to 6", v1.56) |
 | `reading_results` | `id` PK, `passage_id` TEXT, `correct` INTEGER, `total` INTEGER, `elapsed_ms` INTEGER NULL, `created_at` REAL | One row per attempt |
 | `listening_results` | `id` PK, `item_id` TEXT, `correct` INTEGER, `plays` INTEGER NN DEFAULT 1, `created_at` REAL | One row per attempt |
 | `question_attempts` | `id` PK, `kind` TEXT, `ref` TEXT, `question` INTEGER, `correct` INTEGER, `source` TEXT, `created_at` REAL | CHECK `kind IN ('reading','listening')`, `source IN ('practice','mock','retry')`; index (`kind`, `ref`, `question`) |
@@ -1470,7 +1474,7 @@ sequenceDiagram
 
 ### 6.3 Endpoint summary
 
-The following tables list all 123 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
+The following tables list all 124 API routes, grouped by domain. "Website" gives the access rule in the website edition; in the local edition every route is open.
 
 *Table 28 — Platform, credits and Sensei (`app/edition.py`, `app/credits_api.py`, `app/chat_api.py`, `app/board_api.py`).*
 
@@ -1524,7 +1528,7 @@ The following tables list all 123 API routes, grouped by domain. "Website" gives
 | GET | `/api/mistakes` | `list_mistakes` | Sensei's corrections with status, card id and whether paused | Session |
 | DELETE | `/api/mistakes/{mistake_id}` | `delete_mistake` | Delete correction and its card | Session |
 | PATCH | `/api/mistakes/{mistake_id}` | `edit_mistake` | Change Sensei's version and note `{correct, note}`; `422` if it is what was written | Session |
-| GET | `/api/deck/review?limit=50&only=&level=` | `deck_review` | Due word (both ways) and correction cards, not paused, the likeliest to be remembered first; `only=words\|mistakes\|sentences`, `level=N5`…`N1` (words of that level); starts today's recall cards (none during a backlog) | Session |
+| GET | `/api/deck/review?limit=50&only=&level=` | `deck_review` | Due word (both ways) and correction cards, not paused, the likeliest to be remembered first; `only=words\|mistakes\|sentences`, `level=N5`…`N1` (words of that level); starts today's recall cards (none during a backlog); each card's `after` gives the seconds until it would be due after each grade (v1.56) | Session |
 | POST | `/api/deck/check-reading` | `check_reading` | Compare a typed answer `{reading, answer, word?}` with a word: by sound in romaji or kana, or as written | Session |
 | POST | `/api/deck/check-correction` | `check_correction` | Compare the learner's fix `{card_id, answer}` with Sensei's, or what they heard on a listening card with the sentence: `verdict` and `diff` | Session |
 | POST | `/api/deck/check-blank` | `check_blank` | A grammar card's typed part `{card_id, answer}`: `{correct, fits, answer}` | Session |
@@ -1577,7 +1581,7 @@ The following tables list all 123 API routes, grouped by domain. "Website" gives
 | GET | `/api/missed` | `list_missed` | Questions whose latest answer was wrong | Session |
 | POST | `/api/missed/reading/{passage_id}/{index}` | `answer_reading` | Retry one reading question | Session |
 
-*Table 32 — Quizzes, mock tests, plan and progress (`quiz_api`, `mock_api`, `plan_api`, `progress_api`).*
+*Table 32 — Quizzes, mock tests, plan, practice and progress (`quiz_api`, `mock_api`, `plan_api`, `practice_api`, `progress_api`).*
 
 | Method | Path | Handler | Purpose | Website |
 |---|---|---|---|---|
@@ -1590,6 +1594,7 @@ The following tables list all 123 API routes, grouped by domain. "Website" gives
 | POST | `/api/mock/{test_id}/submit` | `submit` | Score once `{answers, elapsed_ms}` | Session |
 | GET | `/api/mock/{test_id}` | `review` | A finished test with its report | Session |
 | GET | `/api/plan` | `get_plan` | Today's plan (also records completed days) | Session |
+| GET | `/api/practice` | `overview` | The Practice page `?tz=` (minutes): due per part, seven days ahead, misses of the last seven days | Session |
 | GET | `/api/progress` | `progress` | Dashboard data | Session |
 
 *Table 33 — Stories, pitch, speech, voices and backups (`story_api`, `pitch_api`, `speech_api`, `tts_api`, `backup_api`).*
@@ -2213,9 +2218,9 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** 33 test files under `tests/` (331 tests, all passing at v1.55), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
+**Automated tests.** 34 test files under `tests/` (337 tests, all passing at v1.56), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (331 in 33 files, all passing at v1.55).*
+*Table 48 — Automated tests (337 in 34 files, all passing at v1.56).*
 
 | File | Tests | Verifies |
 |---|---|---|
@@ -2237,6 +2242,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 | `tests/test_mailer.py` | 7 | Sign-in email through Resend: retries and refusals |
 | `tests/test_logs.py` | 10 | JSON logs and error tracking: grouping, daily alerts, 30-day retention |
 | `tests/test_pages.py` | 19 | Public kanji, word and grammar pages, sitemap and robots.txt |
+| `tests/test_practice.py` | 6 | The Practice page: cards due per part and the week ahead, this week's misses each once and the latest first, the grade buttons' waits (a preview that changes nothing), what a quiz was on |
 | `tests/test_install.py` | 5 | Manifest, icons, service worker, offline page |
 | `tests/test_kana_writing.py` | 5 | Kana stroke order from KanjiVG, and kanji too for the whiteboard |
 | `tests/test_english_voice.py` | 4 | Sensei's English voice with a stand-in model: made once and cached, the learner's voice and speed, Japanese words in romaji, the browser's voice without the files |
@@ -2590,7 +2596,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── pages.py                        public kanji, word and grammar pages, sitemap, robots.txt
 │   ├── health_api.py                   /api/health
 │   └── static/            index.html, js/ (the script, 13 parts), style.css, pages.css, logo.svg, manifest.webmanifest, sw.js, offline.html, icons/
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_pages.py, test_install.py, test_annex.py, test_board.py, test_page.py, test_kana_writing.py, test_corrections.py, test_talk.py; support.py; boards.json (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_pages.py, test_install.py, test_annex.py, test_board.py, test_page.py, test_practice.py, test_kana_writing.py, test_corrections.py, test_talk.py; support.py; boards.json (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

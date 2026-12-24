@@ -137,7 +137,8 @@ CREATE TABLE IF NOT EXISTS quiz_sessions (
     created_at  REAL    NOT NULL,
     total       INTEGER NOT NULL,
     correct     INTEGER NOT NULL,
-    by_type     TEXT    NOT NULL    -- JSON: {"reading": [correct, total], ...}
+    by_type     TEXT    NOT NULL,   -- JSON: {"reading": [correct, total], ...}
+    about       TEXT                -- what it was on, in words: "N5 lessons 4 to 6"
 );
 
 CREATE TABLE IF NOT EXISTS lesson_progress (
@@ -243,6 +244,7 @@ MIGRATIONS = [
     ("deck_reviews", "before", "TEXT"),
     ("kanji_reviews", "before", "TEXT"),
     ("deck_cards", "suspended", "INTEGER NOT NULL DEFAULT 0"),  # a word or correction paused by the learner
+    ("quiz_sessions", "about", "TEXT"),  # what the quiz was on, in words: "N5 lessons 4 to 6"
 ]
 
 

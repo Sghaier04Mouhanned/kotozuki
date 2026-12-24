@@ -11,6 +11,7 @@ const views = {
   progress: renderProgressPage,
   tutor: renderTutor,
   learn: renderLearn,
+  study: renderStudy,
   review: renderReview,
   practice: renderPractice,
   notebook: renderNotebook,

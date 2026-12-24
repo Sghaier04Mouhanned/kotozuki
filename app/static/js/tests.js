@@ -16,13 +16,6 @@ const MOCK_GROUPS = {
 };
 const MOCK_GROUP_ORDER = ["kanji_reading", "spelling", "meaning", "grammar", "particle"];
 
-// The Practice quiz / Mock test switch at the top of both pages.
-function quizTabs(active) {
-  return el("div", { class: "segmented" },
-    el("a", { class: active === "quiz" ? "active" : "", href: "#quiz" }, "Practice quiz"),
-    el("a", { class: active === "mock" ? "active" : "", href: "#mock" }, "Mock test"));
-}
-
 function mmss(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -39,10 +32,8 @@ async function renderMock() {
   const data = await api.get("/api/mock");
   const pill = h => el("span", { class: `status-pill ${h.passed ? "done" : "started"}` }, h.passed ? "Pass" : "Not yet");
   body.replaceChildren(
-    el("div", { class: "panel-head" }, quizTabs("mock"),
-      el("span", { class: "muted" }, "Timed, scored like the JLPT")),
+    pageHead("模試", "Mock tests", "A JLPT-style test at about half the real length: vocabulary, grammar and reading against the clock, then listening that plays once."),
     el("p", { class: "muted" },
-      "A JLPT-style test at about half the real length: vocabulary, grammar and reading against the clock, then listening that plays once. ",
       "You get a score per section, scaled to the JLPT's points and compared with the real pass marks. The real test equates scores across sittings, so treat yours as an estimate."),
     el("div", { class: "lesson-grid mock-grid" }, data.levels.map(l =>
       el("div", { class: "lesson-card mock-card" },
@@ -55,7 +46,7 @@ async function renderMock() {
         el("div", { class: "goal muted" }, l.fresh_tests
           ? `Unseen passages, listening and grammar for ${l.fresh_tests} more test${l.fresh_tests > 1 ? "s" : ""}`
           : "You've seen all of this level's passages, listening and grammar; the least-seen come back first"),
-        el("button", { class: "btn btn-primary", type: "button", onclick: e => startMock(body, l.level, e.currentTarget) },
+        el("button", { class: "btn btn-primary", type: "button", "data-level": l.level, onclick: e => startMock(body, l.level, e.currentTarget) },
           el("span", { class: "arrow" }, `Start ${l.level} test`))))),
     data.history.length ? el("div", { class: "lesson-section" },
       el("h3", {}, "Your results"),
@@ -67,6 +58,10 @@ async function renderMock() {
             el("div", { class: "list-sub" }, new Date(h.finished_at * 1000).toLocaleString())),
           pill(h))))) : "",
   );
+  // Opened from the Practice page's "Take the N5 test again": straight to that test's first part.
+  const launch = mockLaunch && body.querySelector(`[data-level="${mockLaunch}"]`);
+  mockLaunch = null;
+  if (launch) startMock(body, launch.dataset.level, launch);
 }
 
 async function startMock(body, level, button) {
@@ -424,111 +419,273 @@ const QUIZ_TYPES = {
   kanji_word: ["漢字語の読み", "Kanji word reading"],
 };
 const KANJI_QUIZ_TYPES = ["kanji_meaning", "kanji_pick", "kanji_word"];
+// The kinds of question in three groups, with the names the set-up page uses for them.
+const QUIZ_GROUPS = [
+  ["Words", [["reading", "Readings"], ["writing", "Spelling"], ["meaning", "Meanings"]]],
+  ["Grammar", [["particle", "Particles"], ["listening", "Listening"]]],
+  ["Kanji", [["kanji_meaning", "Meaning of a kanji"], ["kanji_pick", "Pick the kanji"], ["kanji_word", "Read a kanji word"]]],
+];
+const QUIZ_COUNTS = [10, 15, 20, 30];
+const QUIZ_SECONDS = 24;  // a question, on average: 15 questions take about 6 minutes
+const KANJI_SOURCES = { studied: "your kanji", N5: "the N5 list", N4: "the N4 list", N3: "the N3 list", N2: "the N2 list",
+  N1: "the N1 list", lessons: "your lessons" };
+
+// A ready-made quiz, or the level of a mock test, to start as soon as its page opens (from the Practice page).
+let quizLaunch = null;
+let mockLaunch = null;
+
+// "lessons 4 to 6", "lesson 2", "lessons 1, 3 and 5"; with the level in front when asked ("N5 lessons 4 to 6").
+function lessonRange(list, withLevel = false) {
+  if (!list.length) return "no lessons";
+  const levels = [...new Set(list.map(l => l.level))];
+  if (levels.length > 1) return `${list.length} lessons`;
+  const nums = list.map(l => l.number).sort((a, b) => a - b);
+  const run = nums.every((n, i) => !i || n === nums[i - 1] + 1);
+  const words = nums.length === 1 ? `lesson ${nums[0]}`
+    : run && nums.length > 2 ? `lessons ${nums[0]} to ${nums.at(-1)}`
+    : nums.length <= 4 ? `lessons ${nums.slice(0, -1).join(", ")} and ${nums.at(-1)}`
+    : `${nums.length} lessons`;
+  return withLevel ? `${levels[0]} ${words}` : words;
+}
+
+const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
+
+// The quizzes offered ready-made: the last three lessons studied, everything studied at the learner's
+// level, and the saved words.
+function quizPresets(opts) {
+  const studied = opts.lessons.filter(l => l.status !== "new");
+  const level = learnerLevel(opts.lessons);
+  const recent = studied.slice(-3);
+  const ofLevel = studied.filter(l => l.level === level);
+  const presets = [];
+  if (recent.length) {
+    presets.push({ key: "recent", title: ["Your last lesson", "Your last two lessons", "Your last three lessons"][recent.length - 1],
+      sub: capital(lessonRange(recent)), lessons: recent.map(l => l.id), include_saved: false, count: 15 });
+  }
+  if (ofLevel.length && ofLevel.map(l => l.id).join() !== recent.map(l => l.id).join()) {
+    presets.push({ key: "level", title: `All of ${level} so far`, sub: capital(lessonRange(ofLevel)),
+      lessons: ofLevel.map(l => l.id), include_saved: false, count: 20 });
+  }
+  if (opts.saved_words) {
+    presets.push({ key: "saved", title: "My saved words", sub: `${opts.saved_words} word${opts.saved_words === 1 ? "" : "s"} you saved`,
+      lessons: [], include_saved: true, count: 15 });
+  }
+  return presets;
+}
 
 async function renderQuiz() {
   const body = $("#quiz-body");
   const opts = await api.get("/api/quiz/options");
+  body.classList.add("bare");  // the set-up sits on the page; the questions on their panel
+  const presets = quizPresets(opts);
+  const byId = Object.fromEntries(opts.lessons.map(l => [l.id, l]));
   const saved = prefs.get("quiz", null);
-  const studied = opts.lessons.filter(l => l.status !== "new").map(l => l.id);
-  const settings = saved || {
-    lessons: studied.length ? studied : opts.lessons.slice(0, 2).map(l => l.id),
-    include_saved: true, count: 10, types: Object.keys(QUIZ_TYPES),
+  const settings = {
+    source: presets[0]?.key || "custom", lessons: opts.lessons.slice(0, 2).map(l => l.id), include_saved: false, count: 15,
+    types: QUIZ_GROUPS.flatMap(([, kinds]) => kinds.map(([t]) => t)).filter(t => t !== "listening"),
+    ...(saved || {}),
   };
-  // Settings saved before kanji questions existed: switch them on once.
-  if (!settings.typesVersion) {
+  if (saved && !saved.source) settings.source = "custom";  // settings saved before the ready-made quizzes
+  if (!settings.typesVersion) {  // settings saved before kanji questions existed: switch them on once
     settings.types = [...new Set([...settings.types, ...KANJI_QUIZ_TYPES])];
     settings.typesVersion = 2;
   }
   settings.kanji_source ||= opts.studied_kanji >= 4 ? "studied" : "N5";
-  const typeEntries = Object.entries(QUIZ_TYPES).filter(([t]) => opts.kanji_available || !KANJI_QUIZ_TYPES.includes(t));
+  if (!QUIZ_COUNTS.includes(settings.count)) settings.count = 15;
+  const launch = quizLaunch;
+  quizLaunch = null;
+  if (launch) Object.assign(settings, { source: launch.key, lessons: launch.lessons, include_saved: launch.include_saved, count: launch.count });
+  const preset = () => presets.find(p => p.key === settings.source);
+  if (settings.source !== "custom" && !preset()) settings.source = "custom";  // e.g. the saved words, all removed since
+  // A ready-made quiz follows the learner: "your last three lessons" are the three studied last, today.
+  const lessonsNow = () => preset() ? preset().lessons : settings.lessons.filter(id => byId[id]);
+  const savedNow = () => preset() ? preset().include_saved || (settings.source !== "saved" && settings.include_saved && opts.saved_words > 0)
+    : settings.include_saved && opts.saved_words > 0;
 
+  // ----- 1. what to practise: a ready-made choice, or lessons picked one by one -----
+  const sourceButtons = presets.map(p => el("button", { type: "button", class: "quiz-source",
+    onclick: () => { settings.source = p.key; settings.count = p.count; refresh(); } },
+    el("b", {}, p.title.replace(/^Your /, "").replace(/^./, c => c.toUpperCase())), el("span", { class: "muted" }, p.sub)));
   const chip = (value, label, checked) =>
     el("label", { class: "chip" }, el("input", { type: "checkbox", value, checked }), label);
-  const checked = chips => chips.map(c => c.querySelector("input")).filter(i => i.checked).map(i => i.value);
   const lessonChips = opts.lessons.map(l =>
-    chip(l.id, `${l.number}. ${l.title}${l.status === "done" ? " ✓" : ""}`, settings.lessons.includes(l.id)));
-  // One level's lessons at a time; lessonChips keeps the flat list start() reads, so ticks on
-  // other levels still count. Each tab shows how many of its lessons are ticked.
+    chip(l.id, `${l.number}. ${l.title}${l.status === "done" ? " ✓" : ""}`, lessonsNow().includes(l.id)));
+  // One level's lessons at a time; lessonChips keeps the flat list, so ticks on other levels still count.
   const lessonLevels = [...new Set(opts.lessons.map(l => l.level))];
   let pickLevel = shownLevel.quiz ||= learnerLevel(opts.lessons);
   const chipsOf = level => lessonChips.filter((_, i) => opts.lessons[i].level === level);
+  const ticked = () => lessonChips.map(c => c.querySelector("input")).filter(i => i.checked).map(i => i.value);
   const lessonGroup = el("div", { class: "chips" });
   const lessonTabs = el("div", { class: "segmented level-tabs", role: "group", "aria-label": "JLPT level" });
   const showLessons = () => {
     lessonGroup.replaceChildren(...chipsOf(pickLevel));
     lessonTabs.replaceChildren(...lessonLevels.map(level => {
-      const ticked = checked(chipsOf(level)).length;
+      const n = chipsOf(level).filter(c => c.querySelector("input").checked).length;
       return el("button", { type: "button", class: level === pickLevel ? "active" : "", "aria-pressed": String(level === pickLevel),
         onclick: () => { pickLevel = shownLevel.quiz = level; showLessons(); } },
-        level, ticked ? el("span", { class: "tab-count" }, ticked) : "");
+        level, n ? el("span", { class: "tab-count" }, n) : "");
     }));
   };
-  const tickAll = on => { chipsOf(pickLevel).forEach(c => { c.querySelector("input").checked = on; }); showLessons(); };
-  lessonChips.forEach(c => c.querySelector("input").addEventListener("change", showLessons));
-  const typeChips = typeEntries.map(([t, [jp, en]]) =>
-    chip(t, el("span", {}, el("span", { lang: "ja" }, jp), ` ${en}`), settings.types.includes(t)));
-  const kanjiSources = [["studied", `My kanji (${opts.studied_kanji})`], ["N5", "N5 list"], ["N4", "N4 list"], ["N3", "N3 list"], ["N2", "N2 list"], ["N1", "N1 list"], ["lessons", "From lessons"]];
-  const kanjiSource = el("div", { class: "segmented" }, kanjiSources.map(([value, label]) =>
-    el("button", { type: "button", class: value === settings.kanji_source ? "active" : "",
+  // Picking lessons by hand makes it a quiz of those lessons.
+  const toCustom = () => {
+    if (settings.source !== "custom") settings.include_saved = savedNow() && settings.source !== "saved";
+    settings.source = "custom";
+    settings.lessons = ticked();
+  };
+  const tickAll = on => { chipsOf(pickLevel).forEach(c => { c.querySelector("input").checked = on; }); toCustom(); showLessons(); refresh(); };
+  lessonChips.forEach(c => c.querySelector("input").addEventListener("change", () => { toCustom(); showLessons(); refresh(); }));
+  const picker = el("div", { class: "quiz-picker", hidden: true },
+    el("div", { class: "field-label" }, "Lessons",
+      el("span", { class: "field-tools" }, lessonTabs,
+        el("button", { class: "btn btn-ghost", type: "button", onclick: () => tickAll(true) }, "All"),
+        el("button", { class: "btn btn-ghost", type: "button", onclick: () => tickAll(false) }, "None"))),
+    lessonGroup);
+  const chosenLine = el("span", {});
+  const changeLessons = el("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false",
+    onclick: () => {
+      picker.hidden = !picker.hidden;
+      changeLessons.setAttribute("aria-expanded", String(!picker.hidden));
+      changeLessons.textContent = picker.hidden ? "Change lessons" : "Done";
+      if (!picker.hidden) { showLessons(); unfold(picker); }
+    } }, "Change lessons");
+
+  // ----- 2. kinds of question -----
+  const groups = QUIZ_GROUPS.filter(([name]) => name !== "Kanji" || opts.kanji_available);
+  const kindButtons = [];
+  const kanjiPick = el("div", { class: "segmented quiz-kanji-source", hidden: true },
+    Object.entries(KANJI_SOURCES).map(([value, label]) => el("button", { type: "button", "data-value": value,
       disabled: value === "studied" && !opts.studied_kanji,
-      onclick: e => { settings.kanji_source = value; kanjiSource.querySelectorAll("button").forEach(b => b.classList.toggle("active", b === e.currentTarget)); } },
-      label)));
-  const savedBox = el("input", { type: "checkbox", checked: settings.include_saved && opts.saved_words > 0,
-    disabled: !opts.saved_words });
-  const count = el("div", { class: "segmented" }, [10, 20].map(n =>
-    el("button", { type: "button", "data-n": n, class: n === settings.count ? "active" : "",
-      onclick: e => { settings.count = n; count.querySelectorAll("button").forEach(b => b.classList.toggle("active", b === e.currentTarget)); } },
-      `${n} questions`)));
-  const error = el("p", { class: "feedback bad" });
-  showLessons();
+      onclick: () => { settings.kanji_source = value; refresh(); } },
+      value === "studied" ? `My kanji (${opts.studied_kanji})` : value === "lessons" ? "From lessons" : `${value} list`)));
+  const kanjiLink = el("button", { class: "btn btn-ghost quiz-which", type: "button", "aria-expanded": "false",
+    onclick: () => {
+      kanjiPick.hidden = !kanjiPick.hidden;
+      kanjiLink.setAttribute("aria-expanded", String(!kanjiPick.hidden));
+      if (!kanjiPick.hidden) unfold(kanjiPick);
+    } });
+  const kindRows = groups.map(([name, kinds]) => el("div", { class: "quiz-kind-row" },
+    el("span", { class: "quiz-kind-group" }, name),
+    kinds.map(([t, label]) => {
+      const b = el("button", { type: "button", class: "quiz-kind", "data-type": t,
+        onclick: () => {
+          settings.types = settings.types.includes(t) ? settings.types.filter(x => x !== t) : [...settings.types, t];
+          refresh();
+        } }, el("span", { class: "quiz-tick", "aria-hidden": "true" }, "✓"), label,
+        QUIZ_TYPES[t] && name !== "Kanji" ? el("span", { lang: "ja", class: "muted" }, ` ${QUIZ_TYPES[t][0]}`) : "");
+      kindButtons.push(b);
+      return b;
+    }),
+    name === "Kanji" ? kanjiLink : ""));
+
+  // ----- 3. how many -----
+  const counts = QUIZ_COUNTS.map(n => el("button", { type: "button", role: "radio", "data-n": n,
+    onclick: () => { settings.count = n; refresh(); } }, String(n)));
+  const countGroup = el("div", { class: "quiz-counts", role: "radiogroup", "aria-label": "Number of questions" }, counts);
+  countGroup.addEventListener("keydown", e => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const i = (QUIZ_COUNTS.indexOf(settings.count) + step + QUIZ_COUNTS.length) % QUIZ_COUNTS.length;
+    settings.count = QUIZ_COUNTS[i];
+    refresh();
+    counts[i].focus();
+  });
+
+  // ----- the summary beside it -----
+  const facts = el("dl", { class: "quiz-facts" });
+  const savedBox = el("input", { type: "checkbox", onchange: () => { settings.include_saved = savedBox.checked; refresh(); } });
+  const savedRow = el("label", { class: "toggle quiz-saved" }, savedBox, ` Include my saved words (${opts.saved_words})`);
+  const error = el("p", { class: "feedback bad", role: "alert" });
+  const last = opts.recent[0];
+  const about = () => settings.source === "saved" ? "Your saved words"
+    : `${capital(lessonRange(lessonsNow().map(id => byId[id]), true))}${savedNow() ? " and your saved words" : ""}`;
+
+  function refresh() {
+    const lessonsChosen = lessonsNow().map(id => byId[id]);
+    sourceButtons.forEach((b, i) => {
+      const on = presets[i].key === settings.source;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    chosenLine.replaceChildren(settings.source === "saved"
+      ? el("span", {}, el("span", { class: "muted" }, "Words: "), `the ${opts.saved_words} you saved`)
+      : el("span", {}, el("span", { class: "muted" }, "Lessons: "), !lessonsChosen.length ? "none yet"
+        : lessonsChosen.length <= 3 ? lessonsChosen.map(l => `${l.number} · ${l.title}`).join(", ")
+        : capital(lessonRange(lessonsChosen, true))));
+    if (settings.source !== "custom") lessonChips.forEach(c => { const i = c.querySelector("input"); i.checked = lessonsNow().includes(i.value); });
+    kindButtons.forEach(b => {
+      const on = settings.types.includes(b.dataset.type);
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    kanjiLink.textContent = `Which kanji: ${KANJI_SOURCES[settings.kanji_source]}`;
+    kanjiPick.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.value === settings.kanji_source));
+    counts.forEach(b => {
+      const on = Number(b.dataset.n) === settings.count;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-checked", String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    const kinds = QUIZ_GROUPS.flatMap(([, ks]) => ks).filter(([t]) => settings.types.includes(t) && kindButtons.some(b => b.dataset.type === t))
+      .map(([, label], i) => i ? label.toLowerCase() : label);
+    const minutes = Math.max(1, Math.round(settings.count * QUIZ_SECONDS / 60));
+    facts.replaceChildren(
+      el("dt", {}, "Questions"), el("dd", {}, String(settings.count)),
+      el("dt", {}, "From"), el("dd", {}, about()),
+      el("dt", {}, "Kinds"), el("dd", {}, kinds.join(", ") || "none yet"),
+      el("dt", {}, "Time"), el("dd", {}, `About ${minutes} minute${minutes === 1 ? "" : "s"}`));
+    savedRow.hidden = settings.source === "saved" || !opts.saved_words;
+    savedBox.checked = savedNow();
+    error.textContent = "";
+  }
 
   body.replaceChildren(
-    el("div", { class: "panel-head" },
-      quizTabs("quiz"),
-      el("span", { class: "muted" }, "Questions come from verified lessons and dictionaries, never from the AI")),
-    el("div", { class: "field" },
-      el("div", { class: "field-label" }, "Lessons",
-        el("span", { class: "field-tools" },
-          lessonTabs,
-          el("button", { class: "btn btn-ghost", type: "button", onclick: () => tickAll(true) }, "All"),
-          el("button", { class: "btn btn-ghost", type: "button", onclick: () => tickAll(false) }, "None"))),
-      lessonGroup),
-    el("div", { class: "field" },
-      el("label", { class: "toggle" }, savedBox, `Include my saved words (${opts.saved_words})`)),
-    el("div", { class: "field" },
-      el("div", { class: "field-label" }, "Question types"),
-      el("div", { class: "chips" }, typeChips)),
-    opts.kanji_available ? el("div", { class: "field" },
-      el("div", { class: "field-label" }, "Kanji questions use"),
-      kanjiSource) : "",
-    el("div", { class: "field" }, count),
-    error,
-    el("div", { class: "btn-row" },
-      el("button", { class: "btn btn-primary", type: "button", onclick: start }, "Start quiz")),
-    opts.recent.length ? el("div", { class: "lesson-section" },
-      el("h3", {}, "Recent results"),
-      el("div", { class: "list" }, opts.recent.map(r =>
-        el("div", { class: "list-sub" },
-          `${new Date(r.created_at * 1000).toLocaleString()} · ${r.correct} / ${r.total} (${Math.round(r.correct / r.total * 100)}%)`)))) : "",
+    pageHead("小テスト", "Set up a quiz", "Three choices, then start. Every question comes from checked lessons and dictionaries, never from the AI."),
+    el("div", { class: "quiz-setup" },
+      el("div", { class: "quiz-steps" },
+        el("section", { class: "quiz-step", "aria-labelledby": "q-what" },
+          el("h2", { id: "q-what" }, el("span", { class: "quiz-step-num" }, "1"), "What to practise"),
+          sourceButtons.length ? el("div", { class: "quiz-sources" }, sourceButtons) : "",
+          el("div", { class: "quiz-chosen" }, chosenLine, changeLessons),
+          picker),
+        el("section", { class: "quiz-step", "aria-labelledby": "q-kinds" },
+          el("h2", { id: "q-kinds" }, el("span", { class: "quiz-step-num" }, "2"), "Kinds of question"),
+          el("div", { class: "quiz-kinds" }, kindRows),
+          opts.kanji_available ? kanjiPick : ""),
+        el("section", { class: "quiz-step", "aria-labelledby": "q-many" },
+          el("h2", { id: "q-many" }, el("span", { class: "quiz-step-num" }, "3"), "How many"),
+          countGroup)),
+      el("aside", { class: "quiz-summary", "aria-labelledby": "q-yours" },
+        el("h2", { id: "q-yours" }, "Your quiz"),
+        facts,
+        savedRow,
+        error,
+        el("button", { class: "btn btn-primary quiz-start", type: "button", onclick: start }, "Start the quiz"),
+        last ? el("p", { class: "muted" }, `Last time: ${last.correct} of ${last.total}${last.about ? ` on ${last.about.replace(/^./, c => c.toLowerCase())}` : ""}, on ${storyDate(last.created_at, { day: "numeric", month: "long" })}.`) : "")),
   );
+  refresh();
+  if (launch) start();
 
   async function start() {
-    settings.lessons = checked(lessonChips);
-    settings.types = checked(typeChips);
-    settings.include_saved = savedBox.checked;
-    if (!settings.types.length) { error.textContent = "Pick at least one question type."; return; }
-    if (!settings.lessons.length && !settings.include_saved) { error.textContent = "Pick at least one lesson."; return; }
+    const lessonIds = lessonsNow();
+    const include = savedNow();
+    const types = settings.types.filter(t => kindButtons.some(b => b.dataset.type === t));
+    if (!types.length) { error.textContent = "Pick at least one kind of question."; return; }
+    if (!lessonIds.length && !include) { error.textContent = "Pick at least one lesson."; return; }
+    if (settings.source === "custom") settings.lessons = lessonIds;
     prefs.set("quiz", settings);
     try {
-      const { questions } = await api.post("/api/quiz/new", settings);
-      runQuiz(body, questions);
+      const { questions } = await api.post("/api/quiz/new", { lessons: lessonIds, include_saved: include, count: settings.count,
+        types, kanji_source: settings.kanji_source });
+      runQuiz(body, questions, about().slice(0, 80));
     } catch (err) {
       error.textContent = err.message;
     }
   }
 }
 
-function runQuiz(body, questions) {
+function runQuiz(body, questions, about = null) {
+  body.classList.remove("bare");
   const results = [];
   let index = 0;
   prefetchSpeech(questions.filter(q => q.type === "listening").map(q => q.prompt.audio));
@@ -614,7 +771,7 @@ function runQuiz(body, questions) {
   }
 
   async function finish() {
-    const summary = await api.post("/api/quiz/results", { results: results.map(r => ({ type: r.q.type, correct: r.ok })) });
+    const summary = await api.post("/api/quiz/results", { results: results.map(r => ({ type: r.q.type, correct: r.ok })), about });
     const pct = Math.round(summary.correct / summary.total * 100);
     const missedWords = results.filter(r => !r.ok && r.q.item.word).map(r => r.q.item);
     const uniqueMissed = [...new Map(missedWords.map(w => [w.word, w])).values()];

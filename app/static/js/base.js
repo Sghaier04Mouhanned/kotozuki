@@ -59,6 +59,14 @@ const ICONS = {
   crescent: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16a4 8 0 0 0 0-16z" fill="currentColor" stroke="none"/>',
 };
 
+// A page's heading: the Japanese name above it, the title, and a line under it.
+function pageHead(jp, title, sub) {
+  return el("header", { class: "page-head" },
+    el("span", { lang: "ja", class: "page-kicker" }, jp),
+    el("h1", {}, title),
+    sub ? el("p", { class: "muted" }, sub) : "");
+}
+
 function icon(name, label = null) {
   const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", class: `icon icon-${name}`, fill: "none", stroke: "currentColor",
@@ -454,6 +462,17 @@ function timeUntil(ts) {
   if (s < 86400) return `in ${Math.round(s / 3600)} h`;
   const d = Math.round(s / 86400);
   return d === 1 ? "tomorrow" : `in ${d} days`;
+}
+
+// A wait in words, for the grade buttons: "1 min", "10 min", "5 hours", "4 days", "3 months".
+function waitText(seconds) {
+  const s = Math.max(60, seconds), d = Math.round(s / 86400);
+  if (s < 3600) return `${Math.round(s / 60)} min`;
+  if (s < 86400 * 0.75) { const h = Math.max(1, Math.round(s / 3600)); return `${h} hour${h === 1 ? "" : "s"}`; }
+  if (d < 45) return `${d} day${d === 1 ? "" : "s"}`;
+  if (d < 365) return `${Math.round(d / 30)} months`;
+  const y = Math.round(d / 365);
+  return `${y} year${y === 1 ? "" : "s"}`;
 }
 
 const isCorrect = (item, answer) => item.accept.includes(answer.trim().toLowerCase());

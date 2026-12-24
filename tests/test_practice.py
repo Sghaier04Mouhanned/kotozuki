@@ -1,0 +1,122 @@
+"""The Practice page: what is due in each part, the week ahead, this week's misses, the grade
+buttons' waits, and what a quiz was on.
+
+    python -m unittest
+"""
+
+import time
+import unittest
+
+from tests.support import isolate
+
+_TMP, setUpModule, tearDownModule = isolate("practice")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import db, srs  # noqa: E402
+from app.main import app  # noqa: E402
+
+DAY = 86400
+
+
+def client() -> TestClient:
+    return TestClient(app, base_url="http://127.0.0.1:8000")
+
+
+def clear(conn):
+    for table in ("deck_reviews", "deck_cards", "vocab", "mistakes", "kana_reviews", "kana_cards",
+                  "kanji_reviews", "kanji_cards", "quiz_sessions", "mock_tests"):
+        conn.execute(f"DELETE FROM {table}")
+
+
+def add_kana(conn, kana: str, due: float) -> int:
+    return conn.execute("""INSERT INTO kana_cards (script, kana, group_id, state, stability, due_ts, fsrs, created_at)
+                           VALUES ('hiragana', ?, 'a', 1, NULL, ?, ?, ?)""",
+                        (kana, due, srs.new_card().to_json(), time.time())).lastrowid
+
+
+def add_word(conn, word: str, reading: str, due: float) -> int:
+    vocab_id = conn.execute("INSERT INTO vocab (word, reading, meaning, source, created_at) VALUES (?, ?, 'umbrella', 'jlpt', ?)",
+                            (word, reading, time.time())).lastrowid
+    return conn.execute("""INSERT INTO deck_cards (kind, ref_id, state, stability, due_ts, fsrs, created_at)
+                           VALUES ('vocab', ?, 1, NULL, ?, ?, ?)""",
+                        (vocab_id, due, srs.new_card().to_json(), time.time())).lastrowid
+
+
+class Overview(unittest.TestCase):
+    def test_nothing_yet(self):
+        with db.connect() as conn:
+            clear(conn)
+        ov = client().get("/api/practice").json()
+        self.assertEqual(ov["due_count"], 0)
+        self.assertEqual(ov["week"], [0] * 7)
+        self.assertEqual((ov["missed"], ov["missed_count"], ov["mock"]), ([], 0, None))
+
+    def test_due_by_part_and_the_week_ahead(self):
+        now = time.time()
+        with db.connect() as conn:
+            clear(conn)
+            add_kana(conn, "あ", now - 60)
+            add_kana(conn, "い", now - 3600)
+            add_word(conn, "傘", "かさ", now - 60)
+            add_word(conn, "雨", "あめ", now + 3 * DAY)
+        ov = client().get("/api/practice?tz=0").json()
+        self.assertEqual(ov["due"], {"kana": 2, "words": 1, "sentences": 0, "corrections": 0, "kanji": 0})
+        self.assertEqual(ov["due_count"], 3)
+        self.assertEqual(sum(ov["week"]), 4)        # what's waiting, and the word due in three days
+        self.assertEqual(ov["week"][0], 3)          # today's bar holds what's already waiting
+        self.assertEqual(ov["next_day"], 0)
+        self.assertEqual(ov["face"], "傘")          # a word on top of the pile
+        self.assertEqual(client().get("/api/practice?tz=9999").status_code, 422)
+
+    def test_misses_of_this_week_each_once(self):
+        now = time.time()
+        with db.connect() as conn:
+            clear(conn)
+            kana_id = add_kana(conn, "ぬ", now + DAY)
+            word_id = add_word(conn, "駅", "えき", now + DAY)
+            old_id = add_word(conn, "猫", "ねこ", now + DAY)
+            for when in (now - 600, now - 300):  # missed twice: shown once
+                conn.execute("INSERT INTO kana_reviews (card_id, answer, correct, rating, reviewed_at) VALUES (?, 'mu', 0, 1, ?)",
+                             (kana_id, when))
+            conn.execute("INSERT INTO deck_reviews (card_id, rating, reviewed_at) VALUES (?, 1, ?)", (word_id, now - 60))
+            conn.execute("INSERT INTO deck_reviews (card_id, rating, reviewed_at) VALUES (?, 1, ?)", (old_id, now - 9 * DAY))
+            conn.execute("INSERT INTO deck_reviews (card_id, rating, reviewed_at) VALUES (?, 3, ?)", (old_id, now - 60))
+        ov = client().get("/api/practice").json()
+        self.assertEqual(ov["missed_count"], 2)
+        self.assertEqual(ov["missed"][0], {"ask": "駅", "reading": "えき", "answer": "umbrella", "say": "えき"})  # latest first
+        self.assertEqual(ov["missed"][1], {"ask": "ぬ", "answer": "nu", "say": "ぬ"})
+
+
+class Waits(unittest.TestCase):
+    def test_each_grade_button_says_when_the_card_comes_back(self):
+        with db.connect() as conn:
+            clear(conn)
+            add_word(conn, "傘", "かさ", time.time() - 60)
+        after = client().get("/api/deck/review").json()["cards"][0]["after"]
+        self.assertEqual(set(after), {"again", "hard", "good", "easy"})
+        self.assertLessEqual(after["again"], after["hard"])
+        self.assertLessEqual(after["hard"], after["good"])
+        self.assertLess(after["good"], after["easy"])
+        self.assertEqual(after["again"], 60)  # a new card's "Again": a minute
+
+    def test_the_preview_leaves_the_card_as_it_was(self):
+        card = srs.new_card().to_json()
+        srs.intervals(card)
+        self.assertEqual(srs.intervals(card), srs.intervals(card))
+
+
+class QuizAbout(unittest.TestCase):
+    def test_what_a_quiz_was_on_comes_back_with_its_result(self):
+        with db.connect() as conn:
+            clear(conn)
+        c = client()
+        c.post("/api/quiz/results", json={"results": [{"type": "reading", "correct": True}], "about": "N5 lessons 4 to 6"})
+        self.assertEqual(c.get("/api/quiz/options").json()["recent"][0]["about"], "N5 lessons 4 to 6")
+        c.post("/api/quiz/results", json={"results": [{"type": "reading", "correct": False}]})  # an older page: no label
+        self.assertIsNone(c.get("/api/quiz/options").json()["recent"][0]["about"])
+        self.assertEqual(c.post("/api/quiz/results", json={"results": [], "about": "x" * 81}).status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()

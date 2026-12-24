@@ -318,10 +318,11 @@ def deck_review(limit: int = 50, only: str | None = None, level: str | None = No
 
     cards = []
     for r in rows:
+        after = {"after": srs.intervals(r["fsrs"])}  # what each grade would do, for its button
         if r["kind"] == "vocab" and r["word"]:
             cards.append({"id": r["id"], "kind": "vocab", "word": r["word"], "reading": r["reading"],
                           "meaning": r["meaning"], "ask_reading": _has_kanji(r["word"]),
-                          **_word_context(r["word"], r["reading"], r["entry_id"])})
+                          **_word_context(r["word"], r["reading"], r["entry_id"]), **after})
         elif r["kind"] == "recall" and r["word"]:
             context = _word_context(r["word"], r["reading"], r["entry_id"])
             example = context["example"]
@@ -330,15 +331,16 @@ def deck_review(limit: int = 50, only: str | None = None, level: str | None = No
             cloze = (furigana.annotate(example["jp"].replace(r["word"], "＿＿", 1))
                      if example and r["word"] in example["jp"] else None)
             cards.append({"id": r["id"], "kind": "recall", "word": r["word"], "reading": r["reading"],
-                          "meaning": r["meaning"], **context, "cloze": cloze})
+                          "meaning": r["meaning"], **context, "cloze": cloze, **after})
         elif r["kind"] == "mistake" and r["wrong"]:
             cards.append({"id": r["id"], "kind": "mistake", "wrong": r["wrong"],
-                          "correct": r["correct"], "note": r["note"]})
+                          "correct": r["correct"], "note": r["note"], **after})
         elif r["kind"] in ("listen", "grammar") and r["jp"]:
             lesson = lessons.get(r["lesson_id"])
             segments = furigana.annotate(r["jp"])
             card = {"id": r["id"], "kind": r["kind"], "jp": r["jp"], "kana": r["kana"], "romaji": r["romaji"],
-                    "en": r["en"], "segments": segments, "lesson": lesson and f"{lessons.label(lesson)}: {lesson['title']}"}
+                    "en": r["en"], "segments": segments, "lesson": lesson and f"{lessons.label(lesson)}: {lesson['title']}",
+                    **after}
             if r["kind"] == "grammar":
                 b = sentence_cards.blank(segments, sentence_cards.lesson_focus(lesson))
                 if b is None:  # the sentence was split differently since: nothing to leave out

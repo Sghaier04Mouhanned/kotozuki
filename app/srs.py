@@ -29,6 +29,19 @@ def review(card_json: str, rating: Rating, elapsed_ms: int | None = None) -> Car
     return card
 
 
+# The same scheduler without its random spread, to tell the learner what each answer would do.
+_preview = Scheduler(desired_retention=0.9, enable_fuzzing=False)
+_ANSWERS = (("again", Rating.Again), ("hard", Rating.Hard), ("good", Rating.Good), ("easy", Rating.Easy))
+
+
+def intervals(card_json: str, now: datetime | None = None) -> dict[str, int]:
+    """Seconds until the card would be due again after each answer, for the grade buttons ("in 4 days").
+    The real review spreads long intervals a little, so the day can differ by one."""
+    now = now or datetime.now(timezone.utc)
+    return {name: round((_preview.review_card(Card.from_json(card_json), rating, review_datetime=now)[0].due - now)
+                        .total_seconds()) for name, rating in _ANSWERS}
+
+
 def retrievability(card_json: str, now: datetime | None = None) -> float:
     """How likely the card is remembered right now (0 for a card never reviewed)."""
     return _scheduler.get_card_retrievability(Card.from_json(card_json), now or datetime.now(timezone.utc))

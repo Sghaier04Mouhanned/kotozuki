@@ -1,7 +1,141 @@
 "use strict";
 
-// Kotozuki's page, part 5 of 13: the Review tab. The parts are loaded in order by
+// Kotozuki's page, part 5 of 13: the Practice page and the Review tab. The parts are loaded in order by
 // index.html as plain scripts sharing one scope, as if they were one file.
+
+/* ================= the Practice page ================= */
+
+// The review parts: the key in /api/practice, the label, and the Review page's "what" for it.
+const STUDY_PARTS = [["kana", "Kana", "kana"], ["words", "Words", "words"], ["sentences", "Sentences", "sentences"],
+  ["corrections", "Corrections", "mistakes"], ["kanji", "Kanji", "kanji"]];
+
+async function renderStudy() {
+  const body = $("#study-body");
+  const [ov, opts] = await Promise.all([
+    api.get(`/api/practice?tz=${new Date().getTimezoneOffset()}`),
+    api.get("/api/quiz/options").catch(() => null),
+  ]);
+  updateBadge(ov.due_count);
+  const size = Number(prefs.get("review.size", 20)) || 0;
+  const session = size > 0 ? Math.min(size, ov.due_count) : ov.due_count;
+  const minutes = Math.max(1, Math.round(session * ov.seconds_per_card / 60));
+  const review = (what = "all") => { prefs.set("review.what", what); location.hash = "#review"; };
+  const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const comeDue = n => `come${n === 1 ? "s" : ""} due in the next 24 hours.`;
+
+  // --- the cards due now, by part, and the week ahead ---
+  const big = el("div", { class: "study-count" }, String(ov.due_count));
+  const parts = STUDY_PARTS.filter(([key]) => ov.due[key]);
+  const partPick = el("div", { class: "study-parts-pick", hidden: true },
+    parts.map(([key, label, what]) => el("button", { class: "btn", type: "button", onclick: () => review(what) },
+      `${label} `, el("b", {}, ov.due[key]))));
+  const pickPart = el("button", { class: "btn", type: "button", "aria-expanded": "false",
+    onclick: () => {
+      partPick.hidden = !partPick.hidden;
+      pickPart.setAttribute("aria-expanded", String(!partPick.hidden));
+      if (!partPick.hidden) unfold(partPick);
+    } }, "Review one part");
+  const pile = el("div", { class: "study-pile", "aria-hidden": "true" },
+    el("i"), el("i"), el("i", { lang: "ja" }, ov.face || "茶"));
+  const reviewMain = el("div", { class: "study-review-main" },
+    el("div", { class: "study-due" }, pile,
+      el("div", {}, big, el("div", { class: "muted" }, ov.due_count === 1 ? "card due now" : "cards due now"))),
+    parts.length ? el("ul", { class: "study-chips", "aria-label": "What is due" },
+      parts.map(([key, label]) => el("li", {}, `${label} `, el("b", {}, ov.due[key])))) : "",
+    ov.due_count
+      ? el("div", { class: "study-actions" },
+          el("button", { class: "btn btn-primary", type: "button", onclick: () => review() },
+            session < ov.due_count ? `Start a ${session}-card session` : ov.due_count === 1 ? "Review the card" : `Review all ${ov.due_count} cards`),
+          parts.length > 1 ? pickPart : "",
+          el("span", { class: "muted study-note" }, "The cards you're likeliest to remember come first."))
+      : el("div", { class: "study-actions" },
+          el("a", { class: "btn btn-primary", href: "#lessons" }, "Learn something new"),
+          el("span", { class: "muted study-note" }, ov.next_day ? `${count(ov.next_day, "card")} ${comeDue(ov.next_day)}`
+            : "Learn kana, words or a lesson to fill your reviews.")),
+    partPick);
+
+  const today = new Date();
+  const days = ov.week.map((n, i) => {
+    const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
+    return { n, jp: WEEKDAYS_JA[day.getDay()], name: i ? day.toLocaleDateString(undefined, { weekday: "long" }) : "Today" };
+  });
+  const most = Math.max(1, ...ov.week);
+  const bars = days.map((d, i) => el("div", { class: `study-day${i ? "" : " today"}`, title: `${d.name}: ${count(d.n, "card")}` },
+    el("div", { class: "study-bar", style: `height:${Math.max(d.n ? 6 : 2, d.n / most * 82)}%` }),
+    el("span", { lang: "ja" }, d.jp)));
+  const week = el("div", { class: "study-week" },
+    el("div", { class: "study-week-head" }, el("b", {}, "The week ahead"), el("span", { class: "muted" }, "cards due each day")),
+    el("div", { class: "study-bars", role: "img", "aria-label": `Cards due: ${days.map(d => `${d.name} ${d.n}`).join(", ")}` }, bars),
+    el("p", { class: "muted" }, ov.next_day ? `${count(ov.next_day, "more card")} ${comeDue(ov.next_day)}`
+      : "Nothing more comes due in the next 24 hours."));
+
+  // --- quizzes: two ready-made ones, or choose ---
+  const presets = opts ? quizPresets(opts).filter(p => p.key !== "saved") : [];
+  const quiz = el("section", { class: "study-card", "aria-labelledby": "study-quiz" },
+    el("div", { class: "study-card-head" }, el("h2", { id: "study-quiz" }, "Quiz"), el("span", { lang: "ja", class: "muted" }, "小テスト")),
+    presets.length ? presets.map(p => el("button", { class: "study-preset", type: "button",
+      onclick: () => { quizLaunch = p; location.hash = "#quiz"; } },
+      el("span", {}, el("b", {}, p.title), el("span", { class: "muted" }, `${p.sub} · ${p.count} questions`)),
+      el("span", { class: "study-go" }, "Start")))
+      : el("p", { class: "muted" }, "Finish your first lesson and a quiz on it shows up here."),
+    el("a", { class: "study-more", href: "#quiz" }, "Choose lessons and question types"));
+
+  // --- mock tests: the last score, or a first one ---
+  const m = ov.mock;
+  const level = m?.level || (opts ? learnerLevel(opts.lessons) : "N5");
+  const ring = m ? el("div", { class: `study-ring${m.passed ? " passed" : ""}`, style: `--p:${Math.round(m.score / m.max * 100)}`,
+    role: "img", "aria-label": `${m.score} of ${m.max} points` }, el("span", {}, m.score)) : "";
+  const mockCard = el("section", { class: "study-card", "aria-labelledby": "study-mock" },
+    el("div", { class: "study-card-head" }, el("h2", { id: "study-mock" }, "Mock tests"), el("span", { lang: "ja", class: "muted" }, "模試")),
+    el("div", { class: "study-mock" }, ring,
+      el("div", {}, el("b", {}, `${level} mock test`),
+        el("p", { class: "muted" }, m
+          ? `Last score ${m.score} of ${m.max}, on ${storyDate(m.finished_at, { day: "numeric", month: "long" })}. The pass mark is ${m.pass_mark}.`
+          : "Like the JLPT, against the clock, at about half the real length."))),
+    el("div", { class: "study-actions" },
+      el("button", { class: "btn", type: "button", onclick: () => { mockLaunch = level; location.hash = "#mock"; } },
+        m ? `Take the ${level} test again` : `Take the ${level} test`),
+      el("a", { class: "study-more", href: "#mock" }, "All levels")));
+
+  // --- what was answered wrong this week, to look at again (nothing is graded) ---
+  const missedList = el("ul", { class: "missed-list", hidden: true }, ov.missed.map(x => el("li", {},
+    el("span", { class: "missed-ask", lang: "ja" }, x.ask, x.reading ? el("span", { class: "muted" }, ` ${x.reading}`) : ""),
+    el("span", { class: "missed-answer", lang: /[぀-ヿ㐀-鿿]/.test(x.answer || "") ? "ja" : null }, x.answer || ""),
+    x.say ? speakButton(x.say) : el("span"))));
+  const note = el("p", { class: "muted study-missed-note", hidden: true },
+    "They come back in your reviews on their own. Looking at them here doesn't change that.");
+  const goOver = el("button", { class: "btn btn-ghost study-go-over", type: "button", "aria-expanded": "false",
+    onclick: () => {
+      missedList.hidden = note.hidden = !missedList.hidden;
+      goOver.setAttribute("aria-expanded", String(!missedList.hidden));
+      goOver.textContent = missedList.hidden ? "Go over them" : "Hide them";
+      if (!missedList.hidden) unfold(missedList);
+    } }, "Go over them");
+  const missed = ov.missed_count ? el("section", { class: "study-missed", "aria-labelledby": "study-missed" },
+    el("div", { class: "study-missed-row" },
+      el("b", { id: "study-missed" }, "Missed this week"),
+      ov.missed.map(x => el("span", { class: "study-miss", lang: "ja" }, x.reading ? `${x.ask} ${x.reading}` : x.ask)),
+      ov.missed_count > ov.missed.length ? el("span", { class: "muted" }, `and ${ov.missed_count - ov.missed.length} more`) : "",
+      goOver),
+    missedList, note) : "";
+
+  const waiting = session < ov.due_count ? `A ${session}-card session takes` : ov.due_count === 1 ? "It takes" : "They take";
+  body.replaceChildren(
+    pageHead("練習", ov.due_count ? "What to practise today" : "All caught up", ov.due_count
+      ? `${count(ov.due_count, "card is", "cards are")} waiting. ${waiting} about ${count(minutes, "minute")}.`
+      : "No cards are due. A quiz or a mock test keeps things fresh meanwhile."),
+    el("section", { class: "study-review", "aria-label": "Review" }, reviewMain, week),
+    el("div", { class: "study-pair" }, quiz, mockCard),
+    missed);
+
+  // The count and the week's bars come up the first time each day; afterwards they're simply there.
+  if (prefs.get("study.shown", null) !== today.toDateString()) {
+    prefs.set("study.shown", today.toDateString());
+    countUp(big, ov.due_count);
+    bars.forEach((b, i) => anim(b.firstChild, motionOK() ? [{ transform: "scaleY(0)" }, { transform: "none" }] : [{ opacity: 0 }, { opacity: 1 }],
+      { duration: 420, delay: 80 + i * 50 }));
+  }
+}
 
 /* ================= review ================= */
 
@@ -10,7 +144,17 @@ async function renderReview() {
   // Focus mode: no menus while the cards are up; Esc ends the session.
   document.body.classList.add("focus-mode");
   onCleanup(() => document.body.classList.remove("focus-mode"));
-  addKeyHandler(e => { if (e.key === "Escape" && document.body.classList.contains("focus-mode")) location.hash = "#home"; });
+  addKeyHandler(e => {
+    if (e.key !== "Escape" || !document.body.classList.contains("focus-mode")) return;
+    if (options.classList.contains("open")) { showOptions(false); settingsBtn.focus(); }
+    else location.hash = "#study";
+  });
+  // While the cards are up, the session's settings fold behind the sliders button.
+  const settingsBtn = $("#review-settings"), options = $("#review-options");
+  const showOptions = open => { options.classList.toggle("open", open); settingsBtn.setAttribute("aria-expanded", String(open)); };
+  showOptions(false);
+  settingsBtn.onclick = () => showOptions(!options.classList.contains("open"));
+  onCleanup(() => { showOptions(false); $("#review-progress").replaceChildren(); });
   // The keys the shown card answers to, under it.
   const keys = (...pairs) => $("#review-keys").replaceChildren(
     ...[...pairs, ...(session.last ? [["Ctrl+Z", "undo the last answer"]] : [])].map(([key, what]) =>
@@ -43,10 +187,12 @@ async function renderReview() {
   // view: counts the cards shown, so a timer from a card no longer shown does nothing.
   // celebrated: the end of this session has had its count-up and petals.
   // dealt: the session's first card came in on a pile of dealt cards.
-  const session = { reviewed: 0, correct: 0, missed: [], last: null, view: 0, celebrated: false, dealt: false };
+  // results: right or not, for each card answered, in order (the marks at the top).
+  const session = { reviewed: 0, correct: 0, results: [], missed: [], last: null, view: 0, celebrated: false, dealt: false };
   // A card comes up rising (the one before left sideways, in its grade()); the bar eases on from where it was.
+  // The card lies on a pile of the ones still to come.
   const showStage = (...nodes) => {
-    body.replaceChildren(...nodes);
+    body.replaceChildren(...nodes.map(n => n?.classList?.contains("card-stage") ? el("div", { class: "card-pile" }, n) : n));
     const stage = body.querySelector(".card-stage");
     rise(stage);
     if (!session.dealt && !session.reviewed && stage) { session.dealt = true; dealIn(stage); }
@@ -59,6 +205,7 @@ async function renderReview() {
   };
   const answered = (kind, reviewId, show, correct, missKey) => {
     session.reviewed++;
+    session.results.push(Boolean(correct));
     if (correct) session.correct++;
     session.last = reviewId ? { kind, reviewId, show, correct, missKey } : null;
   };
@@ -72,6 +219,7 @@ async function renderReview() {
       await api.post("/api/review/undo", { kind: last.kind, review_id: last.reviewId });
       session.last = null;
       session.reviewed--;
+      session.results.pop();
       if (last.correct) session.correct--;
       if (last.missKey) session.missed = session.missed.filter(m => m.key !== last.missKey);
       dropCardKeys();
@@ -130,6 +278,8 @@ async function renderReview() {
     const shownAt = performance.now();
     const stage = el("div", { class: "card-stage" });
     const reveal = el("div", { class: "reveal" });
+    const gradeSlot = el("div", { class: "grade-slot" });
+    const tools = cardTools();
     let keyHandler = null;
     const setKeys = fn => {
       if (keyHandler) document.removeEventListener("keydown", keyHandler);
@@ -141,13 +291,14 @@ async function renderReview() {
 
     async function grade(rating) {
       setKeys(null);
-      stage.querySelectorAll("button").forEach(b => { b.disabled = true; });
+      [stage, gradeSlot].forEach(n => n.querySelectorAll("button").forEach(b => { b.disabled = true; }));
       const res = await api.post("/api/kanji/review", { card_id: card.id, rating, elapsed_ms: Math.round(performance.now() - shownAt) });
       const missKey = rating === "again"
         ? miss(`kanji:${card.id}`, card.kanji, card.meanings.slice(0, 3).join(", "), card.examples[0]?.word) : null;
       answered("kanji", res.review_id, () => showKanjiCard(cards, idx, dueCount), rating !== "again", missKey);
       updateBadge(Math.max(0, remaining - 1));
       const view = session.view;
+      slideAway(gradeSlot, 0);
       await slideAway(stage, rating === "again" ? -1 : 1);
       if (view === session.view) showKanjiCard(cards, idx + 1, dueCount);  // unless undone meanwhile
     }
@@ -162,13 +313,11 @@ async function renderReview() {
             el("div", { class: "meaning" }, card.meanings.slice(0, 3).join(", ")),
             card.on.length ? el("div", { class: "kanji-reading" }, el("span", { class: "label" }, "On"), el("span", { lang: "ja" }, card.on.join("、"))) : "",
             card.kun.length ? el("div", { class: "kanji-reading" }, el("span", { class: "label" }, "Kun"), el("span", { lang: "ja" }, card.kun.join("、"))) : "",
-            example ? el("div", { class: "muted" }, el("span", { lang: "ja" }, `${example.word} (${example.reading})`), ` ${example.meaning}`) : "")),
-        el("div", { class: "grade-row" },
-          [["again", "Again", "forgot"], ["hard", "Hard", "barely"], ["good", "Good", "knew it"], ["easy", "Easy", "instant"]]
-            .map(([r, label, hint], n) => el("button", { class: `btn grade-${r}`, type: "button", onclick: () => grade(r) },
-              label, el("small", {}, `${n + 1} · ${hint}`)))));
+            example ? el("div", { class: "muted" }, el("span", { lang: "ja" }, `${example.word} (${example.reading})`), ` ${example.meaning}`) : "")));
+      gradeSlot.replaceChildren(gradeRow(card.after, grade));
+      rise(gradeSlot.firstChild);
       later(diagram.play, 100);
-      if (example) speak(example.word);
+      if (example) { speak(example.word); tools.hear(example.word); }
       setKeys(e => {
         const r = ["again", "hard", "good", "easy"][Number(e.key) - 1];
         if (r) grade(r);
@@ -181,10 +330,11 @@ async function renderReview() {
     setKeys(e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showAnswer(); } });
     keys(["Enter", "show the answer"], ["1–4", "how well you knew it"], ["Esc", "end session"]);
     stage.append(
+      cardTags("Kanji", card.level),
       el("div", { class: "prompt-label" }, "What does this kanji mean, and how is it read?"),
       el("div", { class: "big-word kanji-review-char", lang: "ja" }, card.kanji),
       reveal);
-    showStage(sessionBar(remaining), stage);
+    showStage(sessionBar(remaining), stage, gradeSlot, tools);
 
     // Writing mode: see the meaning and readings, draw the kanji; the drawing grades the card.
     function writeCard() {
@@ -224,18 +374,55 @@ async function renderReview() {
     }
   }
 
-  function sessionBar(remaining) {
+  // The top of the page: which card this is, a mark for each card of the session (right, to see again,
+  // this one, still to come), and Undo. answered: the shown card has had its answer.
+  // Returns nothing to show on the card's own stage.
+  function sessionBar(remaining, answered = false) {
     const left = size > 0 ? Math.min(remaining, size - session.reviewed) : remaining;
-    const pct = (session.reviewed / (session.reviewed + left)) * 100 || 0;
-    const fill = el("div", { class: "progress-fill", style: `width:${motionOK() ? barPct : pct}%` });
-    barPct = pct;
-    requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = `${pct}%`; }));
-    return el("div", { class: "session-bar" },
-      el("span", {}, `${left} left`),
-      el("div", { class: "progress" }, fill),
-      el("span", {}, `${session.reviewed} done`),
+    const total = session.reviewed + left;
+    const again = session.reviewed - session.correct;
+    let marks;
+    if (total <= 40) {
+      marks = el("ol", { class: "review-marks", "aria-hidden": "true", style: `--n:${Math.max(total, 1)}` },
+        Array.from({ length: total }, (_, i) => el("li", { class: i < session.results.length ? (session.results[i] ? "right" : "again")
+          : i === session.results.length && !answered ? "now" : "" })));
+    } else {  // too many for a mark each: a bar
+      const pct = (session.reviewed / total) * 100 || 0;
+      const fill = el("div", { class: "progress-fill", style: `width:${motionOK() ? barPct : pct}%` });
+      barPct = pct;
+      requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = `${pct}%`; }));
+      marks = el("div", { class: "progress" }, fill);
+    }
+    $("#review-progress").replaceChildren(
+      el("div", { class: "review-meter" },
+        el("div", { class: "review-count" },
+          el("span", {}, `Card ${Math.min(session.reviewed + (answered ? 0 : 1), total)} of ${total}`),
+          el("span", {}, `${session.correct} right${again ? ` · ${again} to see again` : ""}`)),
+        marks),
       session.last ? el("button", { class: "btn btn-ghost undo-btn", type: "button", onclick: undoLast,
         title: "Take back your last answer (Ctrl+Z)" }, "↶ Undo") : "");
+    return "";
+  }
+
+  // The four grades under a card, each with when the card would come back after it ("in 4 days").
+  // enterGood: Enter means Good here (an answer the app found right).
+  function gradeRow(after, onGrade, enterGood = false) {
+    const grades = [["again", "Again", "forgot"], ["hard", "Hard", "barely"], ["good", "Good", "knew it"], ["easy", "Easy", "instant"]];
+    return el("div", { class: "grade-row" }, grades.map(([r, label, hint], n) => el("button", { class: `btn grade-${r}`, type: "button",
+      onclick: () => onGrade(r), title: after ? `Comes back in ${waitText(after[r])}` : null },
+      el("b", {}, label), el("small", {}, `${n + 1}${r === "good" && enterGood ? " or Enter" : ""} · ${after ? `in ${waitText(after[r])}` : hint}`))));
+  }
+  // The card's kind and level, at its top.
+  function cardTags(kind, level) {
+    return el("div", { class: "card-tags" },
+      el("span", { class: "card-tag" }, kind), level ? el("span", { class: "card-tag muted" }, `JLPT ${level}`) : "");
+  }
+  // Under the card: "Hear it again" once the answer is out, and anything else the card offers.
+  function cardTools(...extra) {
+    const hearBtn = el("button", { class: "btn btn-ghost", type: "button", hidden: true }, "Hear it again");
+    const tools = el("div", { class: "card-tools" }, ...extra, hearBtn);
+    tools.hear = text => { hearBtn.hidden = !text; hearBtn.onclick = () => ripplesWhile(hearBtn, speak(text)); };
+    return tools;
   }
 
   function showDeckCard(cards, idx, dueCount) {
@@ -244,6 +431,7 @@ async function renderReview() {
     const remaining = dueCount - idx;
     const shownAt = performance.now();
     const stage = el("div", { class: "card-stage" });
+    const gradeSlot = el("div", { class: "grade-slot" });
     let keyHandler = null;
     const setKeys = fn => {
       if (keyHandler) document.removeEventListener("keydown", keyHandler);
@@ -255,7 +443,7 @@ async function renderReview() {
 
     async function grade(rating) {
       setKeys(null);
-      stage.querySelectorAll("button").forEach(b => { b.disabled = true; });
+      [stage, gradeSlot].forEach(n => n.querySelectorAll("button").forEach(b => { b.disabled = true; }));
       const res = await api.post("/api/deck/review", {
         card_id: card.id, rating, elapsed_ms: Math.round(performance.now() - shownAt),
       });
@@ -268,14 +456,19 @@ async function renderReview() {
       answered("deck", res.review_id, () => showDeckCard(cards, idx, dueCount), rating !== "again", missKey);
       updateBadge(Math.max(0, remaining - 1));
       const view = session.view;
+      slideAway(gradeSlot, 0);
       await slideAway(stage, rating === "again" ? -1 : 1);
       if (view === session.view) showDeckCard(cards, idx + 1, dueCount);  // unless undone meanwhile
     }
 
-    const gradeButtons = () => el("div", { class: "grade-row" },
-      [["again", "Again", "forgot"], ["hard", "Hard", "barely"], ["good", "Good", "knew it"], ["easy", "Easy", "instant"]]
-        .map(([r, label, hint], n) => el("button", { class: `btn grade-${r}`, type: "button", onclick: () => grade(r) },
-          label, el("small", {}, `${n + 1} · ${hint}`))));
+    // The grades go under the card (in its slot), not in it; nothing is left in the card's answer.
+    const gradeButtons = (enterGood = false) => {
+      gradeSlot.replaceChildren(gradeRow(card.after, grade, enterGood));
+      rise(gradeSlot.firstChild);
+      return "";
+    };
+    // Said aloud once the answer is out, and again from "Hear it again" under the card.
+    const say = text => { speak(text); tools.hear(text); };
     const gradeKeys = e => {
       const r = ["again", "hard", "good", "easy"][Number(e.key) - 1];
       if (r && e.target.tagName !== "TEXTAREA") grade(r);
@@ -291,6 +484,8 @@ async function renderReview() {
       el("div", { class: "muted fix-diff-key" },
         el("del", {}, "struck"), ` isn't in ${theirs} · `, el("ins", {}, "underlined"), " is missing from yours")];
     const sentence = ["listen", "grammar"].includes(card.kind);
+    const tools = cardTools();
+    stage.append(cardTags({ vocab: "Word", recall: "Word", mistake: "Correction", listen: "Listening", grammar: "Grammar" }[card.kind], card.level));
     const example = (english = true) => !card.example ? "" : el("div", { class: "review-example" },
       richEl("div", { class: "jp-line", lang: "ja" }, card.example.segments),
       english ? el("div", { class: "muted" }, card.example.en) : "");
@@ -309,7 +504,7 @@ async function renderReview() {
             ? el("div", { class: "btn-row" }, el("button", { class: "btn btn-primary", type: "button",
                 onclick: () => grade("again") }, "Continue"))
             : gradeButtons());
-        speak(card.reading);
+        say(card.reading);
         setKeys(readingOk === false
           ? e => { if (e.key === "Enter") { e.preventDefault(); grade("again"); } }
           : gradeKeys);
@@ -357,12 +552,12 @@ async function renderReview() {
           card.word !== card.reading ? el("div", { class: "word-reading", lang: "ja", style: "font-size:1.2rem" }, card.reading) : "",
           example(!card.cloze),  // its English is already shown with the question
           right
-            ? gradeButtons()
+            ? gradeButtons(true)
             : el("div", { class: "btn-row", style: "justify-content:center" },
                 el("button", { class: "btn btn-primary", type: "button", onclick: () => grade("again") }, "Continue"),
                 el("button", { class: "btn btn-ghost", type: "button", onclick: () => grade("hard"),
                   title: "Count it: you wrote another word that means this" }, "Mine means this too")));
-        speak(card.reading);
+        say(card.reading);
         setKeys(right ? gradeKeysOrGood : e => { if (e.key === "Enter") { e.preventDefault(); grade("again"); } });
       };
       input.addEventListener("keydown", async e => {
@@ -416,7 +611,7 @@ async function renderReview() {
           card.lesson ? el("div", { class: "muted word-level" }, card.lesson) : "",
           el("div", { class: "btn-row", style: "justify-content:center" },
             el("button", { class: "btn btn-ghost", type: "button", onclick: play }, icon("sound"), " Hear it again")),
-          gradeButtons());
+          gradeButtons(same));
         setKeys(same ? gradeKeysOrGood : gradeKeys);
       };
       const show = el("button", { class: "btn btn-primary", type: "button", onclick: showAnswer }, "Show the sentence");
@@ -448,12 +643,12 @@ async function renderReview() {
           el("div", { class: "muted" }, card.romaji),
           card.lesson ? el("div", { class: "muted word-level" }, card.lesson) : "",
           res.correct
-            ? gradeButtons()
+            ? gradeButtons(true)
             : el("div", { class: "btn-row", style: "justify-content:center" },
                 el("button", { class: "btn btn-primary", type: "button", onclick: () => grade("again") }, "Continue"),
                 res.fits ? el("button", { class: "btn btn-ghost", type: "button", onclick: () => grade("hard"),
                   title: "Count it: yours fits this sentence too" }, "Mine fits too") : ""));
-        speak(card.jp);
+        say(card.jp);
         setKeys(res.correct ? gradeKeysOrGood : e => { if (e.key === "Enter") { e.preventDefault(); grade("again"); } });
       };
       input.addEventListener("keydown", async e => {
@@ -502,8 +697,8 @@ async function renderReview() {
           el("div", { class: "fix", style: "font-size:1.3rem" }, el("span", { class: "new" }, card.correct)),
           card.note ? el("div", { class: "note" }, card.note) : "",
           check && !same ? el("p", { class: "muted" }, "Said the same thing another way? Then grade it as if you knew it.") : "",
-          gradeButtons());
-        speak(card.correct);
+          gradeButtons(same));
+        say(card.correct);
         setKeys(same ? gradeKeysOrGood : gradeKeys);
       };
       const show = el("button", { class: "btn btn-primary", type: "button", onclick: showAnswer }, "Show correction");
@@ -534,11 +729,10 @@ async function renderReview() {
       toast(`Paused: ${card.kind === "mistake" ? "this correction" : sentence ? "this sentence" : card.word} won't come up. Resume it in your Notebook.`);
       showDeckCard([...cards.slice(0, idx + 1), ...rest], idx + 1, dueCount - (cards.length - idx - 1 - rest.length));
     }
-    const tools = el("div", { class: "card-tools" },
-      el("button", { class: "btn btn-ghost", type: "button", onclick: () => pause().catch(showError),
-        title: "It stops coming up in your reviews; resume it in your Notebook" },
-        card.kind === "mistake" ? "Stop reviewing this correction" : sentence ? "Stop reviewing this sentence" : "Stop reviewing this word"));
-    showStage(sessionBar(remaining), stage, tools);
+    tools.prepend(el("button", { class: "btn btn-ghost", type: "button", onclick: () => pause().catch(showError),
+      title: "It stops coming up in your reviews; resume it in your Notebook" },
+      card.kind === "mistake" ? "Stop reviewing this correction" : sentence ? "Stop reviewing this sentence" : "Stop reviewing this word"));
+    showStage(sessionBar(remaining), stage, gradeSlot, tools);
   }
 
   function showCard(cards, idx, dueCount) {
@@ -587,7 +781,7 @@ async function renderReview() {
         feedback.textContent = `✗ It's “${res.romaji}” — press Enter to continue`;
         if (card.note) noteBox.replaceChildren(el("div", { class: "note" }, card.note));
         // A typo is the usual reason to take an answer back: offer it here already.
-        body.querySelector(".session-bar")?.replaceWith(sessionBar(Math.max(0, remaining - 1)));
+        sessionBar(Math.max(0, remaining - 1), true);
         keys(["Enter", "next"], ["Esc", "end session"]);
       }
     });
@@ -619,6 +813,7 @@ async function renderReview() {
   function finished(nextDue, moreDue = 0) {
     document.body.classList.remove("focus-mode");
     $("#review-keys").replaceChildren();
+    $("#review-progress").replaceChildren();
     const view = ++session.view;
     const pct = session.reviewed ? Math.round((session.correct / session.reviewed) * 100) : null;
     const missed = session.missed;
@@ -626,7 +821,7 @@ async function renderReview() {
     const back = el("button", { class: "btn btn-primary", type: "button", hidden: true,
       onclick: () => { document.body.classList.add("focus-mode"); loadBatch().catch(showError); } }, "Continue: cards are due again");
     const nextSession = () => {
-      Object.assign(session, { reviewed: 0, correct: 0, missed: [], last: null, celebrated: false, dealt: false });
+      Object.assign(session, { reviewed: 0, correct: 0, results: [], missed: [], last: null, celebrated: false, dealt: false });
       barPct = 0;
       document.body.classList.add("focus-mode");
       loadBatch().catch(showError);
@@ -714,6 +909,7 @@ async function renderReview() {
       return finished(nextDue, moreDue);
     }
     passing = true;
+    $("#review-progress").replaceChildren();
     const m = missed[idx];
     const reveal = el("div", { class: "reveal" });
     const next = () => goOver(idx + 1, nextDue, moreDue);

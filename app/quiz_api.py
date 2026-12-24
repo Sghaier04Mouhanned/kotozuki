@@ -38,7 +38,7 @@ def options():
         saved = conn.execute("SELECT COUNT(*) FROM vocab").fetchone()[0]
         studied_kanji = conn.execute("SELECT COUNT(*) FROM kanji_cards").fetchone()[0]
         recent = [dict(r) for r in conn.execute(
-            "SELECT created_at, total, correct FROM quiz_sessions ORDER BY created_at DESC LIMIT 5")]
+            "SELECT created_at, total, correct, about FROM quiz_sessions ORDER BY created_at DESC LIMIT 5")]
     return {
         "kanji_available": kanji.available(),
         "studied_kanji": studied_kanji,
@@ -82,6 +82,7 @@ class Result(BaseModel):
 
 class Results(BaseModel):
     results: list[Result] = Field(max_length=100)
+    about: str | None = Field(default=None, max_length=80)
 
 
 @router.post("/results")
@@ -94,8 +95,8 @@ def save_results(body: Results):
     correct = sum(int(r.correct) for r in body.results)
     with connect() as conn:
         conn.execute(
-            "INSERT INTO quiz_sessions (created_at, total, correct, by_type) VALUES (?, ?, ?, ?)",
-            (time.time(), len(body.results), correct, json.dumps(by_type)),
+            "INSERT INTO quiz_sessions (created_at, total, correct, by_type, about) VALUES (?, ?, ?, ?, ?)",
+            (time.time(), len(body.results), correct, json.dumps(by_type), body.about),
         )
     return {"total": len(body.results), "correct": correct, "by_type": by_type}
 

@@ -45,16 +45,16 @@ const SECTIONS = {
   home: "home", progress: "home",
   lessons: "learn", learn: "learn", practice: "learn", words: "learn", kanji: "learn",
   reading: "learn", listening: "learn", missed: "learn", story: "learn", pitch: "learn",
-  review: "practice", quiz: "practice", mock: "practice",
+  study: "practice", review: "practice", quiz: "practice", mock: "practice",
   tutor: "tutor", talk: "tutor", board: "tutor", about: "tutor",
   notebook: "notebook",
 };
 const SUBNAV = {
   learn: [["lessons", "Lessons"], ["learn", "Kana"], ["words", "Words"], ["kanji", "Kanji"], ["reading", "Read & listen"]],
-  practice: [["review", "Review"], ["quiz", "Quiz"]],
+  practice: [["study", "Practice"], ["review", "Review"], ["quiz", "Quiz"], ["mock", "Mock tests"]],
 };
-// Kana practice sits with Kana; listening, stories, shadowing and mistakes with Read & listen; mock tests with Quiz.
-const SUB_ACTIVE = { practice: "learn", listening: "reading", missed: "reading", story: "reading", pitch: "reading", mock: "quiz" };
+// Kana practice sits with Kana; listening, stories, shadowing and mistakes with Read & listen.
+const SUB_ACTIVE = { practice: "learn", listening: "reading", missed: "reading", story: "reading", pitch: "reading" };
 
 function renderSubnav(section, current) {
   const nav = $("#subnav");
