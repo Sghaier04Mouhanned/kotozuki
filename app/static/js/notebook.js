@@ -7,12 +7,30 @@
 
 let justPaused = null;  // the card just paused, whose tag fades in
 
+// Changing tabs turns the page: the old list folds away to one side and the new one opens.
+async function turnPage(tab) {
+  const order = [...$("#notebook-tabs").querySelectorAll("button")].map(b => b.dataset.tab);
+  const from = order.indexOf(prefs.get("notebook.tab", "words")), to = order.indexOf(tab);
+  if (from === to) return;
+  prefs.set("notebook.tab", tab);
+  const body = $("#notebook-body"), back = to < from, move = motionOK();
+  if (move) {
+    await anim(body, [{ transform: "none", opacity: 1 },
+      { transform: `perspective(900px) rotateY(${back ? 24 : -24}deg) translateX(${back ? 14 : -14}px)`, opacity: 0 }],
+      { duration: 200, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" }).finished;
+  }
+  await renderNotebook().catch(showError);
+  body.getAnimations().forEach(a => a.cancel());
+  anim(body, move ? [{ transform: `perspective(900px) rotateY(${back ? -20 : 20}deg) translateX(${back ? -12 : 12}px)`, opacity: 0 },
+    { transform: "none", opacity: 1 }] : [{ opacity: 0 }, { opacity: 1 }], { duration: move ? 280 : 160 });
+}
+
 async function renderNotebook() {
   const tabs = $("#notebook-tabs");
   const tab = prefs.get("notebook.tab", "words");
   tabs.querySelectorAll("button").forEach(b => {
     b.classList.toggle("active", b.dataset.tab === tab);
-    b.onclick = () => { prefs.set("notebook.tab", b.dataset.tab); renderNotebook(); };
+    b.onclick = () => turnPage(b.dataset.tab);
   });
   const body = $("#notebook-body");
   const statusDot = status => el("i", { class: `dot ${status}`, title: status });

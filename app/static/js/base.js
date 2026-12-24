@@ -250,6 +250,138 @@ function petalsOn(host, count = 8) {
 const stopButton = (onclick, label = "Stop") => el("button", { class: "btn btn-stop", type: "button", onclick,
   title: "Stop Sensei: nothing more is written" }, icon("stop"), label);
 
+// While something is being said, rings spread from its play button like ripples on a pond;
+// they stop with the voice (`playing`, a promise from speak()). Gives `playing` back.
+function ripplesWhile(button, playing) {
+  if (!button?.isConnected || !motionOK()) return playing;
+  button.ripplesFor = playing;  // pressed again while it plays: the rings go on for the new sound
+  if (!button.querySelector(".ripple")) {
+    button.classList.add("rippling");
+    [0, 1, 2].forEach(i => {
+      const ring = el("span", { class: "ripple", "aria-hidden": "true" });
+      button.append(ring);
+      ring.animate([{ transform: "scale(1)", opacity: .55 }, { transform: "scale(1.9)", opacity: 0 }],
+        { duration: 1500, delay: i * 500, iterations: Infinity, easing: "ease-out" });
+    });
+  }
+  Promise.race([Promise.resolve(playing), new Promise(r => setTimeout(r, 20000))]).finally(() => {
+    if (button.ripplesFor !== playing) return;
+    button.querySelectorAll(".ripple").forEach(r => r.remove());
+    button.classList.remove("rippling");
+  });
+  return playing;
+}
+
+// Words just streamed into `box` come out of a soft blur, like ink settling into paper. `fresh`
+// lists the newest pieces ({n: characters, at: arrival time}); drawn again with the next piece,
+// each keeps its place in the fade (a negative animation delay). Pieces done fading are dropped.
+const INK_MS = 520;
+function inkWords(box, fresh) {
+  const now = performance.now();
+  while (fresh.length && now - fresh[0].at > INK_MS) fresh.shift();
+  if (!fresh.length || !motionOK()) return;
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  let ni = nodes.length - 1;
+  for (let i = fresh.length - 1; i >= 0 && ni >= 0; i--) {
+    let left = fresh[i].n;
+    while (left > 0 && ni >= 0) {
+      const node = nodes[ni];
+      const take = Math.min(left, node.data.length);
+      const piece = take === node.data.length ? node : node.splitText(node.data.length - take);
+      const span = el("span", { class: "ink-in", style: `animation-delay:${Math.round(fresh[i].at - now)}ms` });
+      piece.replaceWith(span);
+      span.append(piece);
+      left -= take;
+      if (piece === node) ni--;
+    }
+  }
+}
+
+// A score drawn as an ensō (円相), the circle a calligrapher paints in one stroke, as far round
+// as the score goes, with the number in it; `sealChar` (合格 for a pass) is stamped when it's done.
+function ensoScore(score, max, caption, sealChar = null) {
+  const c = 70, turn = Math.max(0.02, Math.min(1, score / max)) * Math.PI * 2;
+  const path = (wobble, phase) => {
+    const pts = [];
+    for (let a = 0; a <= turn; a += 0.04) {
+      const r = 56 + wobble * Math.sin(a * 3 + phase) + wobble * .6 * Math.sin(a * 7);
+      pts.push([c + r * Math.sin(a), c - r * Math.cos(a)]);
+    }
+    return "M" + pts.map(p => p.map(n => n.toFixed(1)).join(" ")).join(" L");
+  };
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 140 140");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = `<circle class="enso-track" cx="${c}" cy="${c}" r="56"/>`
+    + `<path class="enso" pathLength="1" stroke-width="8" d="${path(1.4, 0)}"/>`
+    + `<path class="enso" pathLength="1" stroke-width="2.5" opacity=".45" d="${path(2.2, 1.3)}"/>`;
+  const number = el("b", {}, String(score));
+  const seal = sealChar ? el("span", { class: "seal-mark enso-seal", lang: "ja" }, sealChar) : null;
+  const node = el("div", { class: "enso-score", role: "img", "aria-label": `${score} of ${max}${sealChar ? ", passed" : ""}` },
+    svg, el("div", { class: "enso-text", "aria-hidden": "true" }, number, el("span", {}, caption)), seal);
+  if (motionOK()) {
+    svg.querySelectorAll(".enso").forEach((p, i) => anim(p, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }],
+      { duration: 1100 + i * 50, delay: 200 + i * 40, easing: "cubic-bezier(.5,.05,.3,1)" }));
+    setTimeout(() => countUp(number, score, { ms: 1100 }), 200);
+  }
+  if (seal) stamp(seal, motionOK() ? 1350 : 0);
+  return node;
+}
+
+// The start of a review session: a few cards are dealt onto the table in a loose pile, then the
+// first one is there to answer.
+function dealIn(stage) {
+  const host = stage?.parentElement;
+  if (!host || !stage.offsetWidth || !motionOK()) return;
+  // the pile is laid beside the card (on its parent, which is positioned), so it shows while the card waits
+  const layer = el("div", { class: "deal-layer", "aria-hidden": "true",
+    style: `left:${stage.offsetLeft}px;top:${stage.offsetTop}px;width:${stage.offsetWidth}px;height:${stage.offsetHeight}px` });
+  host.append(layer);
+  [-7, 5, -3].forEach((tilt, i) => {
+    const card = el("i", { class: "deal-card" });
+    layer.append(card);
+    anim(card, [{ transform: `translate(${-stage.offsetWidth * .6}px, ${stage.offsetHeight * .5}px) rotate(-28deg)`, opacity: 0 },
+      { opacity: 1, offset: .3 }, { transform: `rotate(${tilt}deg)`, opacity: 1, offset: .8 }, { transform: `rotate(${tilt}deg)`, opacity: 0 }],
+      { duration: 620, delay: i * 110, easing: "cubic-bezier(.2,.8,.25,1)", fill: "both" });
+  });
+  stage.getAnimations().forEach(a => a.cancel());  // instead of rising, it lands on the pile
+  anim(stage, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 280, delay: 560 });
+  setTimeout(() => layer.remove(), 1300);
+}
+
+// A grammar card answered right: the answer leaves the box it was typed in and drops into the
+// sentence's gap (its "（　）"), which closes around it.
+function dropIntoGap(line, input, answer) {
+  const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode()) && !node.data.includes("（　）"));
+  if (!node || !answer) return;
+  const hole = node.splitText(node.data.indexOf("（　）"));
+  hole.splitText(3);
+  const gap = el("span", { class: "gap-fill" }, "（　）");
+  hole.replaceWith(gap);
+  const fill = () => { gap.textContent = answer; gap.classList.add("filled"); };
+  if (!motionOK()) { fill(); return anim(gap, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 }); }
+  const a = input.getBoundingClientRect(), g = gap.getBoundingClientRect();
+  const x = a.left + a.width / 2, y = a.top + a.height / 2;
+  const dx = g.left + g.width / 2 - x, dy = g.top + g.height / 2 - y;
+  const chip = el("span", { class: "drop-chip", lang: "ja", "aria-hidden": "true", style: `left:${x}px;top:${y}px` }, answer);
+  document.body.append(chip);
+  anim(chip, [
+    { transform: "translate(-50%, -50%)" },
+    { transform: `translate(calc(-50% + ${dx * .5}px), calc(-50% + ${dy * .5 - 46}px)) scale(1.1)`, offset: .45 },
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`, offset: .82 },
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 4}px)) scale(1.04, .94)`, offset: .92 },
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))` }],
+    { duration: 620, easing: "cubic-bezier(.4,0,.3,1)", fill: "forwards" }).finished.then(() => {
+      chip.remove();
+      fill();
+      anim(gap, [{ transform: "scale(1.12)" }, { transform: "none" }], { duration: 260 });
+    });
+}
+
 // Sensei is writing: a brush stroke drawn over and over until the first words arrive.
 function writingMark() {
   const mark = el("span", { class: "typing brush", role: "status", "aria-label": "Sensei is writing" });
@@ -367,18 +499,21 @@ const ttsChecked = (async () => {
 const serverVoice = () => tts.running || tts.prerendered;
 const hasVoice = () => serverVoice() || !!jaVoice;
 
+// Both say `text` and give a promise settled when the voice stops (finished, cut off or failed).
 function browserSpeak(text) {
-  if (!jaVoice) return;
+  if (!jaVoice) return Promise.resolve();
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.voice = jaVoice;
   u.lang = "ja-JP";
   u.rate = 0.8;
+  const done = new Promise(resolve => { u.onend = u.onerror = () => resolve(); });
   speechSynthesis.speak(u);
+  return done;
 }
 
 function speak(text) {
-  if (!text) return;
+  if (!text) return Promise.resolve();
   reading?.stop();  // a reply being read aloud (readAloud)
   currentAudio?.pause();
   if ("speechSynthesis" in window) speechSynthesis.cancel();
@@ -386,9 +521,13 @@ function speak(text) {
   const audio = new Audio(`/api/tts?text=${encodeURIComponent(text)}`);
   currentAudio = audio;
   let fellBack = false;
-  const fallback = () => { if (!fellBack) { fellBack = true; browserSpeak(text); } };
-  audio.addEventListener("error", fallback);
-  audio.play().catch(fallback);
+  return new Promise(resolve => {
+    const fallback = () => { if (!fellBack) { fellBack = true; browserSpeak(text).then(resolve); } };
+    audio.addEventListener("error", fallback);
+    audio.addEventListener("ended", () => resolve());
+    audio.addEventListener("pause", () => { if (!fellBack) resolve(); });  // another sound took over
+    audio.play().catch(fallback);
+  });
 }
 
 // Generate audio ahead of time (one sentence at a time, the engine is single-file),
@@ -411,7 +550,7 @@ function speakButton(text) {
     type: "button",
     title: hasVoice() ? "Play sound" : "No Japanese voice available",
     "aria-label": "Play sound",
-    onclick: e => { e.stopPropagation(); speak(text); },
+    onclick: e => { e.stopPropagation(); ripplesWhile(e.currentTarget, speak(text)); },
   }, icon("sound"));
 }
 

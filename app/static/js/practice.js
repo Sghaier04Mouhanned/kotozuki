@@ -1131,6 +1131,10 @@ async function renderStoryPage(body, id) {
     el("p", { class: "hint" }, `Story and translation by ${s.model} (AI). The app checked every word against your list.`));
   body.replaceChildren(page);
   window.scrollTo(0, 0);
+  // The new words are marked one after another, as with a highlighter pen.
+  [...page.querySelectorAll(".rich .w.new")].slice(0, 12).forEach((w, i) => motionOK()
+    ? anim(w, [{ backgroundSize: "0% 100%" }, { backgroundSize: "100% 100%" }], { duration: 420, delay: 300 + i * 260, easing: "cubic-bezier(.6,0,.3,1)" })
+    : anim(w, [{ opacity: .4 }, { opacity: 1 }], { duration: 200 }));
 }
 
 /* ================= pitch-accent shadowing ================= */

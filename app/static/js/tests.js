@@ -378,6 +378,7 @@ function renderMockReport(body, test, report) {
       el("div", { class: "lesson-level" }, `JLPT ${test.level} mock test`),
       el("h2", {}, `${report.score} / ${report.max} points`),
       el("p", { class: "goal" }, `Pass mark ${report.pass_mark} · ${report.correct} of ${report.total} questions right`)),
+    ensoScore(report.score, report.max, `of ${report.max} points`, report.passed ? "合格" : null),
     verdict,
     el("table", { class: "vocab-table mock-sections" }, el("tbody", {}, report.sections.map(s =>
       el("tr", {},
@@ -633,8 +634,7 @@ function runQuiz(body, questions) {
     });
 
     body.replaceChildren(el("div", { class: "empty" },
-      bigMark(pct >= 80 ? "full" : pct >= 50 ? "half" : "crescent"),
-      el("div", { class: "score-big" }, `${summary.correct} / ${summary.total}`),
+      ensoScore(summary.correct, summary.total, `of ${summary.total} right`, pct >= 80 ? "良" : null),
       el("p", {}, pct >= 80 ? "Excellent! You're on track for N5." : pct >= 50 ? "Good work. Review the misses below." : "Keep going. Every quiz makes the next one easier."),
       el("div", { class: "type-bars" }, Object.entries(summary.by_type).map(([t, [c, n]]) =>
         el("div", { class: "type-bar" },

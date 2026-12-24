@@ -405,6 +405,7 @@ async function sendMessage(text) {
   composerBusy(true);
   const box = $("#messages");
   let pending = null, reply = "";
+  const fresh = [];  // the reply's newest pieces, still inking in (inkWords)
 
   try {
     if (!tutor.chatId) {
@@ -456,7 +457,9 @@ async function sendMessage(text) {
         pending.before(el("div", { class: "notice" }, event.message));
       } else if (event.type === "delta") {
         reply += event.text;
+        fresh.push({ n: event.text.length, at: performance.now() });
         bubble.innerHTML = renderRich([{ t: reply }]);
+        inkWords(bubble, fresh);  // the new words come out of a soft blur
         scrollMessages();
       } else if (event.type === "done") {
         const done = messageEl(event.message);

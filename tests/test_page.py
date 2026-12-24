@@ -82,6 +82,16 @@ class Script(unittest.TestCase):
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
+    def test_no_two_parts_define_the_same_name(self):
+        # The parts share one scope: a function a later part defines again silently replaces the
+        # earlier one (a whiteboard's inkIn once replaced the chat's).
+        where = {}
+        for part in PARTS:
+            top = r"^(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)"
+            for name in re.findall(top, part.read_text(encoding="utf-8"), re.M):
+                where.setdefault(name, []).append(part.name)
+        self.assertEqual({n: parts for n, parts in where.items() if len(parts) > 1}, {})
+
     def runs(self, say: str) -> list[list[str]]:
         start, end = SCRIPT.index("const JA_RUN"), SCRIPT.index("let enVoice")
         code = SCRIPT[start:end] + f"console.log(JSON.stringify(speechRuns({json.dumps(say)})));"

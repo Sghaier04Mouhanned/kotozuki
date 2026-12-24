@@ -273,7 +273,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1rem; height: 1rem;
 .today-en { color: var(--muted-page); font-weight: 500; }
 .streak-chip { display: inline-flex; align-items: center; gap: .55rem; margin: 0; padding: .45rem 1rem;
   border: 1px solid var(--border-strong); border-radius: 999px; font-size: .9rem; }
-.streak-chip svg { width: 18px; height: 18px; color: var(--seal); }
+.streak-chip svg { width: 18px; height: 18px; color: var(--seal); overflow: visible; transform-origin: 50% 1px; }
 .today-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2rem; align-items: center;
   padding: 2.5rem 2.75rem; border-radius: 22px; }
 .today-kicker { margin: 0; color: var(--muted); font-size: .9rem; }
@@ -916,6 +916,42 @@ body.focus-mode { display: block; padding-bottom: 0; }
 @media (prefers-reduced-motion: reduce) { .paused-tag.fresh { animation-name: ink-breathe-in; } }
 @keyframes ink-breathe-in { from { opacity: 0; } }
 
+/* ---- motion, third set (base.js): ripples, ink, the ensō, dealt cards, the dropped particle ---- */
+/* rings spreading from a play button while it plays */
+.rippling { position: relative; overflow: visible; }
+.ripple { position: absolute; inset: 0; border-radius: inherit; border: 2px solid var(--accent); pointer-events: none; opacity: 0; }
+.speak .ripple { border-radius: 50%; }
+/* Sensei's newest words come out of a soft blur */
+.ink-in { animation: ink-in .52s ease-out both; }
+@keyframes ink-in { from { opacity: 0; filter: blur(4px); } }
+/* a score drawn as an ensō (円相), with a seal for a pass */
+.enso-score { position: relative; width: 150px; height: 150px; margin: .25rem auto .5rem; }
+.enso-score svg { width: 100%; height: 100%; overflow: visible; }
+.enso-track { fill: none; stroke: var(--surface-2); stroke-width: 5; }
+.enso { fill: none; stroke: var(--text); stroke-linecap: round; stroke-dasharray: 1; }
+.enso-text { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: .1rem; }
+.enso-text b { font-family: var(--serif); font-size: 2.2rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.enso-text span { font-size: .75rem; color: var(--muted); }
+.enso-seal { position: absolute; right: -16px; bottom: 4px; width: 2.9rem; height: 2.9rem; font-size: .95rem; letter-spacing: -.05em; }
+/* the start of a review session: cards dealt in a loose pile */
+#review-body { position: relative; }
+.deal-layer { position: absolute; pointer-events: none; z-index: 1; }
+.deal-card { position: absolute; inset: 6% 18%; border-radius: 24px; background: var(--surface); border: 1px solid var(--border-strong);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .3); }
+/* a grammar card's answer dropping into its gap */
+.drop-chip { position: fixed; z-index: 60; pointer-events: none; padding: .1rem .55rem; border-radius: 9px; font-family: var(--jp); font-size: 1.4rem;
+  background: var(--ok-soft); border: 2px solid var(--ok); color: var(--text); backdrop-filter: blur(4px); }
+.gap-fill { display: inline-block; }
+.gap-fill.filled { color: var(--ok); border-bottom: 2px solid var(--ok); padding: 0 .15em; }
+/* kana just studied light up on the chart, like lanterns, then settle */
+.kana-cell { transition: background 1.2s ease, box-shadow 1.2s ease, border-color 1.2s ease; }
+.kana-cell.lantern-lit { background: color-mix(in srgb, var(--moon) 26%, var(--surface)); border-color: color-mix(in srgb, var(--moon) 75%, transparent);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--moon) 35%, transparent); transition-duration: .25s; }
+@media (prefers-reduced-motion: reduce) {
+  .ink-in { animation: none; }
+  .kana-cell { transition: none; }
+}
+
 /* ---- more motion: seals on finished work, ink ticks, the full moon, words flying home ---- */
 /* a small red seal, e.g. 済 on a finished lesson and on today's plan when it's all done (base.js sealMark) */
 .seal-mark { display: inline-grid; place-items: center; width: 1.7rem; height: 1.7rem; flex: none;
@@ -1088,7 +1124,7 @@ button.quiz-choice.bad { animation: kz-shake .36s ease-out; }
 @keyframes ink-wash { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: ink-breathe 2.4s ease-in-out infinite; background: var(--surface-2); } }
 @keyframes ink-breathe { 50% { opacity: .45; } }
-.story-page .rich .w.new { background: color-mix(in srgb, var(--accent) 18%, transparent);
+.story-page .rich .w.new { background: no-repeat 0 0 / 100% 100% linear-gradient(color-mix(in srgb, var(--accent) 18%, transparent), color-mix(in srgb, var(--accent) 18%, transparent));
   box-shadow: inset 0 -2px 0 var(--accent); }
 .story-romaji { font-family: var(--mono); font-size: .8rem; color: var(--muted); }
 .story-page.no-romaji .story-romaji, .story-page.no-english .story-en { display: none; }

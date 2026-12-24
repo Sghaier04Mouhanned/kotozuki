@@ -42,9 +42,15 @@ async function renderReview() {
   // last: the last answer, which can be taken back ({kind, reviewId, show, correct, missKey}).
   // view: counts the cards shown, so a timer from a card no longer shown does nothing.
   // celebrated: the end of this session has had its count-up and petals.
-  const session = { reviewed: 0, correct: 0, missed: [], last: null, view: 0, celebrated: false };
+  // dealt: the session's first card came in on a pile of dealt cards.
+  const session = { reviewed: 0, correct: 0, missed: [], last: null, view: 0, celebrated: false, dealt: false };
   // A card comes up rising (the one before left sideways, in its grade()); the bar eases on from where it was.
-  const showStage = (...nodes) => { body.replaceChildren(...nodes); rise(body.querySelector(".card-stage")); };
+  const showStage = (...nodes) => {
+    body.replaceChildren(...nodes);
+    const stage = body.querySelector(".card-stage");
+    rise(stage);
+    if (!session.dealt && !session.reviewed && stage) { session.dealt = true; dealIn(stage); }
+  };
   let barPct = 0;
   const miss = (key, ask, answer, say) => {
     if (session.missed.some(m => m.key === key)) return null;
@@ -384,7 +390,9 @@ async function renderReview() {
       later(() => input.focus(), 0);
     } else if (card.kind === "listen") {
       // Hear the sentence; type what you heard if you like (checked by its sounds), then see it.
-      const play = () => speak(card.jp);
+      const play = () => ripplesWhile(playBtn, speak(card.jp));
+      const playBtn = el("button", { class: "btn listen-play", type: "button", onclick: () => play(), "aria-label": "Play the sentence" },
+        icon("sound"), " Play");
       const attempt = el("input", { class: "answer", lang: "ja", autocomplete: "off", autocapitalize: "off",
         spellcheck: "false", placeholder: "what you heard (optional)", "aria-label": "What you heard, in kana or romaji (optional)" });
       const reveal = el("div", { class: "reveal" });
@@ -424,9 +432,7 @@ async function renderReview() {
       keys(["Enter", "check what you heard, or show the sentence"], ["1–4", "how well you understood"], ["Esc", "end session"]);
       stage.append(
         el("div", { class: "prompt-label" }, "Listen. What is said, and what does it mean?"),
-        el("button", { class: "btn listen-play", type: "button", onclick: play, "aria-label": "Play the sentence" },
-          icon("sound"), " Play"),
-        attempt, reveal);
+        playBtn, attempt, reveal);
       later(play, 250);
       later(() => attempt.focus(), 0);
     } else if (card.kind === "grammar") {
@@ -435,8 +441,9 @@ async function renderReview() {
         placeholder: "kana or romaji", "aria-label": "The missing part, in kana or romaji" });
       const feedback = el("div", { class: "feedback" });
       const reveal = el("div", { class: "reveal" });
+      const blankedLine = richEl("div", { class: "jp-line review-sentence", lang: "ja" }, card.blanked);
       const showAnswer = res => {
-        revealWith(reveal, 
+        revealWith(reveal,
           richEl("div", { class: "jp-line review-sentence", lang: "ja" }, card.segments),
           el("div", { class: "muted" }, card.romaji),
           card.lesson ? el("div", { class: "muted word-level" }, card.lesson) : "",
@@ -456,7 +463,7 @@ async function renderReview() {
         input.readOnly = true;
         const res = await api.post("/api/deck/check-blank", { card_id: card.id, answer: input.value });
         input.classList.add(res.correct ? "ok" : "bad");
-        if (res.correct) stampSeal(input);
+        if (res.correct) { stampSeal(input); dropIntoGap(blankedLine, input, res.answer || input.value.trim()); }
         feedback.className = `feedback ${res.correct ? "ok" : "bad"}`;
         feedback.textContent = res.correct ? "✓ Right. How easily did it come?"
           : res.fits ? `The sentence has 「${res.answer}」. Yours can fit there too.`
@@ -466,7 +473,7 @@ async function renderReview() {
       keys(["Enter", "check, then Good"], ["1–4", "how well you knew it"], ["Esc", "end session"]);
       stage.append(
         el("div", { class: "prompt-label" }, card.blank === "particle" ? "Which particle goes in the blank?" : "Which ending goes in the blank?"),
-        richEl("div", { class: "jp-line review-sentence", lang: "ja" }, card.blanked),
+        blankedLine,
         el("div", { class: "quiz-meaning" }, `“${card.en}”`),
         input, feedback, reveal);
       later(() => input.focus(), 0);
@@ -619,7 +626,7 @@ async function renderReview() {
     const back = el("button", { class: "btn btn-primary", type: "button", hidden: true,
       onclick: () => { document.body.classList.add("focus-mode"); loadBatch().catch(showError); } }, "Continue: cards are due again");
     const nextSession = () => {
-      Object.assign(session, { reviewed: 0, correct: 0, missed: [], last: null, celebrated: false });
+      Object.assign(session, { reviewed: 0, correct: 0, missed: [], last: null, celebrated: false, dealt: false });
       barPct = 0;
       document.body.classList.add("focus-mode");
       loadBatch().catch(showError);

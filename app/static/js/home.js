@@ -87,6 +87,18 @@ function fullMoon() {
   if (!$("#view-home").hidden) petalsOn($(".today-hero"), 12);
 }
 
+// The paper lantern the streak hangs from (index.html): a swing from its cord, and a glow.
+function swingLantern() {
+  const svg = $("#streak-chip svg");
+  if (!svg) return;
+  if (motionOK()) {
+    anim(svg, [{ transform: "rotate(0deg)" }, { transform: "rotate(-12deg)" }, { transform: "rotate(8deg)" }, { transform: "rotate(-4deg)" },
+      { transform: "rotate(2deg)" }, { transform: "rotate(0deg)" }], { duration: 1400, delay: 300, easing: "ease-out" });
+  }
+  const light = svg.querySelector(".lantern-light");
+  if (light) anim(light, [{ opacity: 0 }, { opacity: .45, offset: .3 }, { opacity: 0 }], { duration: 1600, delay: 300, easing: "ease-out" });
+}
+
 const WEEKDAYS_JA = "日月火水木金土";
 
 function greet() {
@@ -141,6 +153,10 @@ async function renderHome() {
     : stats.next_due ? `Next review ${timeUntil(stats.next_due)}` : "Learn your first kana to start";
   $("#streak-chip").hidden = !stats.streak_days;
   $("#streak-text").textContent = `${stats.streak_days} day${stats.streak_days === 1 ? "" : "s"} in a row`;
+  // The streak's lantern swings once and glows when the streak has grown since Today was last shown.
+  const streakSeen = prefs.get("streak.seen", null);
+  prefs.set("streak.seen", stats.streak_days);
+  if (streakSeen !== null && stats.streak_days > streakSeen) swingLantern();
   $("#stat-today").textContent = stats.reviews_today;
   $("#stat-accuracy").textContent = stats.accuracy_today === null
     ? `review${stats.reviews_today === 1 ? "" : "s"} today`
