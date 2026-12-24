@@ -26,37 +26,102 @@ function mockChoice(c) {
   return Array.isArray(c) ? inlineRuby(c) : el("span", { lang: "ja" }, c);
 }
 
+// A section's name in English, beside its Japanese one.
+const MOCK_SECTION_EN = { "聴解": "listening", "読解": "reading" };
+
+// The last test's score as a ring with each section against its minimum and where the points went,
+// then the five levels to take, what happens during a test, and the level's tests against its pass line.
 async function renderMock() {
   const body = $("#mock-body");
+  body.classList.toggle("bare", !routeArg);  // a finished test's review and a running test sit on their panel
   if (routeArg) return renderMockReview(body, routeArg);
   const data = await api.get("/api/mock");
-  const pill = h => el("span", { class: `status-pill ${h.passed ? "done" : "started"}` }, h.passed ? "Pass" : "Not yet");
+  const last = data.latest;
+
+  let lastCard = "";
+  if (last) {
+    const over = last.score - last.pass_mark;
+    const short = last.sections.filter(s => !s.met_minimum);
+    const headline = last.passed ? `A pass, ${over} point${over === 1 ? "" : "s"} over the line`
+      : short.length ? `Under the minimum in ${short.map(s => MOCK_SECTION_EN[s.title] || "language and reading").join(" and ")}`
+      : `${-over} point${over === -1 ? "" : "s"} to go`;
+    const groups = Object.entries(last.groups).filter(([g, r]) => r.total && MOCK_GROUPS[g])
+      .sort((a, b) => a[1].correct / a[1].total - b[1].correct / b[1].total).slice(0, 3);
+    const tone = r => r.correct / r.total >= .8 ? "ok" : r.correct / r.total >= .6 ? "close" : "low";
+    const missed = last.total - last.correct;
+    const f = last.max ? last.score / last.max : 0;
+    lastCard = el("section", { class: "mock-last", "aria-labelledby": "mock-last-h" },
+      el("div", { class: `mock-ring${last.passed ? " passed" : ""}`, style: `--f:${(f * 100).toFixed(1)}%`, role: "img",
+        "aria-label": `${last.score} of ${last.max} points, ${last.passed ? "passed" : "not passed yet"}` },
+        el("div", {}, el("b", {}, String(last.score)), el("span", { class: "muted" }, `of ${last.max}`),
+          el("span", { class: `mock-ring-pill${last.passed ? " ok" : ""}` }, last.passed ? "passed" : "not yet"))),
+      el("div", { class: "mock-last-main" },
+        el("span", { class: "muted" }, `Your last test · ${last.level} · ${storyDate(last.finished_at, { day: "numeric", month: "long" })}`),
+        el("h2", { id: "mock-last-h" }, headline),
+        last.sections.map(s => el("div", { class: "mock-section" },
+          el("div", { class: "mock-section-head" },
+            el("span", {}, el("span", { lang: "ja" }, s.title.replace(/（.*?）/, "")), el("span", { class: "muted" }, ` ${MOCK_SECTION_EN[s.title] || (s.key === "language" ? "language" : "language and reading")}`)),
+            el("span", {}, `${s.score} / ${s.max}`)),
+          el("div", { class: "mock-bar" },
+            el("i", { style: `width:${s.score / s.max * 100}%` }),
+            el("span", { class: "mock-min", style: `left:${s.minimum / s.max * 100}%`, title: `minimum ${s.minimum}` })),
+          el("span", { class: `mock-section-note${s.met_minimum ? "" : " bad"}` }, `at least ${s.minimum} needed ${s.met_minimum ? "✓" : "✗"}`)))),
+      el("div", { class: "mock-last-side" },
+        el("h3", {}, "Where the points went"),
+        groups.map(([g, r]) => el("div", { class: "mock-group" },
+          el("span", {}, MOCK_GROUPS[g][1], " ", el("span", { lang: "ja", class: "muted" }, MOCK_GROUPS[g][0])),
+          el("span", { class: `mock-group-score ${tone(r)}` }, `${r.correct} of ${r.total}`))),
+        el("a", { class: "btn", href: `#mock/${last.id}` }, missed ? `Go over the ${missed} I missed` : "Look back at the test")));
+  }
+
+  const levelCards = data.levels.map(l => {
+    const mine = data.history.filter(h => h.level === l.level);
+    const minutes = l.parts.reduce((a, p) => a + (p.minutes || 0), 0);
+    const featured = last ? l.level === last.level : l.level === "N5";
+    return el("div", { class: `mock-level-card${featured ? " featured" : ""}` },
+      el("b", {}, l.level),
+      el("span", { class: "muted" }, `${l.parts.length} parts · pass ${l.pass_mark} / ${l.max}`),
+      el("span", { class: "muted" }, `about ${minutes} min, then listening`),
+      el("span", { class: mine.length ? (l.best >= l.pass_mark ? "mock-best ok" : "mock-best") : "muted" },
+        mine.length ? `Best ${l.best}${mine.some(h => h.passed) ? " · passed" : ""}` : "Not yet"),
+      el("button", { class: `btn${featured ? " btn-primary" : ""}`, type: "button", "data-level": l.level,
+        title: l.fresh_tests ? `Unseen passages, listening and grammar for ${l.fresh_tests} more test${l.fresh_tests > 1 ? "s" : ""}`
+          : "You've seen all of this level's passages, listening and grammar; the least-seen come back first",
+        onclick: e => startMock(body, l.level, e.currentTarget) }, mine.length ? "Take it again" : `Start ${l.level}`));
+  });
+
+  // this level's tests, oldest first, against its pass line
+  const chartLevel = last?.level || "N5";
+  const tests = data.history.filter(h => h.level === chartLevel).slice(0, 8).reverse();
+  const levelInfo = data.levels.find(l => l.level === chartLevel);
+  const chart = tests.length ? el("section", { class: "mock-card", "aria-labelledby": "mock-history-h" },
+    el("div", { class: "lesson-part-head" }, el("h2", { id: "mock-history-h" }, `Your ${chartLevel} tests`),
+      el("span", { class: "muted" }, `pass line at ${levelInfo.pass_mark}`)),
+    el("div", { class: "mock-history" },
+      el("span", { class: "mock-pass-line", style: `bottom:${levelInfo.pass_mark / levelInfo.max * 100}%`, "aria-hidden": "true" }),
+      tests.map(h => el("a", { class: `mock-history-bar${h.passed ? " passed" : ""}`, href: `#mock/${h.id}`,
+        style: `height:${Math.max(4, h.score / levelInfo.max * 100)}%`,
+        "aria-label": `${storyDate(h.finished_at)}: ${h.score} points${h.passed ? ", passed" : ""}` }))),
+    el("div", { class: "mock-history-labels" }, tests.map(h => el("span", {}, `${storyDate(h.finished_at)} · ${h.score}`)))) : "";
+
   body.replaceChildren(
-    pageHead("模試", "Mock tests", "A JLPT-style test at about half the real length: vocabulary, grammar and reading against the clock, then listening that plays once."),
-    el("p", { class: "muted" },
-      "You get a score per section, scaled to the JLPT's points and compared with the real pass marks. The real test equates scores across sittings, so treat yours as an estimate."),
-    el("div", { class: "lesson-grid mock-grid" }, data.levels.map(l =>
-      el("div", { class: "lesson-card mock-card" },
-        el("div", { class: "num" }, `JLPT ${l.level}`, l.last && pill(l.last)),
-        el("div", { class: "title" }, `${l.level} mock test`),
-        el("ul", { class: "mock-parts" },
-          l.parts.map(p => el("li", {}, el("span", { lang: "ja" }, p.title), el("span", { class: "muted" }, p.minutes ? `${p.minutes} min` : `${l.questions.listening} items, heard once`)))),
-        el("div", { class: "goal" }, `${l.questions.vocab} vocabulary · ${l.questions.grammar} grammar · ${l.questions.reading} reading · ${l.questions.listening} listening`),
-        el("div", { class: "goal" }, `Pass mark ${l.pass_mark} / ${l.max}`, l.best != null ? ` · your best ${l.best}` : ""),
-        el("div", { class: "goal muted" }, l.fresh_tests
-          ? `Unseen passages, listening and grammar for ${l.fresh_tests} more test${l.fresh_tests > 1 ? "s" : ""}`
-          : "You've seen all of this level's passages, listening and grammar; the least-seen come back first"),
-        el("button", { class: "btn btn-primary", type: "button", "data-level": l.level, onclick: e => startMock(body, l.level, e.currentTarget) },
-          el("span", { class: "arrow" }, `Start ${l.level} test`))))),
-    data.history.length ? el("div", { class: "lesson-section" },
-      el("h3", {}, "Your results"),
-      el("div", { class: "list" }, data.history.map(h =>
-        el("a", { class: "list-row word-row", href: `#mock/${h.id}` },
-          el("span", { class: "mock-level" }, h.level),
-          el("div", { class: "list-main" },
-            el("div", {}, `${h.score} points`, el("span", { class: "muted" }, ` · ${h.correct} / ${h.total} correct`)),
-            el("div", { class: "list-sub" }, new Date(h.finished_at * 1000).toLocaleString())),
-          pill(h))))) : "",
+    pageHead("模擬試験", "Mock tests",
+      "A JLPT-style test at about half the real length: its parts in order against the clock, listening played once, and a score on the JLPT's scale."),
+    lastCard,
+    el("section", { class: "mock-levels", "aria-labelledby": "mock-levels-h" },
+      el("div", { class: "lesson-part-head" }, el("h2", { id: "mock-levels-h" }, "Take a test"),
+        el("span", { class: "muted" }, "pass marks as on the real test")),
+      el("div", { class: "mock-level-grid" }, levelCards)),
+    el("div", { class: "mock-pair" },
+      el("section", { class: "mock-card", "aria-labelledby": "mock-how-h" },
+        el("h2", { id: "mock-how-h" }, "During the test"),
+        el("ol", { class: "mock-how" },
+          el("li", {}, "One part at a time, in the JLPT's order, each against its own clock."),
+          el("li", {}, "No furigana beyond the level's kanji list, and no dictionary."),
+          el("li", {}, "Listening plays once, as on the day."),
+          el("li", {}, "Answers, scores and explanations at the end; the questions you miss go to “Questions to try again”."),
+          el("li", { class: "muted" }, "The real test equates scores across sittings, so treat yours as an estimate."))),
+      chart),
   );
   // Opened from the Practice page's "Take the N5 test again": straight to that test's first part.
   const launch = mockLaunch && body.querySelector(`[data-level="${mockLaunch}"]`);
@@ -65,6 +130,7 @@ async function renderMock() {
 }
 
 async function startMock(body, level, button) {
+  body.classList.remove("bare");  // the test itself sits on its panel
   button.disabled = true;
   button.textContent = "Preparing the test…";
   await ttsChecked;
@@ -676,18 +742,19 @@ async function renderQuiz() {
     if (!types.length) { error.textContent = "Pick at least one kind of question."; return; }
     if (!lessonIds.length && !include) { error.textContent = "Pick at least one lesson."; return; }
     if (settings.source === "custom") settings.lessons = lessonIds;
-    prefs.set("quiz", launch?.types ? { ...settings, types: ownTypes } : settings);
+    if (!launch?.lesson) prefs.set("quiz", launch?.types ? { ...settings, types: ownTypes } : settings);
     try {
       const { questions } = await api.post("/api/quiz/new", { lessons: lessonIds, include_saved: include, count: settings.count,
         types, kanji_source: settings.kanji_source });
-      runQuiz(body, questions, about().slice(0, 80));
+      runQuiz(body, questions, about().slice(0, 80), launch?.lesson);
     } catch (err) {
       error.textContent = err.message;
     }
   }
 }
 
-function runQuiz(body, questions, about = null) {
+// `lesson` ({id, title}): the lesson page's quick check, which finishes the lesson at 80% or more.
+function runQuiz(body, questions, about = null, lesson = null) {
   body.classList.remove("bare");
   const results = [];
   let index = 0;
@@ -793,8 +860,18 @@ function runQuiz(body, questions, about = null) {
       refreshBadge();
     });
 
+    let lessonNote = null;
+    if (lesson && pct >= 80) {
+      const res = await api.post(`/api/lessons/${lesson.id}/complete`, {});
+      refreshBadge();
+      lessonNote = el("p", { class: "feedback ok" }, `${lesson.title} is done ✓`,
+        res.words_added ? ` · ${res.words_added} words added to your reviews` : "");
+    } else if (lesson) {
+      lessonNote = el("p", { class: "muted" }, `80% or more finishes ${lesson.title}. Read it again, then try once more.`);
+    }
     body.replaceChildren(el("div", { class: "empty" },
       ensoScore(summary.correct, summary.total, `of ${summary.total} right`, pct >= 80 ? "良" : null),
+      lessonNote,
       el("p", {}, pct >= 80 ? "Excellent! You're on track for N5." : pct >= 50 ? "Good work. Review the misses below." : "Keep going. Every quiz makes the next one easier."),
       el("div", { class: "type-bars" }, Object.entries(summary.by_type).map(([t, [c, n]]) =>
         el("div", { class: "type-bar" },
@@ -807,6 +884,7 @@ function runQuiz(body, questions, about = null) {
           el("li", {}, el("strong", {}, `${QUIZ_TYPES[r.q.type][1]}: `), r.q.explain, el("span", { class: "muted" }, ` (you picked ${r.picked})`))))),
       el("div", { class: "btn-row" },
         addBtn,
+        lesson ? el("a", { class: "btn", href: `#lessons/${lesson.id}` }, `Back to ${lesson.title}`) : "",
         el("button", { class: "btn", type: "button", onclick: () => route() }, "New quiz"))));
   }
 

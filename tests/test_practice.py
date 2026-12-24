@@ -156,6 +156,42 @@ class Pages(unittest.TestCase):
         self.assertEqual((data["pace"]["days"], data["pace"]["words"]), (28, 1))
         self.assertEqual(data["totals"]["mock_tests"], 0)
 
+    def test_a_lesson_knows_its_neighbours_and_its_level(self):
+        from app import lessons
+        first, second = lessons.LESSONS[0], lessons.LESSONS[1]
+        one = client().get(f"/api/lessons/{first['id']}").json()
+        two = client().get(f"/api/lessons/{second['id']}").json()
+        self.assertEqual((one["prev_id"], one["next_id"], one["next_title"]), (None, second["id"], second["title"]))
+        self.assertEqual((two["prev_id"], two["prev_title"]), (first["id"], first["title"]))
+        self.assertEqual(one["level_size"], sum(1 for les in lessons.LESSONS if lessons.level(les) == one["level"]))
+
+    def test_a_lessons_words_without_finishing_it(self):
+        from app import lessons
+        lesson = lessons.LESSONS[2]
+        with db.connect() as conn:
+            clear(conn)
+        c = client()
+        added = c.post(f"/api/lessons/{lesson['id']}/words").json()["words_added"]
+        self.assertEqual(added, len(lesson["vocab"]))
+        after = c.get(f"/api/lessons/{lesson['id']}").json()
+        self.assertTrue(all(v["saved"] for v in after["vocab"]))
+        self.assertNotEqual(after["status"], "done")
+        self.assertEqual(c.post(f"/api/lessons/{lesson['id']}/words").json()["words_added"], 0)
+
+    def test_the_last_mock_test_with_its_sections(self):
+        from unittest.mock import AsyncMock, patch
+        with db.connect() as conn:
+            clear(conn)
+        c = client()
+        self.assertIsNone(c.get("/api/mock").json()["latest"])
+        with patch("app.mock_api.voices", AsyncMock(return_value=None)):
+            test = c.post("/api/mock/N5/start").json()
+        c.post(f"/api/mock/{test['id']}/submit", json={"answers": {}})
+        latest = c.get("/api/mock").json()["latest"]
+        self.assertEqual((latest["id"], latest["level"], latest["score"], latest["passed"]), (test["id"], "N5", 0, False))
+        self.assertEqual([s["minimum"] for s in latest["sections"]], [38, 19])
+        self.assertTrue(latest["groups"] and all(g["correct"] == 0 for g in latest["groups"].values()))
+
     def test_every_scene_has_its_goal_as_steps_and_phrases(self):
         for scene in client().get("/api/talk/scenarios").json()["scenarios"]:
             self.assertTrue(scene["role"].startswith("Sensei"), scene["id"])

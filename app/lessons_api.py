@@ -49,12 +49,18 @@ def get_lesson(lesson_id: str):
         status = _progress(conn).get(lesson_id, "new")
         saved = {(r["word"], r["reading"]) for r in conn.execute("SELECT word, reading FROM vocab")}
     index = lessons.LESSONS.index(lesson)
+    before = lessons.LESSONS[index - 1] if index > 0 else None
+    after = lessons.LESSONS[index + 1] if index + 1 < len(lessons.LESSONS) else None
     return {
         **lesson,
         "number": lessons.number(lesson),
         "level": lessons.level(lesson),
+        "level_size": sum(1 for les in lessons.LESSONS if lessons.level(les) == lessons.level(lesson)),
         "status": status,
-        "next_id": lessons.LESSONS[index + 1]["id"] if index + 1 < len(lessons.LESSONS) else None,
+        "next_id": after["id"] if after else None,
+        "next_title": after["title"] if after else None,
+        "prev_id": before["id"] if before else None,
+        "prev_title": before["title"] if before else None,
         "points": [furigana.annotate(p) for p in lesson["points"]],
         "examples": [{**e, "segments": furigana.annotate(e["jp"])} for e in lesson["examples"]],
         "vocab": [{**v, "segments": furigana.annotate(v["word"]), "saved": (v["word"], v["reading"]) in saved}
@@ -90,6 +96,15 @@ def add_words(conn, vocab: list[dict], source: str = "lesson") -> int:
             add_card(conn, "vocab", cur.lastrowid)
             added += 1
     return added
+
+
+@router.post("/{lesson_id}/words")
+def lesson_words(lesson_id: str):
+    """Put the lesson's vocabulary into the review deck without marking the lesson done."""
+    lesson = _lesson_or_404(lesson_id)
+    with connect() as conn:
+        added = add_words(conn, lesson["vocab"])
+    return {"words_added": added}
 
 
 @router.post("/{lesson_id}/complete")

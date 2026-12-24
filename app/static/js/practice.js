@@ -471,22 +471,63 @@ function shadowFeedback(cmp, heardText) {
     el("div", { class: "muted", style: "font-size:.82rem" }, `${who[0].toUpperCase()}${who.slice(1)} heard: `, el("span", { lang: "ja" }, heardText)));
 }
 
+// A lesson in four numbered parts (key points, examples to hear and say, its words, a quick check),
+// and beside them how far this visit has come, the words, pitch practice and the lessons either side.
 async function renderLesson(body, id) {
   const lesson = await api.get(`/api/lessons/${id}`);
+  body.classList.add("bare");
   prefetchSpeech(lesson.examples.map(e => e.jp));
   const showRomaji = prefs.get("lesson.romaji", true);
-  const romajiToggle = el("label", { class: "toggle" },
-    el("input", { type: "checkbox", checked: showRomaji, onchange: e => {
-      prefs.set("lesson.romaji", e.target.checked);
-      examples.classList.toggle("hide-romaji", !e.target.checked);
-    } }), "Romaji");
+  const furiganaOn = prefs.get("lesson.furigana", true);
+  const page = el("div", { class: `lesson-page${showRomaji ? "" : " hide-romaji"}${furiganaOn ? "" : " no-furigana"}` });
+  const toggle = (label, on, apply) => el("label", { class: "toggle" },
+    el("input", { type: "checkbox", checked: on, onchange: e => apply(e.target.checked) }), label);
 
-  const examples = el("div", { class: showRomaji ? "" : "hide-romaji" }, lesson.examples.map(ex => {
+  // ----- how far this visit has come: one step per part -----
+  const said = new Set();
+  let seenPoints = false;
+  let unsaved = lesson.vocab.filter(v => !v.saved).length;
+  let done = lesson.status === "done";
+  const sections = {};
+  const stepRows = [["points", "Key points"], ["examples", "Examples"], ["words", "Words"], ["check", "A quick check"]].map(([key, label], i) => {
+    const mark = el("span", { class: "lesson-step-mark", "aria-hidden": "true" }, String(i + 1));
+    const text = el("span", {}, label);
+    const row = el("li", { class: "lesson-step" }, el("button", { type: "button", class: "lesson-step-go",
+      onclick: () => sections[key]?.scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "start" }) }, mark, text));
+    return { key, label, mark, text, row, n: i + 1 };
+  });
+  function showSteps() {
+    const state = {
+      points: seenPoints,
+      examples: lesson.examples.length > 0 && said.size === lesson.examples.length,
+      words: !unsaved,
+      check: done,
+    };
+    const note = { examples: lesson.examples.length ? ` · ${said.size} of ${lesson.examples.length} said` : "", words: unsaved ? ` · ${unsaved} not in your reviews` : "" };
+    const current = stepRows.find(s => !state[s.key]);
+    for (const s of stepRows) {
+      s.row.classList.toggle("done", state[s.key]);
+      s.row.classList.toggle("current", s === current);
+      s.mark.textContent = state[s.key] ? "✓" : String(s.n);
+      s.text.replaceChildren(s.label, note[s.key] || "", state[s.key] ? el("span", { class: "visually-hidden" }, ", done") : "");
+    }
+  }
+
+  // ----- 1. key points -----
+  sections.points = el("section", { class: "lesson-part", "aria-labelledby": "lp-points" },
+    el("div", { class: "lesson-part-head" }, el("h2", { id: "lp-points" }, "1 · Key points"),
+      el("span", { class: "muted" }, "click any Japanese word to look it up")),
+    el("div", { class: "lesson-points-grid" }, lesson.points.map(segs => richEl("div", { class: "lesson-point" }, segs))));
+
+  // ----- 2. examples: hear each one, then say it -----
+  const examples = lesson.examples.map((ex, i) => {
     const result = el("div", { class: "shadow-result" });
-    return el("div", { class: "example" },
-      richEl("div", { class: "jp-line", lang: "ja" }, ex.segments),
-      el("div", { class: "romaji" }, ex.romaji),
-      el("div", { class: "en" }, ex.en),
+    const card = el("div", { class: "lesson-example" },
+      el("div", { class: "lesson-example-text" },
+        richEl("div", { class: "jp-line", lang: "ja" }, ex.segments),
+        el("div", { class: "romaji" }, ex.romaji),
+        el("div", { class: "en" }, ex.en),
+        result),
       el("div", { class: "example-actions" },
         speakButton(ex.jp),
         micButton({
@@ -496,24 +537,58 @@ async function renderLesson(body, id) {
             if (!text) { result.replaceChildren(el("span", { class: "muted" }, "Didn't catch anything. Try again.")); return; }
             const cmp = await api.post("/api/speech/compare", { target: ex.jp, heard: text });
             result.replaceChildren(shadowFeedback(cmp, text));
+            // said well: 80% or more of it heard right
+            if (cmp.score >= 80) { said.add(i); card.classList.add("said"); showSteps(); }
           },
           onError: message => result.replaceChildren(el("span", { class: "feedback bad" }, message)),
-        })),
-      result);
-  }));
+        })));
+    return card;
+  });
+  sections.examples = el("section", { class: "lesson-part", "aria-labelledby": "lp-examples" },
+    el("div", { class: "lesson-part-head" }, el("h2", { id: "lp-examples" }, "2 · Examples"),
+      el("span", { class: "muted" }, "hear each one, then say it: 80% or more ticks it")),
+    el("div", { class: "lesson-examples" }, examples));
 
-  const unsaved = lesson.vocab.filter(v => !v.saved).length;
-  const complete = el("button", { class: "btn", type: "button", disabled: lesson.status === "done" && !unsaved },
-    lesson.status === "done" ? (unsaved ? `Add ${unsaved} words to reviews` : "Completed ✓")
-      : `✓ Mark complete${unsaved ? ` · add ${unsaved} words to reviews` : ""}`);
-  complete.addEventListener("click", async () => {
-    complete.disabled = true;
-    const res = await api.post(`/api/lessons/${id}/complete`, {});
-    complete.textContent = res.words_added ? `Completed ✓ · ${res.words_added} words added` : "Completed ✓";
+  // ----- 3. words (beside the lesson) -----
+  const addWords = el("button", { class: "btn", type: "button" });
+  const showAddWords = () => {
+    addWords.disabled = !unsaved;
+    addWords.textContent = unsaved ? `Add ${unsaved} word${unsaved === 1 ? "" : "s"} to reviews` : "All in your reviews ✓";
+  };
+  addWords.addEventListener("click", async () => {
+    addWords.disabled = true;
+    await api.post(`/api/lessons/${id}/words`, {});
+    unsaved = 0;
+    sections.words.querySelectorAll(".lesson-word").forEach(n => n.classList.add("saved"));
+    showAddWords();
+    showSteps();
     refreshBadge();
   });
+  showAddWords();
+  sections.words = el("section", { class: "lesson-side-card", "aria-labelledby": "lp-words" },
+    el("div", { class: "lesson-part-head" }, el("h2", { id: "lp-words" }, "3 · Words"),
+      el("span", { class: "muted" }, `${lesson.vocab.length} words`)),
+    el("div", { class: "lesson-words" }, lesson.vocab.map(v => el("div", { class: `lesson-word${v.saved ? " saved" : ""}` },
+      el("span", { class: "lesson-word-jp" }, richEl("span", { class: "vw", lang: "ja" }, v.segments)),
+      el("span", { class: "muted" }, firstSense(v.meaning)),
+      speakButton(v.reading)))),
+    addWords);
 
-  const practice = el("button", { class: "btn btn-primary", type: "button" }, icon("chat"), "Practice with Sensei");
+  // ----- 4. a quick check: a quiz on this lesson; 80% or more and the lesson is done -----
+  const finish = el("button", { class: "btn btn-ghost", type: "button", hidden: done }, "Mark it done without the check");
+  finish.addEventListener("click", async () => {
+    finish.disabled = true;
+    const res = await api.post(`/api/lessons/${id}/complete`, {});
+    done = true;
+    unsaved = 0;
+    finish.hidden = true;
+    checkNote.textContent = res.words_added ? `Done ✓ · ${res.words_added} words added to your reviews` : "Done ✓";
+    showAddWords();
+    showSteps();
+    refreshBadge();
+  });
+  const checkNote = el("p", { class: "muted", role: "status" }, done ? "You've finished this lesson ✓. The check is still there to try again." : "");
+  const practice = el("button", { class: "link-btn", type: "button" }, "or practise with Sensei");
   practice.addEventListener("click", async () => {
     practice.disabled = true;
     const { chat_id } = await api.post(`/api/lessons/${id}/practice`, {});
@@ -522,35 +597,54 @@ async function renderLesson(body, id) {
     tutor.autoStart = "I've read the lesson. Let's practice!";
     location.hash = "#tutor";
   });
+  sections.check = el("section", { class: "lesson-part lesson-check", "aria-labelledby": "lp-check" },
+    el("div", { class: "lesson-check-text" },
+      el("h2", { id: "lp-check" }, "4 · A quick check"),
+      el("p", { class: "muted" }, "Ten questions on this lesson. Score 80% or more and the lesson is done: its words go to your reviews."),
+      checkNote),
+    el("div", { class: "lesson-check-actions" },
+      el("button", { class: "btn btn-primary", type: "button", onclick: () => {
+        quizLaunch = { key: "custom", lessons: [id], include_saved: false, count: 10, lesson: { id, title: `Lesson ${lesson.number}` } };
+        location.hash = "#quiz";
+      } }, "Check me: 10 questions"),
+      finish, practice));
 
-  body.replaceChildren(
-    el("div", { class: "lesson-head" },
-      el("a", { class: "back", href: "#lessons" }, "← All lessons"),
-      el("div", { class: "lesson-level" }, `JLPT ${lesson.level} · Lesson ${lesson.number}`),
-      el("h2", {}, lesson.title),
-      el("div", { class: "jp", lang: "ja" }, lesson.jp_title),
-      el("p", { class: "goal" }, `Goal: ${lesson.goal}`)),
-    el("div", { class: "lesson-section" },
-      el("h3", {}, "Key points"),
-      el("ul", { class: "lesson-points" }, lesson.points.map(segs => richEl("li", {}, segs)))),
-    el("div", { class: "lesson-section" },
-      el("h3", {}, "Examples", el("span", { class: "h3-tools" },
-        el("a", { class: "btn btn-ghost", href: `#pitch/${lesson.id}` }, "Pitch practice →"), romajiToggle)),
-      examples),
-    el("div", { class: "lesson-section" },
-      el("h3", {}, "Vocabulary"),
-      el("table", { class: "vocab-table" }, el("tbody", {}, lesson.vocab.map(v =>
-        el("tr", {},
-          el("td", {}, richEl("div", { class: "vw", lang: "ja" }, v.segments)),
-          el("td", { class: "vr", lang: "ja" }, v.reading !== v.word ? v.reading : ""),
-          el("td", { class: "vm" }, v.meaning),
-          el("td", {}, speakButton(v.reading))))))),
-    el("div", { class: "lesson-actions" },
-      practice,
-      complete,
-      lesson.next_id && el("a", { class: "btn btn-ghost", href: `#lessons/${lesson.next_id}` }, "Next lesson →")),
-    el("p", { class: "hint" }, "Tip: click any Japanese word to look it up."),
+  const level = lesson.level;
+  page.append(
+    el("div", { class: "page-top" },
+      el("header", { class: "page-head" },
+        el("a", { class: "back", href: "#lessons" }, `← ${level} lessons`),
+        el("span", { class: "page-kicker" }, `JLPT ${level} · Lesson ${lesson.number} of ${lesson.level_size}`),
+        el("h1", {}, lesson.title, " ", el("span", { class: "lesson-page-jp", lang: "ja" }, lesson.jp_title)),
+        el("p", {}, `Goal: ${lesson.goal}`)),
+      el("div", { class: "lesson-page-toggles" },
+        toggle("Furigana", furiganaOn, on => { prefs.set("lesson.furigana", on); page.classList.toggle("no-furigana", !on); }),
+        toggle("Romaji", showRomaji, on => { prefs.set("lesson.romaji", on); page.classList.toggle("hide-romaji", !on); }))),
+    el("div", { class: "lesson-page-layout" },
+      el("div", { class: "lesson-page-main" }, sections.points, sections.examples, sections.check),
+      el("aside", { class: "lesson-page-side" },
+        el("section", { class: "lesson-side-card", "aria-label": "In this lesson" },
+          el("h2", {}, "In this lesson"),
+          el("ol", { class: "lesson-steps" }, stepRows.map(s => s.row))),
+        sections.words,
+        el("section", { class: "lesson-side-card lesson-side-links" },
+          el("a", { href: `#pitch/${lesson.id}` }, "Pitch practice for this lesson"),
+          lesson.prev_id ? el("a", { href: `#lessons/${lesson.prev_id}` }, `← ${lesson.prev_title}`) : "",
+          lesson.next_id ? el("a", { href: `#lessons/${lesson.next_id}` }, `${lesson.next_title} →`) : ""))),
   );
+  body.replaceChildren(page);
+  showSteps();
+  // The key points count as read once the examples come into view.
+  if ("IntersectionObserver" in window) {
+    const seen = new IntersectionObserver(entries => {
+      if (!entries.some(e => e.isIntersecting)) return;
+      seenPoints = true;
+      showSteps();
+      seen.disconnect();
+    }, { threshold: 0.15 });
+    seen.observe(sections.examples);
+    onCleanup(() => seen.disconnect());
+  } else { seenPoints = true; showSteps(); }
   window.scrollTo(0, 0);
 }
 
@@ -650,10 +744,65 @@ function inlineRuby(segments) {
   return span;
 }
 
+// Japanese reduced to what's compared: no spaces, brackets or punctuation.
+const plainJa = text => text.replace(/[\s　「」『』（）()、。・！？!?…]/g, "");
+// The longest run of characters two texts share.
+function sharedRun(a, b) {
+  let best = 0;
+  for (let i = 0; i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      let n = 0;
+      while (a[i + n] && a[i + n] === b[j + n]) n++;
+      if (n > best) best = n;
+    }
+  }
+  return best;
+}
+
+// The paragraph that holds a question's answer: the one sharing the longest run with the right
+// choice (at least four characters, or the whole of a shorter choice), or none.
+function answerParagraph(paragraphs, choiceText) {
+  const choice = plainJa(choiceText);
+  if (choice.length < 2) return -1;
+  const runs = paragraphs.map(t => sharedRun(plainJa(t), choice));
+  const best = Math.max(...runs);
+  return best >= Math.min(4, choice.length) ? runs.indexOf(best) : -1;
+}
+
+// Marks, inside a paragraph as drawn (`line`, its text `text`), the sentence sharing the longest run
+// with the answer. The furigana (rt) are left out of the count; a line whose text doesn't match is left as it is.
+function markSentence(line, text, choiceText) {
+  const sentences = text.match(/[^。！？]+[。！？」]*/g) || [text];
+  const choice = plainJa(choiceText);
+  const runs = sentences.map(s => sharedRun(plainJa(s), choice));
+  const sentence = sentences[runs.indexOf(Math.max(...runs))];
+  const start = text.indexOf(sentence), end = start + sentence.length;
+  const nodes = [];
+  const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT,
+    { acceptNode: n => n.parentElement.closest("rt, rp") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  while (walk.nextNode()) nodes.push(walk.currentNode);
+  if (nodes.reduce((a, n) => a + n.data.length, 0) !== text.length) return;
+  let at = 0;
+  for (const node of nodes) {
+    const from = at, to = at + node.data.length;
+    at = to;
+    if (to <= start || from >= end) continue;
+    let piece = node;
+    if (start > from) piece = piece.splitText(start - from);
+    if (end < to) piece.splitText(end - Math.max(from, start));
+    const mark = el("mark", { class: "evidence-mark" });
+    piece.replaceWith(mark);
+    mark.append(piece);
+  }
+}
+
 // opts (from the mistakes page): only = the one question to ask, back = the back link,
 // next() = a promise of the "next mistake" link.
+// The passage on a paper card, its questions beside it; once checked, the paragraph that holds
+// each answer is marked, and the translation and key words open.
 async function renderPassage(body, id, opts = {}) {
   const p = await api.get(`/api/reading/${id}`);
+  body.classList.add("bare");
   const startedAt = performance.now();
   const retry = opts.only != null;
   const shown = retry ? [opts.only] : p.questions.map((_, i) => i);
@@ -661,29 +810,43 @@ async function renderPassage(body, id, opts = {}) {
   let checked = false;
 
   const furiganaOn = prefs.get("reading.furigana", true);
-  const page = el("div", { class: `reading-page${furiganaOn ? "" : " no-furigana"}` });
-  const furiganaToggle = el("label", { class: "toggle" },
-    el("input", { type: "checkbox", checked: furiganaOn, onchange: e => {
-      prefs.set("reading.furigana", e.target.checked);
-      page.classList.toggle("no-furigana", !e.target.checked);
-    } }), "Furigana");
+  const page = el("div", { class: `reading-page passage-page${furiganaOn ? "" : " no-furigana"}` });
+  const helpButton = (label, on, onclick) => el("button", { type: "button", class: on ? "active" : "", "aria-pressed": String(on), onclick }, label);
+  const furiganaBtn = helpButton("Furigana", furiganaOn, () => {
+    const on = page.classList.toggle("no-furigana");
+    prefs.set("reading.furigana", !on);
+    furiganaBtn.classList.toggle("active", !on);
+    furiganaBtn.setAttribute("aria-pressed", String(!on));
+  });
+  const translationBtn = helpButton("Translation", false, () => {
+    const on = page.classList.toggle("show-translation");
+    translationBtn.classList.toggle("active", on);
+    translationBtn.setAttribute("aria-pressed", String(on));
+  });
+  translationBtn.disabled = true;
+  translationBtn.title = "Opens once you've answered";
 
-  const text = el("div", { class: "reading-text" }, p.text.map(t =>
+  const paras = p.text.map(t =>
     el("div", { class: "reading-para" },
       richEl("div", { class: "jp-line", lang: "ja" }, t.segments),
-      speakButton(t.jp.replace(/\n/g, "。")))));
+      speakButton(t.jp.replace(/\n/g, "。"))));
+  const text = el("article", { class: "passage-paper", "aria-label": "The passage" },
+    el("div", { class: "reading-text" }, paras),
+    el("p", { class: "passage-note" }, "Click any word to look it up. Kanji beyond the study lists keep their furigana, as on the JLPT."));
 
   const check = el("button", { class: "btn btn-primary", type: "button", disabled: true }, "Check answers");
   const summary = el("div", { role: "status" });
   const questions = shown.map((index, qi) => {
     const q = p.questions[index];
     const explain = el("div");
+    const state = el("span", { class: "passage-q-state" });
     const buttons = q.choices.map((c, ci) =>
       el("button", { class: "quiz-choice jp reading-choice", type: "button", "aria-pressed": "false",
         onclick: () => pick(qi, ci) }, el("span", { class: "key" }, ci + 1), inlineRuby(c)));
-    return { buttons, explain, node: el("div", { class: "reading-q" },
-      el("div", { class: "reading-q-head" }, el("span", { class: "reading-q-num" }, `問${index + 1}`),
-        richEl("div", { class: "jp-line", lang: "ja" }, q.segments)),
+    return { buttons, explain, state, node: el("section", { class: "passage-q", "aria-label": `Question ${index + 1}` },
+      el("div", { class: "passage-q-top" },
+        el("span", {}, `Question ${index + 1} of ${p.questions.length}`, el("span", { lang: "ja", class: "muted" }, ` 問${index + 1}`)), state),
+      richEl("div", { class: "jp-line", lang: "ja" }, q.segments),
       el("div", { class: "quiz-choices reading-choices" }, buttons),
       explain) };
   });
@@ -714,10 +877,25 @@ async function renderPassage(body, id, opts = {}) {
         if (i === r.answer) b.classList.add("ok");
         else if (i === r.chosen) b.classList.add("bad");
       });
-      q.explain.replaceChildren(
-        el("p", { class: `feedback ${r.correct ? "ok" : "bad"}` }, r.correct ? "✓ Correct" : `✗ The answer is ${r.answer + 1}`),
-        el("div", { class: "quiz-explain" }, r.why));
+      q.state.className = `passage-q-state ${r.correct ? "ok" : "bad"}`;
+      q.state.textContent = r.correct ? "✓ Right" : `✗ The answer is ${r.answer + 1}`;
+      q.explain.replaceChildren(el("p", { class: "passage-why" }, el("b", {}, "Why: "), r.why));
+      // mark where the answer is in the text
+      const answer = q.buttons[r.answer]?.cloneNode(true);
+      answer?.querySelectorAll("rt, .key").forEach(n => n.remove());
+      const at = answer ? answerParagraph(p.text.map(t => t.jp), answer.textContent) : -1;
+      if (at !== -1) {
+        markSentence(paras[at].querySelector(".jp-line"), p.text[at].jp, answer.textContent);
+        paras[at].classList.add("evidence");
+        paras[at].dataset.answers = [paras[at].dataset.answers, `問${shown[qi] + 1}`].filter(Boolean).join(" ");
+      }
     });
+    // the translation, under each paragraph when they match one to one
+    const en = res.translation.map(t => el("p", { class: "reading-en" }, t));
+    if (en.length === paras.length) en.forEach((n, i) => paras[i].append(n));
+    else text.querySelector(".reading-text").append(...en);
+    translationBtn.disabled = false;
+    translationBtn.title = "";
     const minutes = Math.max(1, Math.round((performance.now() - startedAt) / 60000));
     if (!retry) summary.replaceChildren(el("p", { class: "reading-score" },
       el("strong", {}, `${res.correct} / ${res.total} correct`), ` · ${minutes} min (suggested: about ${p.minutes} min)`));
@@ -728,7 +906,7 @@ async function renderPassage(body, id, opts = {}) {
   function afterSections(res) {
     const unsaved = res.vocab.filter(v => !v.saved).length;
     const addWords = el("button", { class: "btn", type: "button", disabled: !unsaved },
-      unsaved ? `＋ Add ${unsaved} key word${unsaved > 1 ? "s" : ""} to reviews` : "Key words are in your reviews ✓");
+      unsaved ? `Add the ${unsaved} new word${unsaved > 1 ? "s" : ""} to reviews` : "Key words are in your reviews ✓");
     addWords.addEventListener("click", async () => {
       addWords.disabled = true;
       const r = await api.post(`/api/reading/${id}/words`, {});
@@ -736,22 +914,17 @@ async function renderPassage(body, id, opts = {}) {
       refreshBadge();
     });
     return [
-      el("details", { class: "lesson-section reading-translation" },
-        el("summary", {}, "English translation"),
-        res.translation.map(t => el("p", { class: "reading-en" }, t))),
-      el("div", { class: "lesson-section" },
-        el("h3", {}, "Key words"),
-        el("table", { class: "vocab-table" }, el("tbody", {}, res.vocab.map(v =>
-          el("tr", {},
-            el("td", {}, richEl("div", { class: "vw", lang: "ja" }, v.segments)),
-            el("td", { class: "vr", lang: "ja" }, v.reading !== v.word ? v.reading : ""),
-            el("td", { class: "vm" }, v.meaning),
-            el("td", {}, speakButton(v.reading))))))),
-      el("div", { class: "lesson-actions" },
-        addWords,
-        el("button", { class: "btn btn-ghost", type: "button", onclick: () => renderPassage(body, id, opts) }, icon("replay"), "Try again"),
+      el("section", { class: "passage-side-card", "aria-labelledby": "passage-kw" },
+        el("div", { class: "lesson-part-head" }, el("h2", { id: "passage-kw" }, "Key words"),
+          el("span", { class: "muted" }, unsaved ? `${unsaved} new to you` : "all in your reviews")),
+        el("div", { class: "passage-words" }, res.vocab.map(v => el("span", { class: `passage-word${v.saved ? "" : " new"}` },
+          richEl("span", { class: "vw", lang: "ja" }, v.segments), " ",
+          el("small", {}, firstSense(v.meaning), v.saved ? "" : " · new")))),
+        addWords),
+      el("div", { class: "passage-next" },
         opts.next ? nextSlot(opts.next())
-          : p.next_id && el("a", { class: "btn btn-primary", href: `#reading/${p.next_id}` }, "Next passage →")),
+          : p.next_id && el("a", { class: "btn btn-primary", href: `#reading/${p.next_id}` }, "Next passage →"),
+        el("button", { class: "btn btn-ghost", type: "button", onclick: () => renderPassage(body, id, opts) }, icon("replay"), "Try again")),
     ];
   }
 
@@ -760,30 +933,26 @@ async function renderPassage(body, id, opts = {}) {
     if (e.key === "Enter" && !check.disabled) check.click();
   });
 
-  const after = el("div");
+  const after = el("div", { class: "passage-after" });
   page.append(
-    el("div", { class: "lesson-head" },
-      opts.back || el("a", { class: "back", href: "#reading" }, "← All passages"),
-      el("div", { class: "lesson-level" }, `JLPT ${p.level} · Passage ${p.number} · ${p.kind}`),
-      el("h2", {}, p.title),
-      el("div", { class: "jp", lang: "ja" }, p.jp_title),
-      el("p", { class: "goal" }, retry
-        ? `You missed question ${opts.only + 1}${p.questions.length > 1 ? ` of ${p.questions.length}` : ""} before. Read the passage again and answer it.`
-        : `${p.questions.length} question${p.questions.length > 1 ? "s" : ""} · about ${p.minutes} minutes`)),
-    el("div", { class: "reading-toolbar" }, furiganaToggle,
-      el("span", { class: "muted" }, "Kanji beyond the study lists keep their furigana, as on the JLPT.")),
-    text,
-    el("div", { class: "lesson-section" },
-      el("h3", {}, retry ? "Question" : "Questions"),
-      questions.map(q => q.node),
-      el("div", { class: "lesson-actions" }, check),
-      summary),
-    after);
+    el("div", { class: "page-top" },
+      el("header", { class: "page-head" },
+        opts.back || el("a", { class: "back", href: "#reading" }, "← Read & listen"),
+        el("span", { class: "page-kicker" }, `JLPT ${p.level} · Passage ${p.number} · ${p.kind} · about ${p.minutes} minutes`),
+        el("h1", { lang: "ja" }, p.jp_title),
+        el("p", {}, retry
+          ? `You missed question ${opts.only + 1}${p.questions.length > 1 ? ` of ${p.questions.length}` : ""} before. Read the passage again and answer it.`
+          : `${p.title}. Read it, then answer ${p.questions.length > 1 ? `the ${p.questions.length} questions` : "the question"}.`)),
+      el("div", { class: "segmented", role: "group", "aria-label": "Reading help" }, furiganaBtn, translationBtn)),
+    el("div", { class: "passage-layout" },
+      text,
+      el("aside", { class: "passage-side" },
+        questions.map(q => q.node),
+        el("div", { class: "passage-check" }, check, summary),
+        after)));
   body.replaceChildren(page);
   window.scrollTo(0, 0);
 }
-
-/* ================= listening practice ================= */
 
 const LISTENING_HOWTO = {
   task: "Listen and choose what the person will do. The question is asked before and after the conversation.",
@@ -874,18 +1043,29 @@ async function renderListening() {
 }
 
 // opts (from the mistakes page): retry, back and next() as for renderPassage.
+// The player shows the conversation as a block per line, coloured by who says it; the question and
+// its choices sit beside the transcript, which opens once answered.
+const LISTEN_WHO = { N: "Narrator", F: "Woman", M: "Man" };
+
 async function renderListeningItem(body, id, opts = {}) {
   await ttsChecked;
   const item = await api.get(`/api/listening/${id}`);
+  body.classList.add("bare");
   let plays = 0;
   let answered = false;
   let playing = false;
 
   const status = el("div", { class: "listen-status", role: "status" });
   const playBtn = el("button", { class: "play-big", type: "button", "aria-label": "Play" }, icon("play"));
+  const blocks = item.script.map(line => el("span", { class: `listen-block who-${line.who}`,
+    style: `flex: ${Math.max(3, line.text.length)} 1 0` }, LISTEN_WHO[line.who] || line.who));
+  const speakers = [...new Set(item.script.map(l => l.who))].map(who =>
+    el("span", { class: `listen-speaker who-${who}`, "data-who": who }, el("i", { "aria-hidden": "true" }), LISTEN_WHO[who] || who));
   const player = dialoguePlayer(item.script, item.voices, {
     onLine: i => {
-      status.textContent = i >= 0 ? `Playing… ${i + 1} / ${item.script.length}` : (plays ? `Played ${plays} time${plays > 1 ? "s" : ""}` : "");
+      status.textContent = i >= 0 ? `Playing… line ${i + 1} of ${item.script.length}` : (plays ? `Played ${plays} time${plays > 1 ? "s" : ""}` : "");
+      blocks.forEach((b, k) => { b.classList.toggle("playing", k === i); b.classList.toggle("heard", i >= 0 && k < i); });
+      speakers.forEach(s => s.classList.toggle("speaking", i >= 0 && s.dataset.who === item.script[i].who));
       if (answered) transcript.querySelectorAll(".listen-line").forEach((n, k) => n.classList.toggle("speaking", k === i));
     },
   });
@@ -918,8 +1098,11 @@ async function renderListeningItem(body, id, opts = {}) {
   }
 
   const feedback = el("div");
-  const transcript = el("div");
-  const after = el("div");
+  const transcript = el("section", { class: "passage-side-card", "aria-labelledby": "listen-transcript-h" },
+    el("h2", { id: "listen-transcript-h" }, "Transcript"),
+    el("div", { class: "listen-hidden", "aria-hidden": "true" }, el("span"), el("span"), el("span")),
+    el("p", { class: "muted" }, "Opens after you answer, line by line with furigana; play any line again from there."));
+  const after = el("div", { class: "passage-after" });
   const buttons = item.choices.map((c, n) =>
     el("button", { class: `quiz-choice jp listen-choice${c ? "" : " number-only"}`, type: "button", onclick: () => choose(n) },
       el("span", { class: "key" }, n + 1), c ? inlineRuby(c) : el("span", { class: "muted" }, `Choice ${n + 1}`)));
@@ -938,8 +1121,8 @@ async function renderListeningItem(body, id, opts = {}) {
     feedback.replaceChildren(
       el("p", { class: `feedback ${res.correct ? "ok" : "bad"}` }, res.correct ? "✓ Correct" : `✗ The answer is ${res.answer + 1}`),
       el("div", { class: "quiz-explain" }, res.why));
-    transcript.replaceChildren(el("div", { class: "lesson-section" },
-      el("h3", {}, "Transcript"),
+    transcript.replaceChildren(
+      el("h2", { id: "listen-transcript-h" }, "Transcript"),
       el("div", { class: "listen-transcript" }, res.transcript.map(line =>
         el("div", { class: `listen-line role-${line.who}` },
           el("span", { class: "listen-who" }, line.label),
@@ -947,7 +1130,7 @@ async function renderListeningItem(body, id, opts = {}) {
             richEl("div", { class: "jp-line", lang: "ja" }, line.segments),
             line.en && el("div", { class: "en" }, line.en)),
           el("button", { class: "speak", type: "button", "aria-label": "Play this line",
-            onclick: () => dialoguePlayer([line].map(l => ({ who: l.who, text: l.jp })), item.voices).play() }, icon("sound")))))));
+            onclick: () => dialoguePlayer([line].map(l => ({ who: l.who, text: l.jp })), item.voices).play() }, icon("sound"))))));
     after.replaceChildren(...listeningAfter(res));
   }
 
@@ -962,19 +1145,17 @@ async function renderListeningItem(body, id, opts = {}) {
       refreshBadge();
     });
     return [
-      el("div", { class: "lesson-section" },
-        el("h3", {}, "Key words"),
-        el("table", { class: "vocab-table" }, el("tbody", {}, res.vocab.map(v =>
-          el("tr", {},
-            el("td", {}, richEl("div", { class: "vw", lang: "ja" }, v.segments)),
-            el("td", { class: "vr", lang: "ja" }, v.reading !== v.word ? v.reading : ""),
-            el("td", { class: "vm" }, v.meaning),
-            el("td", {}, speakButton(v.reading))))))),
-      el("div", { class: "lesson-actions" },
-        addWords,
-        el("button", { class: "btn btn-ghost", type: "button", onclick: () => renderListeningItem(body, id, opts) }, icon("replay"), "Try again"),
+      el("section", { class: "passage-side-card", "aria-labelledby": "listen-kw" },
+        el("div", { class: "lesson-part-head" }, el("h2", { id: "listen-kw" }, "Key words"),
+          el("span", { class: "muted" }, unsaved ? `${unsaved} new to you` : "all in your reviews")),
+        el("div", { class: "passage-words" }, res.vocab.map(v => el("span", { class: `passage-word${v.saved ? "" : " new"}` },
+          richEl("span", { class: "vw", lang: "ja" }, v.segments), " ",
+          el("small", {}, firstSense(v.meaning), v.saved ? "" : " · new")))),
+        addWords),
+      el("div", { class: "passage-next" },
         opts.next ? nextSlot(opts.next())
-          : item.next_id && el("a", { class: "btn btn-primary", href: `#listening/${item.next_id}` }, "Next item →")),
+          : item.next_id && el("a", { class: "btn btn-primary", href: `#listening/${item.next_id}` }, "Next item →"),
+        el("button", { class: "btn btn-ghost", type: "button", onclick: () => renderListeningItem(body, id, opts) }, icon("replay"), "Try again")),
     ];
   }
 
@@ -986,21 +1167,30 @@ async function renderListeningItem(body, id, opts = {}) {
   });
 
   body.replaceChildren(
-    el("div", { class: "lesson-head" },
-      opts.back || el("a", { class: "back", href: "#listening" }, "← All listening"),
-      el("div", { class: "lesson-level" }, `JLPT ${item.level} · Item ${item.number} · ${item.kind_en} (${item.kind_jp})`),
-      el("h2", {}, item.title),
-      el("p", { class: "goal" }, LISTENING_HOWTO[item.kind])),
-    el("div", { class: "listen-player" }, playBtn, status),
-    el("div", { class: "lesson-section" },
-      el("h3", {}, "Question"),
-      item.choices_printed && item.question_segments.length
-        ? richEl("div", { class: "jp-line listen-question", lang: "ja" }, item.question_segments)
-        : el("p", { class: "muted" }, item.kind === "quick" ? "Which reply is best?" : item.kind === "utterance" ? "What would you say?" : "Listen for the question at the end."),
-      el("div", { class: "quiz-choices listen-choices" }, buttons),
-      feedback),
-    transcript,
-    after);
+    el("div", { class: "page-top" },
+      el("header", { class: "page-head" },
+        opts.back || el("a", { class: "back", href: "#reading" }, "← Read & listen"),
+        el("span", { class: "page-kicker" }, `JLPT ${item.level} · Item ${item.number} · ${item.kind_en} `, el("span", { lang: "ja" }, item.kind_jp)),
+        el("h1", {}, item.title),
+        el("p", {}, LISTENING_HOWTO[item.kind])),
+      el("span", { class: "muted" }, "Headphones recommended")),
+    el("section", { class: "listen-stage", "aria-label": "The player" },
+      el("div", { class: "listen-stage-top" },
+        playBtn,
+        el("div", { class: "listen-track" },
+          el("div", { class: "listen-blocks", "aria-hidden": "true" }, blocks),
+          el("div", { class: "listen-track-foot" }, status,
+            el("span", { class: "muted" }, "Play it as often as you like here; the test plays it once")))),
+      el("div", { class: "listen-speakers" }, speakers)),
+    el("div", { class: "passage-layout listen-layout" },
+      el("section", { class: "listen-question-card", "aria-labelledby": "listen-q" },
+        item.choices_printed && item.question_segments.length
+          ? richEl("h2", { class: "jp-line listen-question", id: "listen-q", lang: "ja" }, item.question_segments)
+          : el("h2", { id: "listen-q" }, item.kind === "quick" ? "Which reply is best?" : item.kind === "utterance" ? "What would you say?" : "Listen for the question at the end."),
+        el("div", { class: "quiz-choices listen-choices" }, buttons),
+        feedback,
+        el("p", { class: "muted listen-keys" }, el("kbd", {}, "1"), "–", el("kbd", {}, String(buttons.length)), " choose · ", el("kbd", {}, "Space"), " plays again")),
+      el("aside", { class: "passage-side" }, transcript, after)));
   window.scrollTo(0, 0);
   prepare();
 }
@@ -1275,6 +1465,7 @@ async function renderStoryPage(body, id) {
 
 async function renderPitch() {
   const body = $("#pitch-body");
+  body.classList.toggle("bare", !!routeArg);  // a set sits on the page, the list of sets on its panel
   if (routeArg) return renderPitchSet(body, routeArg);
   const [data] = await Promise.all([api.get("/api/pitch"), ttsChecked]);
   const levels = [...new Set(data.lessons.map(l => l.level))];
@@ -1312,28 +1503,77 @@ async function renderPitch() {
   );
 }
 
+// One line of a set at a time, large, with its melody chart; beside it every line of the set with
+// its best score, the sets that come next and a note on the voice.
 async function renderPitchSet(body, id) {
-  let set;
+  let set, all;
   try {
-    set = await api.get(`/api/pitch/set/${encodeURIComponent(id)}`);
+    [set, all] = await Promise.all([api.get(`/api/pitch/set/${encodeURIComponent(id)}`), api.get("/api/pitch").catch(() => null)]);
   } catch (err) {
+    body.classList.remove("bare");
     body.replaceChildren(el("a", { class: "back", href: "#pitch" }, "← Shadowing"), el("p", { class: "feedback bad" }, err.message));
     return;
   }
   prefetchSpeech(set.units.map(u => u.text));
+  const sets = all ? [...all.pairs.map(p => ({ id: p.id, jp: p.words.join("・"), en: p.title, pair: true })),
+    ...all.lessons.map(l => ({ id: l.id, jp: l.jp_title, en: `${l.level} lesson ${l.number}` }))] : [];
+  const at = sets.findIndex(s => s.id === id);
+  const pairs = sets.filter(s => s.pair);
+  const kicker = set.lesson ? "発音 · Sentences from a lesson"
+    : `発音 · Word pairs${pairs.length ? ` · ${pairs.findIndex(s => s.id === id) + 1} of ${pairs.length}` : ""}`;
+
+  const stage = el("div", { class: "pitch-stage" });
+  const bests = set.units.map(u => u.best);
+  const rows = set.units.map((u, i) => el("button", { class: "pitch-row", type: "button", onclick: () => show(i) },
+    el("span", { class: "pitch-row-text", lang: "ja" }, u.text),
+    el("span", { class: "pitch-row-best" })));
+  const showBest = i => {
+    const b = bests[i];
+    const cell = rows[i].querySelector(".pitch-row-best");
+    cell.textContent = b == null ? "not yet" : `${b}%${b >= 80 ? " ✓" : ""}`;
+    cell.className = `pitch-row-best${b == null ? "" : b >= 80 ? " ok" : " close"}`;
+  };
+  set.units.forEach((_, i) => showBest(i));
+  let current = 0;
+  function show(i) {
+    current = i;
+    rows.forEach((r, k) => { r.classList.toggle("active", k === i); r.setAttribute("aria-current", k === i ? "true" : "false"); });
+    stage.replaceChildren(
+      pitchUnit(set.units[i], best => { bests[i] = best; showBest(i); }),
+      el("div", { class: "pitch-stage-nav" },
+        el("button", { class: "btn btn-ghost", type: "button", disabled: i === 0, onclick: () => show(i - 1) }, "← Previous"),
+        el("span", { class: "muted" }, `${i + 1} of ${set.units.length}`),
+        el("button", { class: "btn btn-ghost", type: "button", disabled: i === set.units.length - 1, onclick: () => show(i + 1) }, "Next →")));
+  }
+  const nextSets = at === -1 ? [] : sets.slice(at + 1, at + 3);
+
   body.replaceChildren(
-    el("div", { class: "lesson-head" },
-      el("a", { class: "back", href: "#pitch" }, "← Shadowing"),
-      el("h2", {}, set.title),
-      el("p", { class: "muted" }, set.lesson
-        ? ["Example sentences from ", el("a", { href: `#lessons/${set.lesson}` }, "the lesson"), ". Listen, then record yourself copying the melody."]
-        : "Listen to each word, then record yourself. Notice where the pitch falls."),
-      pitchLegend()),
-    ...set.units.map(pitchUnit),
-    el("p", { class: "hint" }, "Speak in your normal voice, in one breath. Only the shape of the melody counts, not how high your voice is. ",
-      "The model voice's peak often comes a moment late, just after the last high mora. ",
-      "Both the melody and the dictionary line come from VOICEVOX: usually the standard Tokyo accent, but not always."),
+    el("div", { class: "page-top" },
+      el("header", { class: "page-head" },
+        el("a", { class: "back", href: "#pitch" }, "← Shadowing"),
+        el("span", { class: "page-kicker", lang: "ja" }, kicker),
+        el("h1", {}, set.title),
+        el("p", {}, set.lesson
+          ? ["Example sentences from ", el("a", { href: `#lessons/${set.lesson}` }, "the lesson"), ". Listen, say it after the voice, and see your melody over the model's."]
+          : "The same sounds, a different melody. Listen, say it after the voice, and see your melody over the model's."))),
+    el("div", { class: "pitch-layout" },
+      el("section", { class: "pitch-card", "aria-label": "The line to say" }, pitchLegend(), stage),
+      el("aside", { class: "pitch-side" },
+        el("section", { class: "passage-side-card", "aria-labelledby": "pitch-set-h" },
+          el("div", { class: "lesson-part-head" }, el("h2", { id: "pitch-set-h" }, set.lesson ? "In this lesson" : "In this set"),
+            el("span", { class: "muted" }, "best of each")),
+          el("div", { class: "pitch-rows" }, rows),
+          el("p", { class: "muted" }, "80% or more counts as said well.")),
+        nextSets.length ? el("section", { class: "passage-side-card", "aria-labelledby": "pitch-next-h" },
+          el("h2", { id: "pitch-next-h" }, "Next"),
+          nextSets.map(s => el("a", { class: "pitch-next", href: `#pitch/${s.id}` },
+            el("span", { lang: "ja" }, s.jp), el("span", { class: "muted" }, s.en)))) : "",
+        el("section", { class: "passage-side-card", "aria-labelledby": "pitch-note-h" },
+          el("h2", { id: "pitch-note-h" }, "A note on the voice"),
+          el("p", { class: "muted" }, "Speak in your normal voice, in one breath: only the shape of the melody counts, not how high your voice is."),
+          el("p", { class: "muted" }, "The model's peak often comes a moment late, just after the last high mora. Both the melody and the dictionary line come from VOICEVOX: usually the standard Tokyo accent, but not always.")))),
   );
+  show(Math.max(0, set.units.findIndex(u => !(u.best >= 80))));
 }
 
 function pitchLegend() {
@@ -1352,7 +1592,8 @@ async function pitchCheck(key, blob) {
 }
 
 // One line to copy: the text, the melody chart, listen / record / play back, and the verdict.
-function pitchUnit(u) {
+// onBest(best) hears of each new best score.
+function pitchUnit(u, onBest = null) {
   const chart = el("div", { class: "pitch-chart" }, pitchChart(u.phrases));
   const result = el("div", { class: "pitch-result", "aria-live": "polite" });
   const best = el("span", { class: "muted pitch-best" }, u.best != null ? `Best ${u.best}%` : "");
@@ -1377,6 +1618,7 @@ function pitchUnit(u) {
         chart.replaceChildren(pitchChart(res.phrases, res));
         result.replaceChildren(pitchFeedback(res));
         best.textContent = res.best != null ? `Best ${res.best}%` : "";
+        if (res.best != null) onBest?.(res.best);
       } catch (err) {
         result.replaceChildren(el("p", { class: "feedback bad" }, err.message));
       } finally {
@@ -1515,6 +1757,7 @@ function pitchFeedback(res) {
 
 async function renderMissed() {
   const body = $("#missed-body");
+  body.classList.remove("bare");  // a question opened from here sits on the page (renderPassage, renderListeningItem)
   if (routeArg) {
     const [kind, ref, question] = routeArg.split("/");
     const nav = missedNav(routeArg);

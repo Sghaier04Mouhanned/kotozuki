@@ -57,7 +57,20 @@ def overview():
             "last": done[0] if done else None,
             "fresh_tests": mock.fresh_tests(level, seen),
         })
-    return {"levels": levels, "history": history}
+    return {"levels": levels, "history": history, "latest": _latest()}
+
+
+def _latest() -> dict | None:
+    """The last finished test: its score, each section against its minimum, and how each kind of
+    question went, for the mock tests page."""
+    with connect() as conn:
+        row = conn.execute("""SELECT id, level, finished_at, result FROM mock_tests
+                              WHERE finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1""").fetchone()
+    if row is None:
+        return None
+    result = json.loads(row["result"])
+    return {"id": row["id"], "level": row["level"], "finished_at": row["finished_at"],
+            **{k: result[k] for k in ("score", "max", "pass_mark", "passed", "correct", "total", "sections", "groups")}}
 
 
 def _public(test_id: int, test: dict, voice_map: dict | None) -> dict:
