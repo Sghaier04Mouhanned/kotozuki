@@ -19,7 +19,7 @@ async function renderLearn() {
       prefs.set("script.learn", script);
       learnOnPanel(true);
       return studyStep($("#learn-body"), script, data.groups[index],
-        `${SCRIPT_LABEL[script]} · set ${index + 1} of ${data.groups.length}`);
+        `${SCRIPT_LABEL[script]} · set ${index + 1} of ${data.groups.length}`, data.groups);
     }
   }
   learnOnPanel(false);
@@ -264,66 +264,126 @@ async function renderKanaChart(script) {
   else detail.replaceChildren(el("p", { class: "muted" }, "You've learned every set. Choose any kana or set to see how it's going."));
 }
 
-function studyStep(body, script, group, position) {
-  let i = 0;
-  const stage = el("div", { class: "card-stage" });
-  const dots = el("div", { class: "dots" });
-  const prevBtn = el("button", { class: "btn", onclick: () => show(i - 1) }, "← Back");
-  const nextBtn = el("button", { class: "btn btn-primary", onclick: () => next() });
+// A set studied one kana at a time: its steps along the top, the kana large with a word that has it,
+// and beside it the stroke order and what the quick check does. The kana comes in from 8 px aside.
+const FEW = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 
-  body.replaceChildren(
-    el("p", { class: "muted" },
-      `${position} · ${group.label}. Study each one, then pass a quick check to add them to your reviews.`),
-    stage,
-    dots,
-    el("div", { class: "btn-row" },
-      prevBtn, nextBtn,
-      el("button", { class: "btn btn-ghost", onclick: () => checkStep(body, script, group) },
-        "I already know these → quick check"),
-    ),
-    el("p", { class: "hint", style: "text-align:center" },
-      el("kbd", {}, "←"), " ", el("kbd", {}, "→"), " to move, ", el("kbd", {}, "Space"), " to hear it again"),
-  );
+function studyStep(body, script, group, position, groups = []) {
+  $("#learn-panel").classList.add("bare");
+  const items = group.items;
+  const title = setTitle(group);
+  const check = () => checkStep(body, script, group);
+  const strokes = kanaStrokes(items.map(it => it.kana).join(""));  // fetched once for the whole set
+  let i = 0;
+
+  const stepButtons = items.map((it, n) => el("button", { class: "set-step", type: "button", onclick: () => show(n) },
+    el("span", { lang: "ja" }, it.kana), el("small", {}, it.romaji)));
+  const steps = el("ol", { class: "set-steps", "aria-label": "This set" },
+    stepButtons.map(b => el("li", {}, b)),
+    el("li", {}, el("button", { class: "set-step set-step-check", type: "button", onclick: check },
+      el("span", { "aria-hidden": "true" }, "✓"), el("small", {}, "check"))));
+  const stage = el("div", { class: "set-stage" });
+  const counter = el("span", { class: "muted" });
+  const prevBtn = el("button", { class: "btn", type: "button", onclick: () => show(i - 1) }, "← Back");
+  const nextBtn = el("button", { class: "btn btn-primary", type: "button", onclick: () => next() });
+  const order = el("section", { class: "lesson-part lesson-side-card set-order", "aria-label": "How to write it" });
+
+  // Neighbouring sets on the chart: learned ones filled, this one dashed, the rest dim.
+  const at = groups.findIndex(g => g.id === group.id);
+  const from = Math.max(0, Math.min(at - 2, groups.length - 5));
+  const near = at === -1 ? [] : groups.slice(from, from + 5);
+  const chartRow = near.length ? el("div", { class: "set-chart-row", "aria-hidden": "true" }, near.map(g =>
+    el("span", { class: g === groups[at] ? "here" : g.items.every(it => it.status !== "locked") ? "known" : "", lang: "ja" }, g.items[0].kana))) : "";
+
+  body.replaceChildren(el("div", { class: "set-page" },
+    el("div", { class: "page-top set-top" },
+      el("header", { class: "page-head" },
+        el("a", { class: "back", href: "#learn" }, "← Kana chart"),
+        el("span", { class: "page-kicker" }, position),
+        el("h1", {}, / row$/.test(group.label) ? `The ${group.label}` : group.label, " ", el("span", { class: "set-title-kana", lang: "ja" }, items.map(it => it.kana).join(" "))),
+        el("p", { class: "muted" }, `${capital(FEW[items.length] || String(items.length))} kana, one at a time, then a quick check. ` +
+          "Misses in the check come back until you get them.")),
+      el("button", { class: "btn", type: "button", onclick: check }, "I already know these → quick check")),
+    steps,
+    el("div", { class: "lesson-page-layout" },
+      el("section", { class: "lesson-part lesson-page-main set-card", "aria-label": "The kana" },
+        stage,
+        el("div", { class: "set-card-nav" }, prevBtn, counter, nextBtn)),
+      el("aside", { class: "lesson-page-side" },
+        order,
+        el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "set-after-h" },
+          el("h2", { id: "set-after-h" }, `After the ${FEW[items.length] || items.length}`),
+          el("p", { class: "muted" }, `A quick check: type each kana's reading. They go into your reviews, and ${title.replace(/^The /, "the ")} fills on the chart.`),
+          chartRow),
+        el("p", { class: "hint set-keys" }, el("kbd", {}, "←"), " ", el("kbd", {}, "→"), " to move, ",
+          el("kbd", {}, "Space"), " to hear it again")))));
 
   function next() {
-    if (i < group.items.length - 1) show(i + 1);
-    else checkStep(body, script, group);
+    if (i < items.length - 1) show(i + 1);
+    else check();
   }
 
-  // Stroke order for the whole set, fetched once; the card fills it in when it arrives.
-  const strokes = kanaStrokes(group.items.map(it => it.kana).join(""));
-
-  function show(n) {
-    i = Math.max(0, Math.min(group.items.length - 1, n));
-    const item = group.items[i];
-    const writing = el("div", { class: "kana-write" });
-    stage.replaceChildren(
-      el("div", { class: "card-meta" }, `${i + 1} / ${group.items.length}`, speakButton(item.kana)),
-      el("div", { class: "big-kana", lang: "ja" }, item.kana),
-      el("div", { class: "big-romaji" }, item.romaji),
-      item.note ? el("div", { class: "note" }, item.note) : "",
-      writing,
-    );
-    strokes.then(found => {
-      if (group.items[i] === item) writing.replaceChildren(...kanaWritingGuide(item.kana, found));
+  function show(n, first = false) {
+    const dir = n < i ? -1 : 1;
+    i = Math.max(0, Math.min(items.length - 1, n));
+    const item = items[i];
+    stepButtons.forEach((b, k) => {
+      b.classList.toggle("current", k === i);
+      b.classList.toggle("seen", k < i);
+      b.lastChild.textContent = k === i ? "now" : k < i ? "seen ✓" : items[k].romaji;
+      if (k === i) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
     });
-    dots.replaceChildren(...group.items.map((it, n2) =>
-      el("button", { class: n2 === i ? "active" : "", lang: "ja", onclick: () => show(n2) }, it.kana)));
+    const word = el("div", { class: "set-word", hidden: true });
+    const card = el("div", { class: "set-kana" },
+      el("div", { class: "set-kana-big" },
+        el("span", { class: "set-kana-char", lang: "ja" }, item.kana),
+        el("span", { class: "set-kana-romaji" }, item.romaji)),
+      el("div", { class: "set-kana-info" },
+        el("div", {}, el("button", { class: "btn", type: "button", onclick: () => speak(item.kana) }, icon("sound"), "Hear it")),
+        el("p", { class: "muted" }, item.note || "Listen, then say it out loud before moving on."),
+        word));
+    stage.replaceChildren(card);
+    if (!first) anim(card, motionOK() ? [{ opacity: 0, transform: `translateX(${dir * 8}px)` }, { opacity: 1, transform: "none" }]
+      : [{ opacity: 0 }, { opacity: 1 }], { duration: motionOK() ? 420 : 160 });
+    counter.textContent = `${i + 1} of ${items.length}`;
     prevBtn.disabled = i === 0;
-    nextBtn.textContent = i === group.items.length - 1 ? "Quick check →" : "Next →";
+    nextBtn.textContent = i < items.length - 1 ? `Next: ${items[i + 1].kana} →` : "Quick check →";
     speak(item.kana);
+
+    api.get(`/api/kana/examples?script=${script}&kana=${encodeURIComponent(item.kana)}&limit=1`).then(({ words }) => {
+      const w = words[0];
+      if (!w || items[i] !== item) return;
+      word.hidden = false;
+      word.replaceChildren(
+        el("div", {}, el("span", { class: "muted" }, "A word with it"),
+          el("a", { class: "set-word-jp", href: `#words/${w.id}`, lang: "ja" }, w.word),
+          el("span", { class: "muted" }, w.word !== w.reading ? `${w.reading} · ` : "", firstSense(w.meaning))),
+        speakButton(w.reading));
+    }).catch(() => {});
+
+    order.replaceChildren(el("p", { class: "muted" }, "How to write it…"));
+    strokes.then(found => {
+      if (items[i] !== item) return;
+      const guide = kanaWritingGuide(item.kana, found);
+      order.replaceChildren(...(guide.length ? guide : [el("h2", {}, "How to write it"),
+        el("p", { class: "muted" }, "Stroke order isn't installed on this computer.")]));
+    });
   }
 
   addKeyHandler(e => {
-    if (e.key === "ArrowRight" || e.key === "Enter") { e.preventDefault(); next(); }
+    if (e.target.closest?.("input, textarea, canvas")) return;
+    const onControl = !!e.target.closest?.("button, a");  // Enter and Space press it instead
+    if (e.key === "ArrowRight" || (e.key === "Enter" && !onControl)) { e.preventDefault(); next(); }
     else if (e.key === "ArrowLeft") show(i - 1);
-    else if (e.key === " ") { e.preventDefault(); speak(group.items[i].kana); }
+    else if (e.key === " " && !onControl) { e.preventDefault(); speak(items[i].kana); }
   });
 
-  show(0);
+  show(0, true);
+  window.scrollTo(0, 0);
 }
 
 function checkStep(body, script, group) {
+  $("#learn-panel").classList.remove("bare");  // the check sits on its panel
   cleanups.forEach(fn => fn());
   cleanups = [];
 

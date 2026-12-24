@@ -530,7 +530,7 @@ async function recordWriting(ch, mistakes, { hinted, elapsedMs }) {
 // readings and words), and writing practice under them.
 async function renderKanji() {
   const body = $("#kanji-body");
-  body.classList.toggle("bare", routeArg !== "write");  // the writing session stays on its panel
+  body.classList.add("bare");
   if (routeArg === "write") return renderWritingSession(body);
   if (routeArg) return renderKanjiDetail(body, decodeURIComponent(routeArg));
   const data = await api.get("/api/kanji");
@@ -710,7 +710,8 @@ function kanaPracticePad(paths) {
       el("button", { class: "btn btn-ghost", type: "button", onclick: () => pad.reset() }, icon("replay"), "Start over")));
 }
 
-// Write kanji from memory: see the meaning and reading, draw the character.
+// Write kanji from memory: the meaning and reading as the heading, the ten kanji of the session along
+// the top, and the pad on paper; beside it what counts as a review and what to do when stuck.
 async function renderWritingSession(body) {
   const source = prefs.get("write.source", "studied");
   let { items } = await api.get(`/api/kanji/writing-set?source=${source}&limit=10`);
@@ -722,70 +723,111 @@ async function renderWritingSession(body) {
   const results = [];
   let i = 0;
 
-  const sources = el("div", { class: "segmented" }, [["studied", "My kanji"], ["N5", "N5 list"], ["N4", "N4 list"], ["N3", "N3 list"], ["N2", "N2 list"], ["N1", "N1 list"]].map(([s, label]) =>
-    el("button", { type: "button", class: s === source ? "active" : "",
-      onclick: () => { prefs.set("write.source", s); renderWritingSession(body); } }, label)));
+  const sources = el("div", { class: "segmented", role: "group", "aria-label": "Kanji to write" },
+    [["studied", "My kanji"], ["N5", "N5 list"], ["N4", "N4 list"], ["N3", "N3 list"], ["N2", "N2 list"], ["N1", "N1 list"]].map(([s, label]) =>
+      el("button", { type: "button", class: s === usedSource ? "active" : "", "aria-pressed": String(s === usedSource),
+        onclick: () => { prefs.set("write.source", s); renderWritingSession(body); } }, label)));
+  const resultName = r => r.mistakes === null ? "skipped" : r.mistakes === 0 && !r.peeked ? "clean" : "missed";
+
+  function strip() {
+    return el("ol", { class: "write-strip", "aria-label": `The ${items.length} kanji` }, items.map((item, n) => {
+      const r = results[n];
+      if (r) return el("li", { class: resultName(r), lang: "ja", title: r.mistakes === null ? "skipped"
+        : `${r.mistakes} mistake${r.mistakes === 1 ? "" : "s"}${r.peeked ? ", with help" : ""}` }, item.kanji);
+      return n === i ? el("li", { class: "here", "aria-current": "step" }, "now") : el("li", {}, n + 1);
+    }));
+  }
 
   function show() {
     if (i >= items.length) return summary();
     const item = items[i];
-    const next = el("button", { class: "btn btn-primary", type: "button", hidden: true,
-      onclick: () => { i++; show(); } }, el("span", { class: "arrow" }, i + 1 < items.length ? "Next kanji" : "See results"));
     let revealed = false;
-    const note = el("div", { class: "muted write-note", role: "status" });
-    const helpers = el("div", { class: "btn-row" },
-      el("button", { class: "btn btn-ghost", type: "button", onclick: () => { revealed = true; pad.reset("trace"); } }, "Show the kanji"),
-      el("button", { class: "btn btn-ghost", type: "button", onclick: () => { revealed = true; pad.showHint(); } }, "Hint for this stroke"),
-      el("button", { class: "btn btn-ghost", type: "button", onclick: () => { results.push({ kanji: item.kanji, mistakes: null, peeked: true }); i++; show(); } }, "Skip"));
-    const pad = writingPad(item.stroke_paths, { mode: "memory", onDone: async (mistakes, info) => {
+    let carried = 0;  // mistakes made before starting over still count
+    const page = `#kanji/${encodeURIComponent(item.kanji)}`;
+    const note = el("p", { class: "muted write-note", role: "status" });
+    const next = el("button", { class: "btn btn-primary", type: "button", hidden: true,
+      onclick: () => { i++; show(); } }, i + 1 < items.length ? "Next kanji →" : "See results");
+    const showBtn = el("button", { class: "btn", type: "button", "aria-pressed": "false", onclick: () => {
+      revealed = true;
+      showBtn.setAttribute("aria-pressed", "true");
+      pad.reset("trace");
+    } }, "Show the kanji");
+    const helpers = el("div", { class: "write-paper-actions" },
+      showBtn,
+      el("button", { class: "btn", type: "button", onclick: () => { revealed = true; pad.showHint(); } }, "Hint for this stroke"),
+      el("button", { class: "btn btn-ghost", type: "button", onclick: () => { carried += pad.mistakes; pad.reset(); } },
+        icon("replay"), "Start over"),
+      el("button", { class: "btn btn-ghost", type: "button", onclick: () => {
+        results.push({ kanji: item.kanji, mistakes: null, peeked: true }); i++; show();
+      } }, "Skip"));
+    const answer = el("div", { class: "write-answer", hidden: true },
+      el("span", { lang: "ja", class: "write-answer-kanji" }, item.kanji),
+      el("a", { href: page }, "Its page"));
+    const pad = writingPad(item.stroke_paths, { mode: "memory", onDone: async (made, info) => {
+      const mistakes = made + carried;
       helpers.hidden = true;  // once written, it can't be redone or skipped (that would count it twice)
       const peeked = revealed || info.hinted;
       const result = { kanji: item.kanji, mistakes, peeked, counted: false };
       results.push(result);
       answer.hidden = false;
       next.hidden = false;
-      next.focus();
+      next.focus({ preventScroll: true });
       note.textContent = await recordWriting(item.kanji, mistakes, { ...info, hinted: peeked });
       result.counted = note.textContent.startsWith("Review updated");
       refreshBadge();
     } });
-    const answer = el("div", { class: "write-answer", hidden: true },
-      el("span", { lang: "ja", class: "kanji-big", style: "font-size:2.5rem" }, item.kanji),
-      el("a", { href: `#kanji/${encodeURIComponent(item.kanji)}` }, "Open kanji page"));
-    body.replaceChildren(
-      el("div", { class: "session-bar" },
-        el("a", { class: "back", href: "#kanji" }, "← Kanji"),
-        el("span", {}, `Kanji ${i + 1} / ${items.length}`),
-        el("div", { class: "progress" }, el("div", { class: "progress-fill", style: `width:${i / items.length * 100}%` })),
+    const reading = [item.kun.join("、"), item.on.join("、")].filter(Boolean).join(" ・ ");
+
+    body.replaceChildren(el("div", { class: "write-page" },
+      el("div", { class: "page-top" },
+        el("header", { class: "page-head" },
+          el("a", { class: "back", href: "#kanji" }, "← Kanji"),
+          el("span", { class: "page-kicker" }, `Writing from memory · kanji ${i + 1} of ${items.length}`),
+          el("h1", {}, "Write the kanji for ", el("em", {}, item.meanings.slice(0, 2).join(", "))),
+          el("p", { class: "muted" }, reading ? ["Read ", el("span", { lang: "ja" }, reading), " · "] : "",
+            `${item.strokes} stroke${item.strokes === 1 ? "" : "s"} · each stroke is checked as you draw it`)),
         sources),
-      el("div", { class: "card-stage" },
-        el("div", { class: "prompt-label" }, `Write the kanji for (${item.strokes} strokes):`),
-        el("div", { class: "quiz-meaning" }, `“${item.meanings.join(", ")}”`),
-        el("div", { class: "muted", lang: "ja" }, [item.kun.join("、"), item.on.join("、")].filter(Boolean).join(" ・ ")),
-        el("div", { class: "write-wrap" }, pad.canvas, pad.status, note, helpers),
-        answer,
-        next));
+      strip(),
+      el("div", { class: "lesson-page-layout" },
+        el("section", { class: "write-paper lesson-page-main", "aria-label": "Writing area" },
+          el("div", { class: "write-paper-pad" }, pad.canvas),
+          pad.status,
+          note,
+          helpers,
+          el("div", { class: "write-paper-done" }, answer, next)),
+        el("aside", { class: "lesson-page-side" },
+          el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "write-counts-h" },
+            el("h2", { id: "write-counts-h" }, "What counts"),
+            el("p", { class: "muted" }, "Written from memory, each kanji counts as a review: no mistakes is Good, one or two is Hard, " +
+              "three or more is Again. Showing the kanji or a hint counts as Again.")),
+          el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "write-stuck-h" },
+            el("h2", { id: "write-stuck-h" }, "Stuck on a stroke?"),
+            el("p", { class: "muted" }, "Miss the same stroke twice and its dotted line shows where it starts. " +
+              "The kanji's page has every stroke drawn in order."),
+            el("a", { href: page }, "Open ", el("span", { lang: "ja" }, item.kanji), "'s page →"))))));
+    window.scrollTo(0, 0);
   }
 
   function summary() {
     const clean = results.filter(r => r.mistakes === 0 && !r.peeked).length;
     const counted = results.filter(r => r.counted).length;
-    body.replaceChildren(el("div", { class: "empty" },
-      bigMark(clean === results.length ? "full" : "pen"),
-      el("div", { class: "score-big" }, `${clean} / ${results.length}`),
-      el("p", {}, "written from memory without mistakes"),
-      el("p", { class: "muted" }, counted
-        ? `${counted} kanji review${counted > 1 ? "s" : ""} updated from your writing.`
-        : "No reviews changed (these kanji aren't in your reviews yet, or were reviewed recently)."),
-      el("div", { class: "write-results" }, results.map(r =>
-        el("a", { class: `cell kanji-tile ${r.mistakes === 0 && !r.peeked ? "mastered" : r.mistakes === null ? "locked" : "learning"}`,
-          href: `#kanji/${encodeURIComponent(r.kanji)}`,
-          title: r.mistakes === null ? "skipped" : `${r.mistakes} mistake(s)${r.peeked ? ", used a hint" : ""}` },
-          el("span", { class: "k", lang: "ja" }, r.kanji),
-          el("span", { class: "r" }, r.mistakes === null ? "skipped" : r.mistakes === 0 && !r.peeked ? "perfect" : `${r.mistakes} miss${r.mistakes === 1 ? "" : "es"}${r.peeked ? " · hint" : ""}`)))),
-      el("div", { class: "btn-row" },
-        el("button", { class: "btn btn-primary", type: "button", onclick: () => renderWritingSession(body) }, "Practice again"),
-        el("a", { class: "btn", href: "#kanji" }, "Back to kanji"))));
+    body.replaceChildren(el("div", { class: "write-page" },
+      el("section", { class: "lesson-part write-summary" },
+        bigMark(clean === results.length ? "full" : "pen"),
+        el("div", { class: "score-big" }, `${clean} / ${results.length}`),
+        el("p", {}, "written from memory without mistakes"),
+        el("p", { class: "muted" }, counted
+          ? `${counted} kanji review${counted > 1 ? "s" : ""} updated from your writing.`
+          : "No reviews changed (these kanji aren't in your reviews yet, or were reviewed recently)."),
+        el("div", { class: "write-results" }, results.map(r =>
+          el("a", { class: `cell kanji-tile ${r.mistakes === 0 && !r.peeked ? "mastered" : r.mistakes === null ? "locked" : "learning"}`,
+            href: `#kanji/${encodeURIComponent(r.kanji)}`,
+            title: r.mistakes === null ? "skipped" : `${r.mistakes} mistake(s)${r.peeked ? ", used a hint" : ""}` },
+            el("span", { class: "k", lang: "ja" }, r.kanji),
+            el("span", { class: "r" }, r.mistakes === null ? "skipped" : r.mistakes === 0 && !r.peeked ? "perfect" : `${r.mistakes} miss${r.mistakes === 1 ? "" : "es"}${r.peeked ? " · hint" : ""}`)))),
+        el("div", { class: "btn-row" },
+          el("button", { class: "btn btn-primary", type: "button", onclick: () => renderWritingSession(body) }, "Practice again"),
+          el("a", { class: "btn", href: "#kanji" }, "Back to kanji")))));
   }
 
   if (!items.length) {

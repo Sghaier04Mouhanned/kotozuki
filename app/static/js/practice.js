@@ -305,17 +305,6 @@ function levelTabs(levels, active, onPick) {
       onclick: () => onPick(lvl) }, lvl)));
 }
 
-// One level's cards under a heading with its progress and the level tabs.
-function levelBlock({ page, levels, level, done, total, doneWord, intro, cards, rerender }) {
-  return el("section", { class: "level-block", "aria-labelledby": `${page}-${level}` },
-    el("div", { class: "level-head" },
-      el("h3", { id: `${page}-${level}` }, `JLPT ${level}`,
-        el("span", { class: "muted level-count" }, `${done} / ${total} ${doneWord}`)),
-      levelTabs(levels, level, lvl => { shownLevel[page] = lvl; rerender(); })),
-    intro ? el("p", { class: "muted level-intro" }, intro) : "",
-    el("div", { class: "lesson-grid" }, cards));
-}
-
 // A small moon lit as far as f (0 to 1), as on Today.
 function miniMoon(f, size = 56) {
   const ns = "http://www.w3.org/2000/svg";
@@ -1224,92 +1213,127 @@ function storyDate(ts, opts = { month: "short", day: "numeric" }) {
   return new Date(ts * 1000).toLocaleDateString(undefined, opts);
 }
 
-function storyCard(s) {
-  return el("a", { class: "lesson-card", href: `#story/${s.id}` },
-    el("div", { class: "num" }, `${s.level} · ${storyDate(s.created_at)}`,
-      s.read_at && el("span", { class: "status-pill done" }, s.total ? `${s.correct} / ${s.total}` : "Read ✓")),
-    s.title_jp && el("div", { class: "jp", lang: "ja" }, s.title_jp),
-    el("div", { class: "title" }, s.title),
-    el("div", { class: "goal" },
-      `You knew ${Math.round(s.coverage * 100)}% · ${s.new_words} new word${s.new_words === 1 ? "" : "s"}`));
+// A card's content changing in place (choosing a topic, Sensei writing, the story ready) comes in from 8 px aside.
+function swapIn(node) {
+  return anim(node, motionOK() ? [{ opacity: 0, transform: "translateX(8px)" }, { opacity: 1, transform: "none" }]
+    : [{ opacity: 0 }, { opacity: 1 }], { duration: motionOK() ? 420 : 160 });
 }
 
+// Stories: today's story to write (a topic, Sensei writing, then ready), and beside it how a story is
+// written from the words you know and the earlier stories.
 async function renderStory() {
   const body = $("#story-body");
-  body.classList.toggle("bare", !!routeArg);  // a story sits on the page, the list on its panel
+  body.classList.add("bare");
   if (routeArg) return renderStoryPage(body, Number(routeArg));
   const [info] = await Promise.all([api.get("/api/story"), refreshAllowance()]);
-  const head = el("div", { class: "panel-head" }, practiceTabs("story"),
-    el("span", { class: "muted" }, "Written by Sensei from the words you know"));
-  const main = el("div", { class: "story-start" });
+  const today = el("section", { class: "lesson-part story-today", "aria-labelledby": "story-today-h" });
+  const past = info.stories.filter(s => !info.today || s.id !== info.today.id);
 
-  if (!info.ready) {
-    main.append(
-      el("h2", {}, "Your daily story"),
-      el("p", {}, "Every day Sensei writes a short story using only words you've studied, plus 3 new ones. " +
-        "The app checks every word, so you can understand almost all of it."),
-      el("div", { class: "meter" },
-        el("div", { class: "meter-label" }, el("span", {}, "Words saved"),
-          el("span", { class: "value" }, `${info.known} / ${info.needed}`)),
-        el("div", { class: "meter-track" },
-          el("div", { class: "meter-fill", style: `width:${Math.min(100, info.known / info.needed * 100)}%` }))),
-      el("p", { class: "muted" },
-        `Stories unlock at ${info.needed} saved words. Finish lessons or add words from the word lists to get there.`),
-      el("div", { class: "btn-row" },
-        el("a", { class: "btn btn-primary", href: "#words" }, "Add words"),
-        el("a", { class: "btn", href: "#lessons" }, "Lessons")));
-  } else if (!info.ai) {
-    main.append(el("h2", {}, "Your daily story"),
-      el("p", {}, "Sensei needs an AI model to write stories. Add GEMINI_API_KEY to your .env file, or start Ollama, then reload."));
-  } else {
-    const topic = el("input", { type: "text", maxlength: 120, placeholder: "Or type your own topic…", class: "story-topic" });
-    const write = el("button", { class: "btn btn-primary", type: "button" },
-      info.today ? "Write another story" : "Write today's story");
+  function choosing(first) {
+    const topic = el("input", { type: "text", maxlength: 120, placeholder: "Or type your own topic…", class: "story-topic", id: "story-topic" });
+    const write = el("button", { class: "btn btn-primary", type: "button" }, info.today ? "Write another story" : "Write today's story");
     const status = el("div", { class: "story-status", role: "status" });
-    const chips = el("div", { class: "topic-chips" }, info.topics.map(t =>
-      el("button", { class: "chip", type: "button", onclick: e => {
-        const on = !e.target.classList.contains("active");
-        chips.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
-        e.target.classList.toggle("active", on);
+    const unpress = () => chips.querySelectorAll(".chip").forEach(c => { c.classList.remove("active"); c.setAttribute("aria-pressed", "false"); });
+    const chips = el("div", { class: "topic-chips", role: "group", "aria-label": "Topics" }, info.topics.map(t =>
+      el("button", { class: "chip", type: "button", "aria-pressed": "false", onclick: e => {
+        const chip = e.currentTarget;
+        const on = !chip.classList.contains("active");
+        unpress();
+        chip.classList.toggle("active", on);
+        chip.setAttribute("aria-pressed", String(on));
         topic.value = on ? t : "";
       } }, t)));
-    topic.addEventListener("input", () => chips.querySelectorAll(".chip").forEach(c => c.classList.remove("active")));
-    write.addEventListener("click", async () => {
-      write.disabled = true;
-      topic.disabled = true;
-      const abort = new AbortController();
-      status.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }),
-        el("span", {}, `Sensei is writing, then the app checks every word against the ${info.known} you know. ` +
-          "This takes about a minute (a few with a local model)."),
-        stopButton(() => abort.abort()));
-      try {
-        const res = await api.post("/api/story", { topic: topic.value.trim() || null }, { signal: abort.signal });
-        location.hash = `#story/${res.id}`;
-      } catch (err) {
-        status.replaceChildren(err.name === "AbortError" ? el("p", { class: "muted" }, "You stopped Sensei: no story was written.")
-          : err.upgrade ? upgradeCard(err.message) : el("p", { class: "feedback bad" }, err.message));
-        write.disabled = false;
-        topic.disabled = false;
-      }
-    });
+    topic.addEventListener("input", unpress);
+    write.addEventListener("click", () => writing(topic.value.trim()));
     const storyNote = el("p", { class: "allowance", hidden: true });
     showAllowance(storyNote, "story");
-    main.append(
-      el("h2", {}, info.today ? "Today's story is ready" : "Your daily story"),
-      info.today
-        ? el("div", { class: "lesson-grid" }, storyCard(info.today))
-        : el("p", {}, `A short story using only the ${info.known} words you've studied, plus 3 new ones. ` +
-            "Pick a topic or let Sensei choose."),
-      chips, topic,
-      el("div", { class: "btn-row" }, write, info.choose_writer ? storyWriterRow(info) : ""),
-      storyNote, status);
+    const inner = el("div", { class: "story-today-body" },
+      el("h2", { id: "story-today-h" }, info.today ? "Another story" : "Today's story"),
+      el("p", { class: "muted" }, "Pick a topic, type your own, or let Sensei choose."),
+      chips,
+      el("label", { class: "story-topic-label", for: "story-topic" }, "Your own topic"),
+      topic,
+      el("div", { class: "story-write-row" }, write, el("span", { class: "muted" }, "About a minute; a few with a local model."),
+        info.choose_writer ? storyWriterRow(info) : ""),
+      storyNote, status,
+      info.today ? el("button", { class: "link-btn", type: "button", onclick: () => ready() }, "← Back to today's story") : "");
+    today.replaceChildren(inner);
+    if (!first) swapIn(inner);
   }
 
-  const past = info.stories.filter(s => !info.today || s.id !== info.today.id);
-  body.replaceChildren(head, main,
-    past.length ? el("section", { class: "level-block" },
-      el("div", { class: "level-head" }, el("h3", {}, "Earlier stories"), el("span", { class: "muted" }, `${past.length}`)),
-      el("div", { class: "lesson-grid" }, past.map(storyCard))) : "");
+  async function writing(topicText) {
+    const abort = new AbortController();
+    const inner = el("div", { class: "story-today-body story-writing", role: "status" },
+      el("h2", { id: "story-today-h" }, "Sensei is writing"),
+      el("div", { class: "story-ink", "aria-hidden": "true" }, el("span"), el("span"), el("span")),
+      el("p", { class: "muted" }, `A story about ${topicText || "a topic Sensei picks"}. Then the app checks every word against the ${info.known} you know.`),
+      el("button", { class: "btn btn-ghost", type: "button", onclick: () => abort.abort() }, "Stop"));
+    today.replaceChildren(inner);
+    swapIn(inner);
+    try {
+      const res = await api.post("/api/story", { topic: topicText || null }, { signal: abort.signal });
+      location.hash = `#story/${res.id}`;
+    } catch (err) {
+      choosing();
+      today.querySelector(".story-status").replaceChildren(err.name === "AbortError"
+        ? el("p", { class: "muted" }, "You stopped Sensei: no story was written.")
+        : err.upgrade ? upgradeCard(err.message) : el("p", { class: "feedback bad" }, err.message));
+    }
+  }
+
+  function ready(first) {
+    const s = info.today;
+    const inner = el("div", { class: "story-today-body" },
+      el("span", { class: "page-kicker", id: "story-today-h" }, "Today's story is ready"),
+      el("a", { class: "story-ready-card", href: `#story/${s.id}` },
+        el("span", { class: "muted" }, `${s.level} · ${s.new_words} new word${s.new_words === 1 ? "" : "s"}`,
+          s.read_at ? ` · ${s.total ? `${s.correct} of ${s.total} right` : "read ✓"}` : ""),
+        s.title_jp ? el("span", { class: "story-ready-jp", lang: "ja" }, s.title_jp) : "",
+        el("span", { class: "muted" }, `${s.title} · you know ${Math.round(s.coverage * 100)}% of the words`)),
+      el("div", { class: "story-write-row" },
+        el("a", { class: "btn btn-primary", href: `#story/${s.id}` }, s.read_at ? "Read it again" : "Read it"),
+        el("button", { class: "btn", type: "button", onclick: () => choosing() }, "Write another")));
+    today.replaceChildren(inner);
+    if (!first) swapIn(inner);
+  }
+
+  if (!info.ready) {
+    today.replaceChildren(el("div", { class: "story-today-body" },
+      el("h2", { id: "story-today-h" }, "Your daily story"),
+      el("p", {}, "Every day Sensei writes a short story using only words you've studied, plus 3 new ones. " +
+        "The app checks every word, so you can understand almost all of it."),
+      el("p", { class: "muted" }, `Stories open at ${info.needed} saved words. Finish lessons or add words from the word lists to get there.`),
+      el("div", { class: "story-write-row" },
+        el("a", { class: "btn btn-primary", href: "#words" }, "Add words"),
+        el("a", { class: "btn", href: "#lessons" }, "Lessons"))));
+  } else if (!info.ai) {
+    today.replaceChildren(el("div", { class: "story-today-body" }, el("h2", { id: "story-today-h" }, "Your daily story"),
+      el("p", {}, "Sensei needs an AI model to write stories. Add GEMINI_API_KEY to your .env file, or start Ollama, then reload.")));
+  } else if (info.today) ready(true);
+  else choosing(true);
+
+  body.replaceChildren(el("div", { class: "story-list-page" },
+    el("div", { class: "page-top" },
+      pageHead("物語", "Stories", "Each day Sensei writes a short story from the words you've studied, plus 3 new ones."),
+      practiceTabs("story")),
+    el("div", { class: "lesson-page-layout" },
+      el("div", { class: "lesson-page-main" }, today),
+      el("aside", { class: "lesson-page-side" },
+        el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "story-how-h" },
+          el("h2", { id: "story-how-h" }, "How it's written"),
+          el("div", { class: "account-meter" },
+            el("div", { class: "account-meter-head" }, el("span", {}, "Words you know"),
+              el("span", { class: "muted" }, info.ready ? String(info.known) : `${info.known} of ${info.needed}`)),
+            el("div", { class: "account-meter-bar" },
+              el("i", { class: "grows", style: `width:${info.ready ? 100 : Math.min(100, info.known / info.needed * 100)}%` }))),
+          el("p", { class: "muted" }, "Only those, plus 3 new ones from your level. The app checks every word, so you can read almost all of it; " +
+            "the new ones can go to your reviews.")),
+        past.length ? el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "story-past-h" },
+          el("div", { class: "lesson-part-head" }, el("h2", { id: "story-past-h" }, "Earlier stories"), el("span", { class: "muted" }, past.length)),
+          el("div", { class: "story-past" }, past.map(s => el("a", { class: "story-past-row", href: `#story/${s.id}` },
+            el("span", { lang: s.title_jp ? "ja" : null }, s.title_jp || s.title),
+            el("span", { class: "muted" }, storyDate(s.created_at), " · ",
+              s.read_at ? (s.total ? `${s.correct} of ${s.total} right` : "read") : "not read yet"))))) : ""))));
 }
 
 // A story on paper, its lines played one at a time; beside it the new words (one opened) and the questions.
@@ -1500,44 +1524,91 @@ async function renderStoryPage(body, id) {
 
 /* ================= pitch-accent shadowing ================= */
 
+// Two words told apart by pitch alone, for the page's opening card: their melodies on one chart.
+const PITCH_COMPARE = [
+  { jp: "箸", en: "chopsticks", say: "箸が", heights: [1, 0, 0], label: "箸 chopsticks: は high, し low, が low" },
+  { jp: "橋", en: "bridge", say: "橋が", heights: [0, 1, 0], label: "橋 bridge: は low, し high, が low" },
+];
+
+function pitchCompare() {
+  const lines = PITCH_COMPARE.map((w, k) => {
+    const pts = w.heights.map((h, i) => [50 + i * 80, h ? 28 : 72]);
+    return svg("g", { class: `pitch-compare-line line-${k}` },
+      svg("polyline", { points: pts.map(p => p.join(",")).join(" "), fill: "none", "stroke-width": 2.5 }),
+      pts.map(([x, y], i) => svg("circle", { cx: x, cy: y, r: 7, class: i === 2 ? "particle" : "" })));
+  });
+  const chart = svg("svg", { class: "pitch-compare-chart", viewBox: "0 0 260 120", role: "img" },
+    svg("line", { x1: 20, y1: 28, x2: 240, y2: 28, class: "guide" }), svg("line", { x1: 20, y1: 72, x2: 240, y2: 72, class: "guide" }),
+    lines,
+    ["は", "し", "が"].map((c, i) => svg("text", { x: 50 + i * 80, y: 108, "text-anchor": "middle", class: i === 2 ? "particle" : "" }, c)));
+  const buttons = PITCH_COMPARE.map((w, k) => el("button", { class: `chip line-${k}`, type: "button", onclick: () => pick(k, true) },
+    el("span", { lang: "ja" }, w.jp), ` ${w.en}`));
+  function pick(k, say) {
+    buttons.forEach((b, i) => { b.classList.toggle("active", i === k); b.setAttribute("aria-pressed", String(i === k)); });
+    chart.dataset.show = k;
+    chart.setAttribute("aria-label", PITCH_COMPARE[k].label);
+    if (say) speak(PITCH_COMPARE[k].say);
+  }
+  pick(0, false);
+  return { buttons, chart };
+}
+
+// The sets to shadow: a card on pitch accent with two words to compare and the set to carry on with,
+// the word pairs, then a level's lesson sentences with how each went.
 async function renderPitch() {
   const body = $("#pitch-body");
-  body.classList.toggle("bare", !!routeArg);  // a set sits on the page, the list of sets on its panel
+  body.classList.add("bare");
   if (routeArg) return renderPitchSet(body, routeArg);
   const [data] = await Promise.all([api.get("/api/pitch"), ttsChecked]);
   const levels = [...new Set(data.lessons.map(l => l.level))];
   const level = shownLevel.pitch ||= learnerLevel(data.lessons);
   const ofLevel = data.lessons.filter(l => l.level === level);
-  const progress = s => s.practised
-    ? el("span", { class: `status-pill ${s.best >= 80 ? "done" : "started"}` }, `${s.practised}/${s.count} · ${s.best}%`) : "";
-  body.replaceChildren(
-    el("div", { class: "panel-head" }, practiceTabs("pitch"), el("span", { class: "muted" }, "Copy the model's melody")),
+  const record = s => !s.practised ? null
+    : s.practised === s.count && s.best >= 80 ? "all said well"
+    : `${s.practised} of ${s.count} · best ${s.best}%`;
+  const studied = data.lessons.filter(l => l.status !== "new");
+  const sets = [...data.pairs.map(p => ({ ...p, href: `#pitch/${p.id}`, name: p.title, jp: p.words.join(" · ") })),
+    ...studied.map(l => ({ ...l, href: `#pitch/${l.id}`, name: `${l.level} lesson ${l.number}: ${l.title}`, jp: l.jp_title }))];
+  const carry = sets.find(s => s.practised && s.practised < s.count) || sets.find(s => !s.practised);
+  const compare = pitchCompare();
+
+  body.replaceChildren(el("div", { class: "pitch-list-page" },
+    el("div", { class: "page-top" },
+      pageHead("発音", "Shadowing", "Say it after the voice, then see your melody drawn over the model's."),
+      practiceTabs("pitch")),
     serverVoice() ? "" : el("p", { class: "feedback bad" },
       "Shadowing needs the VOICEVOX voice engine, which isn't running. Restart the app, or check data/voicevox."),
-    el("div", { class: "pitch-intro" },
-      el("h3", {}, "Pitch accent"),
-      el("p", {}, "Japanese words have a melody of high and low pitch, and it can change the meaning: ",
-        el("span", { lang: "ja" }, "雨"), " (rain) starts high and falls, ", el("span", { lang: "ja" }, "飴"),
-        " (candy) starts low and rises. Listen to a line, say it into the microphone, and see your melody over the model's.")),
-    el("section", { class: "level-block" },
-      el("div", { class: "level-head" }, el("h3", {}, "Word pairs")),
-      el("p", { class: "muted level-intro" }, "Words that differ only in pitch, said with が so you can hear where they fall."),
-      el("div", { class: "lesson-grid" }, data.pairs.map(p =>
-        el("a", { class: "lesson-card", href: `#pitch/${p.id}` },
-          el("div", { class: "num" }, `${p.count} words`, progress(p)),
-          el("div", { class: "jp", lang: "ja" }, p.words.join("・")),
-          el("div", { class: "title" }, p.title))))),
-    levelBlock({
-      page: "pitch", levels, level, total: ofLevel.length, doneWord: "practised", rerender: renderPitch,
-      done: ofLevel.filter(l => l.practised).length, intro: "The example sentences of every lesson.",
-      cards: ofLevel.map(l =>
-        el("a", { class: "lesson-card", href: `#pitch/${l.id}` },
-          el("div", { class: "num" }, `${l.level} · Lesson ${l.number}`, progress(l)),
-          el("div", { class: "jp", lang: "ja" }, l.jp_title),
-          el("div", { class: "title" }, l.title),
-          el("div", { class: "goal" }, `${l.count} sentence${l.count === 1 ? "" : "s"}`))),
-    }),
-  );
+    el("div", { class: "pitch-top-row" },
+      el("section", { class: "lesson-part pitch-why", "aria-labelledby": "pitch-why-h" },
+        el("div", { class: "pitch-why-text" },
+          el("h2", { id: "pitch-why-h" }, "Pitch accent"),
+          el("p", { class: "muted" }, "Japanese words have a melody of high and low, and it can change the meaning. Same sounds, two words:"),
+          el("div", { class: "pitch-compare-buttons", role: "group", "aria-label": "Compare" }, compare.buttons)),
+        compare.chart),
+      carry ? el("a", { class: "lesson-part pitch-carry", href: carry.href },
+        el("span", { class: "page-kicker" }, carry.practised ? "Carry on" : "Start here"),
+        el("b", {}, carry.name),
+        el("span", { lang: "ja", class: "pitch-carry-jp" }, carry.jp),
+        el("span", { class: "muted" }, record(carry) || `${carry.count} to say`),
+        el("span", { class: "pitch-carry-go" }, carry.practised ? "Continue →" : "Start →")) : ""),
+    el("section", { class: "pitch-block", "aria-labelledby": "pitch-pairs-h" },
+      el("div", { class: "lesson-part-head" }, el("h2", { id: "pitch-pairs-h" }, "Word pairs"),
+        el("span", { class: "muted" }, "words that differ only in pitch, said with ", el("span", { lang: "ja" }, "が"))),
+      el("div", { class: "pitch-pairs" }, data.pairs.map(p => el("a", { class: "lesson-part pitch-pair", href: `#pitch/${p.id}` },
+        el("b", {}, p.title),
+        el("span", { lang: "ja" }, p.words.join(" · ")),
+        el("span", { class: `muted${p.best >= 80 ? " ok" : ""}` }, record(p) || "new"))))),
+    el("section", { class: "lesson-part pitch-block", "aria-labelledby": "pitch-lessons-h" },
+      el("div", { class: "lesson-part-head" },
+        el("h2", { id: "pitch-lessons-h" }, `Lesson sentences · ${level}`),
+        levels.length > 1 ? levelTabs(levels, level, lvl => { shownLevel.pitch = lvl; renderPitch(); }) : ""),
+      el("p", { class: "muted pitch-lessons-note" }, "The example sentences of every lesson."),
+      el("div", { class: "pitch-lessons" }, ofLevel.map(l => el("a", { class: `pitch-lesson${l.status === "new" && !l.practised ? " later" : ""}`, href: `#pitch/${l.id}` },
+        el("span", { class: "pitch-lesson-n" }, l.number),
+        el("span", { class: "pitch-lesson-title" }, l.title, " ", el("span", { lang: "ja", class: "muted" }, l.jp_title)),
+        el("span", { class: `muted${l.practised && l.best >= 80 ? " ok" : ""}` },
+          record(l) || (l.status === "new" ? "lesson not studied yet" : "lesson studied · not tried")))))),
+    el("p", { class: "muted pitch-voice-note" }, "Shadowing uses the VOICEVOX voice engine for the model voice and its melody.")));
 }
 
 // One line of a set at a time, large, with its melody chart; beside it every line of the set with

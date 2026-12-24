@@ -26,8 +26,23 @@ async function askAboutYouFirst(next) {
   return true;
 }
 
+// What Sensei might say first, sketched from the answers: a line for the level, the goal, and an
+// example question from the first thing they enjoy.
+const ABOUT_LEVEL_LINE = {
+  beginner: "We'll start with the kana.", some_kana: "We'll finish the kana together.", kana: "We'll build on the words you know.",
+  n5: "Let's use the grammar you've learned.", n4: "Let's use the grammar you've learned.",
+  n3: "Let's talk, and I'll correct as we go.", n2: "Let's talk, and I'll correct as we go.", n1: "Let's talk, and I'll correct as we go.",
+};
+const ABOUT_LIKES = ["Food", "Music", "Anime", "Travel", "Football", "Games"];
+const ABOUT_EXAMPLES = [
+  [/food|cook|ramen|sushi|eat/i, "ラーメンが すきですか。"], [/music|song|sing|guitar|piano/i, "どんな おんがくを ききますか。"],
+  [/anime|manga|ghibli/i, "どの アニメが すきですか。"], [/travel|trip|kyoto|tokyo/i, "きょうとへ いきたいですか。"],
+  [/football|soccer|sport|tennis|basket|run/i, "サッカーを しますか。"], [/game/i, "どんな ゲームを しますか。"],
+];
+
 async function renderAbout() {
   const body = $("#about-body");
+  body.classList.add("bare");
   const data = await api.get("/api/profile");
   const p = data.profile || {};
   const firstTime = data.ask;
@@ -35,19 +50,52 @@ async function renderAbout() {
 
   const choice = (type, group, value, label, checked) =>
     el("label", { class: "chip" }, el("input", { type, name: group, value, checked }), label);
-  const name = el("input", { class: "signin-input about-input", maxlength: 40, value: p.name || "",
-    autocomplete: "given-name", placeholder: "Optional", "aria-label": "What Sensei should call you" });
-  const interests = el("input", { class: "signin-input about-input", maxlength: 200, value: p.interests || "",
-    placeholder: "e.g. cooking, football, Studio Ghibli", "aria-label": "What you enjoy" });
-  const levels = el("div", { class: "chips", role: "radiogroup", "aria-label": "How much Japanese you know" },
+  const name = el("input", { class: "signin-input about-input", id: "about-name", maxlength: 40, value: p.name || "",
+    autocomplete: "given-name", placeholder: "Your name or a nickname" });
+  const interests = el("input", { class: "signin-input about-input", id: "about-likes", maxlength: 200, value: p.interests || "",
+    placeholder: "e.g. cooking, football, Studio Ghibli" });
+  const levels = el("div", { class: "chips", role: "radiogroup", "aria-labelledby": "about-level-l" },
     Object.entries(LEVEL_CHOICES).map(([v, label]) => choice("radio", "about-level", v, label, p.level === v)));
-  const reasons = el("div", { class: "chips", role: "group", "aria-label": "Why you're learning" },
+  const reasons = el("div", { class: "chips", role: "group", "aria-labelledby": "about-why-l" },
     Object.entries(REASON_CHOICES).map(([v, label]) => choice("checkbox", "about-reason", v, label, (p.reasons || []).includes(v))));
-  const goals = el("div", { class: "chips", role: "radiogroup", "aria-label": "JLPT goal" },
+  const goals = el("div", { class: "chips", role: "radiogroup", "aria-labelledby": "about-goal-l" },
     Object.entries(GOAL_CHOICES).map(([v, label]) => choice("radio", "about-goal", v, label, (p.jlpt_goal || "") === v)));
+  // Quick picks for what they enjoy: each adds itself to the text, or takes itself out.
+  const likeWords = () => interests.value.split(",").map(w => w.trim()).filter(Boolean);
+  const likeChips = ABOUT_LIKES.map(word => el("button", { class: "chip", type: "button", onclick: () => {
+    const words = likeWords();
+    const at = words.findIndex(w => w.toLowerCase() === word.toLowerCase());
+    if (at === -1) words.push(word); else words.splice(at, 1);
+    interests.value = words.join(", ").slice(0, 200);
+    update();
+  } }, word));
   const error = el("p", { class: "feedback bad signin-error", role: "alert" });
-  const saveBtn = el("button", { class: "btn btn-primary", type: "submit" },
-    el("span", { class: "arrow" }, firstTime ? "Save and meet Sensei" : "Save"));
+  const saveBtn = el("button", { class: "btn btn-primary", type: "submit" }, firstTime ? "Save and meet Sensei" : "Save");
+
+  const hello = el("span", { lang: "ja", class: "about-hello" });
+  const greeting = el("span", {});
+  const example = el("span", { lang: "ja", class: "about-example" });
+  const bubble = el("div", { class: "about-bubble" }, hello, greeting, example);
+  let shown = "";
+  function update() {
+    const level = levels.querySelector("input:checked")?.value;
+    const goal = goals.querySelector("input:checked")?.value;
+    const n = name.value.trim();
+    const likes = likeWords();
+    likeChips.forEach(c => {
+      const on = likes.some(w => w.toLowerCase() === c.textContent.toLowerCase());
+      c.classList.toggle("active", on);
+      c.setAttribute("aria-pressed", String(on));
+    });
+    const text = [`こんにちは${n ? `、${n}さん` : ""}！`,
+      `${ABOUT_LEVEL_LINE[level] || "Tell me what you know, and we'll start there."}${/^N\d$/.test(goal || "") ? ` On to ${goal}.` : ""}`,
+      (ABOUT_EXAMPLES.find(([re]) => re.test(likes.join(" "))) || [null, "きょうは なにを しましたか。"])[1]];
+    if (text.join("|") === shown) return;
+    const first = !shown;
+    shown = text.join("|");
+    [hello.textContent, greeting.textContent, example.textContent] = text;
+    if (!first) anim(bubble, [{ opacity: .4 }, { opacity: 1 }], { duration: 200 });
+  }
 
   async function save(answers, message) {
     saveBtn.disabled = true;
@@ -63,9 +111,9 @@ async function renderAbout() {
     }
   }
 
-  const field = (label, hint, control) => el("div", { class: "field" },
-    el("div", { class: "field-label" }, label), hint ? el("p", { class: "hint about-hint" }, hint) : "", control);
-  const form = el("form", { onsubmit: e => {
+  const group = (id, legend, hint, control) => el("div", { class: "about-field" },
+    el("span", { class: "about-legend", id }, legend, hint ? el("span", { class: "muted" }, ` ${hint}`) : ""), control);
+  const form = el("form", { class: "lesson-part lesson-page-main about-form", onsubmit: e => {
     e.preventDefault();
     save({
       name: name.value.trim(),
@@ -75,26 +123,41 @@ async function renderAbout() {
       interests: interests.value.trim(),
     }, "Saved. Sensei will use this from your next message.");
   } },
-    field("What should Sensei call you?", null, name),
-    field("How much Japanese do you know?", null, levels),
-    field("Why are you learning?", "Pick any.", reasons),
-    field("Are you aiming for a JLPT level?", null, goals),
-    field("What do you enjoy?", "Sensei uses it for example sentences.", interests),
+    el("div", { class: "about-field" }, el("label", { class: "about-legend", for: "about-name" }, "What should Sensei call you?"), name),
+    group("about-level-l", "How much Japanese do you know?", null, levels),
+    group("about-why-l", "Why are you learning?", "Pick any.", reasons),
+    group("about-goal-l", "Are you aiming for a JLPT level?", null, goals),
+    el("div", { class: "about-field" },
+      el("label", { class: "about-legend", for: "about-likes" }, "What do you enjoy?",
+        el("span", { class: "muted" }, " Sensei uses it for example sentences.")),
+      el("div", { class: "chips", role: "group", "aria-label": "Quick picks" }, likeChips),
+      interests),
     error,
     el("div", { class: "btn-row about-actions" }, saveBtn,
       firstTime ? el("button", { class: "btn btn-ghost", type: "button",
-        onclick: () => save({}, "Skipped. You can tell Sensei about yourself later from the About you button.") }, "Skip for now") : ""));
+        onclick: () => save({}, "Skipped. You can tell Sensei about yourself later from the About you button.") }, "Skip for now")
+        : el("a", { class: "btn btn-ghost", href: `#${next}` }, "Cancel")));
+  form.addEventListener("input", update);
+  form.addEventListener("change", update);
+  update();
 
-  body.replaceChildren(
-    el("div", { class: "panel-head" },
-      el("div", {}, firstTime ? "" : el("a", { class: "back", href: `#${next}` }, "← Sensei"),
-        el("h2", {}, firstTime ? "Before you meet Sensei" : "About you"))),
-    el("p", { class: "muted about-intro" },
-      "A few quick questions so Sensei can teach at your level and pick examples you care about. ",
-      "Everything is optional, and you can change it any time from the About you button next to Sensei."),
-    form,
-    el("p", { class: "hint" }, "Your answers are saved with your progress and sent to the AI along with your messages, ",
-      "so that Sensei can use them."));
+  body.replaceChildren(el("div", { class: "about-layout-page" },
+    el("header", { class: "page-head" },
+      firstTime ? el("span", { class: "page-kicker" }, "Before you meet Sensei · all optional") : el("a", { class: "back", href: `#${next}` }, "← Sensei"),
+      el("h1", {}, "About you"),
+      el("p", { class: "muted" }, "A few questions so Sensei can teach at your level and pick examples you care about. ",
+        "You can change them any time from the About you button next to Sensei.")),
+    el("div", { class: "lesson-page-layout" },
+      form,
+      el("aside", { class: "lesson-page-side" },
+        el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "about-preview-h" },
+          el("h2", { id: "about-preview-h" }, "How Sensei might start"),
+          el("div", { class: "about-preview" }, el("span", { class: "about-sensei", lang: "ja", "aria-hidden": "true" }, "先"), bubble),
+          el("span", { class: "muted about-sketch" }, "A sketch of the tone, not a real reply.")),
+        el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "about-where-h" },
+          el("h2", { id: "about-where-h" }, "Where it goes"),
+          el("p", { class: "muted" }, "Your answers are saved with your progress and sent to the AI along with your messages, " +
+            "so Sensei can use them. Nothing else is shared."))))));
   if (firstTime) name.focus();
 }
 
@@ -290,7 +353,7 @@ async function renderWelcome() {
   observeReveals();
 }
 
-/* ================= privacy policy and terms (public) ================= */
+/* ================= privacy policy, terms and credits (public) ================= */
 
 // app/legal/*.md: headings, paragraphs, "- " lists, tables, **bold** and [links](#credits or https://...).
 // Lines are joined into paragraphs; "[TO FILL: ...]" marks details still missing from a draft.
@@ -322,37 +385,85 @@ function legalHtml(md) {
   }).join("");
 }
 
+// A legal page or the credits: what's on the page listed beside the text, the one in view marked.
+// `sections`: [{title, nodes, short}] in order; `short` puts that section in a card.
+function legalPage(body, { kicker, title, intro, draft, sections, others }) {
+  body.classList.add("bare");
+  const slug = t => `legal-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+  const parts = sections.map(s => ({ ...s, id: slug(s.title) }));
+  const links = parts.map(s => el("button", { class: "legal-toc-link", type: "button", onclick: () => {
+    document.getElementById(s.id)?.scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "start" });
+  } }, s.title));
+  const mark = id => links.forEach((l, i) => l.classList.toggle("active", parts[i].id === id));
+  const article = el("article", { class: "legal-article" },
+    el("div", { class: "legal-head" },
+      el("span", { class: "page-kicker" }, kicker),
+      el("h1", {}, title),
+      intro),
+    draft ? el("p", { class: "legal-draft", role: "note" }, el("strong", {}, "Draft. "),
+      "This text isn't in force yet: the highlighted parts are still to be filled in.") : "",
+    parts.map(s => el("section", { id: s.id, class: `legal-section${s.short ? " legal-short" : ""}`, "aria-label": s.title },
+      el("h2", {}, s.title), s.nodes)));
+  body.replaceChildren(el("div", { class: "legal-layout" },
+    el("nav", { class: "legal-toc", "aria-label": "On this page" },
+      el("span", { class: "legal-toc-head" }, "On this page"),
+      links,
+      el("div", { class: "legal-toc-others" }, others.map(([href, text]) => el("a", { href }, text)))),
+    article));
+  mark(parts[0]?.id);
+  if ("IntersectionObserver" in window) {
+    const seen = new IntersectionObserver(entries => {
+      const top = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (top) mark(top.target.id);
+    }, { rootMargin: "0px 0px -65% 0px" });
+    article.querySelectorAll(".legal-section").forEach(s => seen.observe(s));
+    onCleanup(() => seen.disconnect());
+  }
+  window.scrollTo(0, 0);
+}
+
 async function renderLegal(name) {
   const body = $(`#${name}-body`);
   const page = await api.get(`/api/legal/${name}`);
-  const other = name === "privacy" ? ["#terms", "Terms of use"] : ["#privacy", "Privacy policy"];
-  const text = el("div", { class: "legal-text" });
+  const text = el("div");
   text.innerHTML = legalHtml(page.markdown);
-  body.replaceChildren(
-    page.draft ? el("p", { class: "legal-draft", role: "note" },
-      el("strong", {}, "Draft. "), "This text isn't in force yet: the highlighted parts are still to be filled in.") : "",
-    text,
-    el("p", { class: "legal-other" }, "See also: ", el("a", { href: other[0] }, other[1]), " · ",
-      el("a", { href: "#credits" }, "Credits & licences")));
+  // Split the text at its headings: the title and the lines before the first section become the head.
+  const nodes = [...text.children];
+  const h1 = nodes.find(n => n.tagName === "H1");
+  let first = nodes.findIndex(n => n.tagName === "H2");
+  if (first === -1) first = nodes.length;
+  const intro = el("div", { class: "legal-text legal-intro" }, nodes.slice(0, first).filter(n => n !== h1));
+  const sections = [];
+  for (const n of nodes.slice(first)) {
+    if (n.tagName === "H2") sections.push({ title: n.textContent, nodes: [], short: /short version/i.test(n.textContent) });
+    else sections.at(-1).nodes.push(n);
+  }
+  sections.forEach(s => { s.nodes = el("div", { class: "legal-text" }, s.nodes); });
+  legalPage(body, {
+    kicker: "For the Kotozuki website", title: h1?.textContent || (name === "privacy" ? "Privacy policy" : "Terms of use"),
+    intro, draft: page.draft, sections,
+    others: name === "privacy" ? [["#terms", "Terms of use"], ["#credits", "Credits & licences"]]
+      : [["#privacy", "Privacy policy"], ["#credits", "Credits & licences"]],
+  });
 }
-
-/* ================= credits ================= */
 
 async function renderCredits() {
   const body = $("#credits-body");
   const data = await api.get("/api/credits");
   const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
-  body.replaceChildren(
-    el("h2", {}, "Credits"),
-    el("p", { class: "muted credits-intro" }, data.intro, " Licence: ", link(data.licence.url, data.licence.name),
+  legalPage(body, {
+    kicker: "What Kotozuki is built on", title: "Credits & licences",
+    intro: el("p", { class: "muted" }, data.intro, " Licence: ", link(data.licence.url, data.licence.name),
       ". Source code: ", link(data.source, data.source.replace("https://", "")), "."),
-    ...data.sections.map(section => el("section", { class: "credits-section" },
-      el("h3", {}, section.title),
+    sections: data.sections.map(section => ({ title: section.title, nodes: [
       section.note ? el("p", { class: "hint" }, section.note) : "",
       section.voices ? el("p", { class: "credits-voices", lang: "ja" }, data.voices.map(v => `VOICEVOX:${v}`).join("、")) : "",
       el("ul", { class: "credits-list" }, section.items.map(item => el("li", {},
         link(item.url, item.name), " ", el("span", { class: "muted" }, `by ${item.by}`), ": ", item.use, ".",
-        el("span", { class: "credits-licence" }, item.licence)))))));
+        el("span", { class: "credits-licence" }, item.licence)))),
+    ] })),
+    others: [["#privacy", "Privacy policy"], ["#terms", "Terms of use"]],
+  });
 }
 
 /* ================= sign-in and account (website only) ================= */

@@ -62,7 +62,7 @@ async function renderMock() {
           el("div", { class: "mock-section-head" },
             el("span", {}, el("span", { lang: "ja" }, s.title.replace(/（.*?）/, "")), el("span", { class: "muted" }, ` ${MOCK_SECTION_EN[s.title] || (s.key === "language" ? "language" : "language and reading")}`)),
             el("span", {}, `${s.score} / ${s.max}`)),
-          el("div", { class: "mock-bar" },
+          el("div", { class: "mock-meter" },
             el("i", { style: `width:${s.score / s.max * 100}%` }),
             el("span", { class: "mock-min", style: `left:${s.minimum / s.max * 100}%`, title: `minimum ${s.minimum}` })),
           el("span", { class: `mock-section-note${s.met_minimum ? "" : " bad"}` }, `at least ${s.minimum} needed ${s.met_minimum ? "✓" : "✗"}`)))),
@@ -476,7 +476,7 @@ function renderMockReport(body, test, report) {
           el("span", {}, el("span", { lang: "ja" }, s.title.replace(/（.*?）/, "")),
             el("span", { class: "muted" }, ` ${MOCK_SECTION_EN[s.title] || (s.key === "language" ? "language" : "language and reading")}`)),
           el("span", { class: "muted" }, `${s.score} of ${s.max}`)),
-        el("div", { class: "mock-bar" },
+        el("div", { class: "mock-meter" },
           el("i", { class: "grows", style: `width:${s.score / s.max * 100}%;animation-delay:${250 + i * 80}ms` }),
           el("span", { class: "mock-min", style: `left:${s.minimum / s.max * 100}%`, title: `minimum ${s.minimum}` })),
         el("span", { class: `mock-section-note${s.met_minimum ? "" : " bad"}` }, `minimum ${s.minimum} ${s.met_minimum ? "✓" : "✗"}`))))),
@@ -786,12 +786,66 @@ async function renderQuiz() {
   }
 }
 
+// What a question asked, small: the word, sentence or meaning it showed.
+function quizAsked(q) {
+  if (q.type === "reading" || q.type === "kanji_word") return el("span", { lang: "ja" }, q.prompt.word);
+  if (q.type === "kanji_meaning") return el("span", { lang: "ja" }, q.prompt.kanji);
+  if (q.type === "kanji_pick") return el("span", {}, `“${q.prompt.meaning}”`);
+  if (q.type === "writing") return el("span", { lang: "ja" }, q.prompt.reading);
+  if (q.type === "meaning" || q.type === "particle") return richEl("span", { class: "jp-line", lang: "ja" }, q.prompt.segments);
+  return richEl("span", { class: "jp-line", lang: "ja" }, q.item.segments);  // listening: the sentence that was spoken
+}
+
+// A quiz on the page: the question in a card, its choices marked as soon as one is picked (the
+// answer outlined a moment after a wrong pick) and why folding open under them; beside it a mark
+// for every question so far and the kinds in this quiz.
 // `lesson` ({id, title}): the lesson page's quick check, which finishes the lesson at 80% or more.
 function runQuiz(body, questions, about = null, lesson = null) {
-  body.classList.remove("bare");
+  body.classList.add("bare");
   const results = [];
+  const startedAt = Date.now();
   let index = 0;
   prefetchSpeech(questions.filter(q => q.type === "listening").map(q => q.prompt.audio));
+
+  const count = el("span", { class: "muted" });
+  const fill = el("i", { class: "quiz-run-fill" });
+  const card = el("section", { class: "lesson-part quiz-run-card", "aria-label": "The question" });
+  const marks = questions.map((_, n) => el("span", {}, n + 1));
+  const marksBox = el("div", { class: "quiz-marks", role: "img" }, marks);
+  const rightLine = el("span", { class: "muted" });
+  const kinds = Object.entries(questions.reduce((m, q) => ({ ...m, [q.type]: (m[q.type] || 0) + 1 }), {}));
+  const quit = () => { if (!results.length || confirm("Stop this quiz? Your answers so far won't be saved.")) route(); };
+
+  body.replaceChildren(el("div", { class: "quiz-run" },
+    el("header", { class: "quiz-run-head" },
+      el("div", { class: "quiz-run-title" },
+        el("div", { class: "quiz-run-line" },
+          el("span", {}, el("b", {}, lesson ? "Quick check" : "Quiz"), about ? el("span", { class: "muted" }, ` · ${about}`) : ""),
+          count),
+        el("div", { class: "quiz-run-bar" }, fill)),
+      el("button", { class: "btn btn-ghost", type: "button", onclick: quit }, "Stop")),
+    el("div", { class: "lesson-page-layout" },
+      card,
+      el("aside", { class: "lesson-page-side" },
+        el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "quiz-far-h" },
+          el("div", { class: "lesson-part-head" }, el("h2", { id: "quiz-far-h" }, "So far"), rightLine),
+          marksBox,
+          el("div", { class: "legend" }, el("span", {}, el("i", { class: "dot ok" }), "right"),
+            el("span", {}, el("i", { class: "dot missed" }), "missed"))),
+        el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "quiz-kinds-h" },
+          el("h2", { id: "quiz-kinds-h" }, "In this quiz"),
+          kinds.map(([t, n]) => el("div", { class: "quiz-kind-count" }, el("span", {}, QUIZ_TYPES[t][1]), el("span", { class: "muted" }, n)))),
+        el("p", { class: "hint" }, "Keys: 1 to 4 to answer, Enter for the next question.")))));
+
+  function tally() {
+    const right = results.filter(r => r.ok).length;
+    rightLine.textContent = `${right} of ${results.length}`;
+    marksBox.setAttribute("aria-label", `${right} right of ${results.length} answered`);
+    marks.forEach((m, n) => {
+      m.className = n < results.length ? (results[n].ok ? "ok" : "bad") : n === results.length ? "here" : "";
+    });
+    fill.style.width = `${results.length / questions.length * 100}%`;
+  }
 
   function show() {
     cleanups.forEach(fn => fn());
@@ -801,6 +855,8 @@ function runQuiz(body, questions, about = null, lesson = null) {
     const [jp, en] = QUIZ_TYPES[q.type];
     const jpChoices = ["reading", "writing", "particle", "kanji_pick", "kanji_word"].includes(q.type);
     let answered = false;
+    count.textContent = `Question ${index + 1} of ${questions.length}`;
+    tally();
 
     const prompt = [];
     if (q.type === "reading" || q.type === "kanji_word") prompt.push(el("div", { class: "quiz-word", lang: "ja" }, q.prompt.word));
@@ -825,12 +881,14 @@ function runQuiz(body, questions, about = null, lesson = null) {
       }
     }
 
-    const feedback = el("div");
-    const next = el("button", { class: "btn btn-primary", type: "button", hidden: true, onclick: () => { index++; show(); } },
+    const verdict = el("p", { class: "quiz-why-text" });
+    const next = el("button", { class: "btn btn-primary", type: "button", onclick: () => { index++; show(); } },
       index + 1 < questions.length ? "Next →" : "See results");
+    const why = el("div", { class: "quiz-why" }, el("div", {}, el("div", { class: "quiz-why-body" }, verdict, next)));
     const buttons = q.choices.map((c, n) =>
       el("button", { class: `quiz-choice${jpChoices ? " jp" : ""}${q.type === "kanji_pick" ? " big" : ""}`, type: "button", lang: jpChoices ? "ja" : null,
-        onclick: () => choose(n) }, el("span", { class: "key" }, n + 1), c));
+        onclick: () => choose(n) }, el("span", { class: "key" }, n + 1), el("span", { class: "quiz-choice-text" }, c),
+        el("span", { class: "quiz-choice-note", lang: "en" })));
 
     function choose(n) {
       if (answered) return;
@@ -839,59 +897,71 @@ function runQuiz(body, questions, about = null, lesson = null) {
       results.push({ q, ok, picked: q.choices[n] });
       buttons.forEach((b, i) => {
         b.disabled = true;
-        if (i === q.answer) b.classList.add("ok");
-        else if (i === n) b.classList.add("bad");
+        if (i === q.answer) { b.classList.add("ok"); b.lastChild.textContent = ok ? "" : "the answer"; }  // a right pick gets its seal instead
+        else if (i === n) { b.classList.add("bad"); b.lastChild.textContent = "yours"; }
       });
-      feedback.replaceChildren(
-        el("p", { class: `feedback ${ok ? "ok" : "bad"}` }, ok ? "✓ Correct" : `✗ The answer is ${q.choices[q.answer]}`),
-        el("div", { class: "quiz-explain" }, q.explain));
+      verdict.replaceChildren(el("b", { class: ok ? "ok" : "warn" }, ok ? "Right." : "Not quite."), " ", q.explain);
+      why.classList.add("open");
       if (q.type === "listening" && hasVoice()) reveal.replaceChildren(richEl("div", { class: "quiz-sentence", lang: "ja" }, q.item.segments));
       if (q.type !== "listening") speak(q.item.example || q.item.reading || q.item.word || "");
-      next.hidden = false;
-      next.focus();
+      tally();
+      next.focus({ preventScroll: true });
     }
 
     addKeyHandler(e => {
       if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
       const n = Number(e.key) - 1;
       if (!answered && n >= 0 && n < buttons.length) choose(n);
+      else if (answered && e.key === "Enter" && e.target !== next) { e.preventDefault(); next.click(); }
       else if (e.key === " " && q.type === "listening") { e.preventDefault(); speak(q.prompt.audio); }
     });
 
-    body.replaceChildren(
-      el("div", { class: "session-bar" },
-        el("span", {}, `Question ${index + 1} / ${questions.length}`),
-        el("div", { class: "progress" }, el("div", { class: "progress-fill", style: `width:${index / questions.length * 100}%` })),
-        el("button", { class: "btn btn-ghost", type: "button", onclick: () => { if (confirm("Stop this quiz? Your answers so far won't be saved.")) route(); } }, "Quit")),
-      el("div", { class: "quiz-card" },
-        el("div", { class: "quiz-type" }, el("span", { class: "jp", lang: "ja" }, jp), en),
-        el("div", { class: "quiz-instruction" }, q.prompt.instruction),
-        ...prompt,
-        reveal,
-        el("div", { class: "quiz-choices" }, buttons),
-        feedback,
-        next));
+    const inner = el("div", { class: "quiz-run-q" },
+      el("span", { class: "quiz-run-kind" }, el("span", { lang: "ja" }, jp), ` · ${en}`),
+      el("p", { class: "quiz-instruction" }, q.prompt.instruction),
+      ...prompt,
+      reveal,
+      el("div", { class: "quiz-choices" }, buttons),
+      why);
+    card.replaceChildren(inner);
+    if (index) anim(inner, motionOK() ? [{ opacity: 0, transform: "translateX(8px)" }, { opacity: 1, transform: "none" }]
+      : [{ opacity: 0 }, { opacity: 1 }], { duration: motionOK() ? 420 : 160 });
   }
 
   async function finish() {
     const summary = await api.post("/api/quiz/results", { results: results.map(r => ({ type: r.q.type, correct: r.ok })), about });
     const pct = Math.round(summary.correct / summary.total * 100);
-    const missedWords = results.filter(r => !r.ok && r.q.item.word).map(r => r.q.item);
+    const minutes = Math.max(1, Math.round((Date.now() - startedAt) / 60000));
+    const misses = results.filter(r => !r.ok);
+    const missedWords = misses.filter(r => r.q.item.word).map(r => r.q.item);
     const uniqueMissed = [...new Map(missedWords.map(w => [w.word, w])).values()];
     // Kanji meaning / pick questions: offer the kanji itself for the reviews.
-    const missedKanji = [...new Set(results.filter(r => !r.ok && r.q.item.kanji && !r.q.item.word).map(r => r.q.item.kanji))];
+    const missedKanji = [...new Set(misses.filter(r => r.q.item.kanji && !r.q.item.word).map(r => r.q.item.kanji))];
     const missedCount = uniqueMissed.length + missedKanji.length;
-    const addBtn = missedCount ? el("button", { class: "btn btn-primary", type: "button" },
-      `Add ${missedCount} missed item${missedCount > 1 ? "s" : ""} to reviews`) : null;
-    addBtn?.addEventListener("click", async () => {
-      addBtn.disabled = true;
-      const res = await api.post("/api/quiz/add-missed", {
-        words: uniqueMissed.map(w => ({ word: w.word, reading: w.reading, meaning: w.meaning })),
-        kanji: missedKanji,
+    const items = `${missedCount} missed item${missedCount === 1 ? "" : "s"}`;
+    let addBtn = null;
+    if (missedCount) {
+      // "Add … to reviews" turns into "Added ✓" in place, as on a word's page
+      addBtn = el("button", { class: "btn btn-primary reviews-btn", type: "button", "aria-label": `Add ${items} to reviews` },
+        el("span", { class: "reviews-add", "aria-hidden": "true" }, `Add ${items} to reviews`),
+        el("span", { class: "reviews-in", "aria-hidden": "true" }, "Added ✓"));
+      addBtn.addEventListener("click", async () => {
+        addBtn.disabled = true;
+        try {
+          const res = await api.post("/api/quiz/add-missed", {
+            words: uniqueMissed.map(w => ({ word: w.word, reading: w.reading, meaning: w.meaning })),
+            kanji: missedKanji,
+          });
+          addBtn.lastChild.textContent = res.added ? `Added ${res.added} ✓` : "Already in your reviews ✓";
+          addBtn.setAttribute("aria-label", addBtn.lastChild.textContent);
+          addBtn.classList.replace("btn-primary", "added");
+          refreshBadge();
+        } catch (err) {
+          addBtn.disabled = false;
+          showError(err);
+        }
       });
-      addBtn.textContent = res.added ? `Added ${res.added} ✓` : "Already in your reviews ✓";
-      refreshBadge();
-    });
+    }
 
     let lessonNote = null;
     if (lesson && pct >= 80) {
@@ -902,23 +972,49 @@ function runQuiz(body, questions, about = null, lesson = null) {
     } else if (lesson) {
       lessonNote = el("p", { class: "muted" }, `80% or more finishes ${lesson.title}. Read it again, then try once more.`);
     }
-    body.replaceChildren(el("div", { class: "empty" },
-      ensoScore(summary.correct, summary.total, `of ${summary.total} right`, pct >= 80 ? "良" : null),
+    const byType = Object.entries(summary.by_type).map(([t, [c, n]]) => ({ t, c, n })).sort((a, b) => b.c / b.n - a.c / a.n);
+    const weakest = byType.filter(k => k.c < k.n).at(-1);
+    const headline = pct >= 80 ? `Good work: ${pct}%` : pct >= 50 ? `Getting there: ${pct}%` : `Keep going: ${pct}%`;
+    const left = misses.length;
+
+    body.replaceChildren(el("div", { class: "quiz-report" },
+      el("section", { class: "mock-last mock-result", "aria-labelledby": "quiz-result-h" },
+        el("div", { class: "quiz-ring-wrap" },
+          el("div", { class: `mock-ring fills${pct >= 80 ? " passed" : ""}`, style: `--f:${pct}%`, role: "img",
+            "aria-label": `${summary.correct} of ${summary.total} right` },
+            el("div", {}, el("b", {}, summary.correct), el("span", { class: "muted" }, `of ${summary.total} right`))),
+          pct >= 80 ? sealMark("良", "Good: 80% or more", true) : ""),
+        el("div", { class: "mock-last-main" },
+          el("span", { class: "page-kicker" }, [lesson ? `Quick check · ${lesson.title}` : "Quiz", lesson ? null : about,
+            `${minutes} minute${minutes === 1 ? "" : "s"}`].filter(Boolean).join(" · ")),
+          el("h1", { id: "quiz-result-h" }, headline),
+          el("p", { class: "muted" }, left
+            ? `${capital(FEW[left] || String(left))} to go over, below.${missedCount ? " They can go into your reviews so they come back." : ""}`
+            : "Every answer right.")),
+        el("div", { class: "mock-result-sections" }, byType.map(({ t, c, n }, i) => el("div", { class: "mock-section" },
+          el("div", { class: "mock-section-head" }, el("span", {}, QUIZ_TYPES[t][1]), el("span", { class: "muted" }, `${c} of ${n}`)),
+          el("div", { class: "mock-meter" }, el("i", { class: "grows", style: `width:${c / n * 100}%;animation-delay:${250 + i * 80}ms` })))))),
       lessonNote,
-      el("p", {}, pct >= 80 ? "Excellent! You're on track for N5." : pct >= 50 ? "Good work. Review the misses below." : "Keep going. Every quiz makes the next one easier."),
-      el("div", { class: "type-bars" }, Object.entries(summary.by_type).map(([t, [c, n]]) =>
-        el("div", { class: "type-bar" },
-          el("span", {}, el("span", { lang: "ja" }, QUIZ_TYPES[t][0]), ` ${QUIZ_TYPES[t][1]}`),
-          el("div", { class: "progress" }, el("div", { class: "progress-fill", style: `width:${c / n * 100}%` })),
-          el("span", {}, `${c}/${n}`)))),
-      results.some(r => !r.ok) && el("div", { class: "lesson-section" },
-        el("h3", {}, "Your misses"),
-        el("ul", { class: "missed" }, results.filter(r => !r.ok).map(r =>
-          el("li", {}, el("strong", {}, `${QUIZ_TYPES[r.q.type][1]}: `), r.q.explain, el("span", { class: "muted" }, ` (you picked ${r.picked})`))))),
-      el("div", { class: "btn-row" },
-        addBtn,
-        lesson ? el("a", { class: "btn", href: `#lessons/${lesson.id}` }, `Back to ${lesson.title}`) : "",
-        el("button", { class: "btn", type: "button", onclick: () => route() }, "New quiz"))));
+      el("div", { class: "lesson-page-layout" },
+        el("section", { class: "lesson-part lesson-page-main", "aria-labelledby": "quiz-misses-h" },
+          el("div", { class: "lesson-part-head" }, el("h2", { id: "quiz-misses-h" }, left ? "Your misses" : "No misses"), addBtn),
+          left ? el("div", { class: "quiz-misses" }, misses.map(r => el("div", { class: "quiz-miss" },
+            el("span", { class: "muted quiz-miss-kind" }, QUIZ_TYPES[r.q.type][1]),
+            el("div", { class: "quiz-miss-body" },
+              el("div", { class: "quiz-miss-q" }, quizAsked(r.q)),
+              el("span", { class: "quiz-miss-answer" }, "The answer: ", el("b", {}, r.q.choices[r.q.answer]), " · you chose ", r.picked),
+              el("span", { class: "muted" }, r.q.explain)))))
+            : el("p", { class: "muted" }, "Nothing to go over. A bigger quiz, or a new kind of question, makes the next one count.")),
+        el("aside", { class: "lesson-page-side" },
+          el("section", { class: "lesson-part lesson-side-card quiz-next", "aria-label": "Next" },
+            lesson ? el("a", { class: "btn btn-primary", href: `#lessons/${lesson.id}` }, `Back to ${lesson.title}`) : "",
+            el("button", { class: `btn${lesson ? "" : " btn-primary"}`, type: "button", onclick: () => route() }, "New quiz")),
+          weakest ? el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "quiz-weak-h" },
+            el("h2", { id: "quiz-weak-h" }, "Worth another look"),
+            el("p", { class: "muted" }, `${QUIZ_TYPES[weakest.t][1]} went ${weakest.c} of ${weakest.n} here.`),
+            el("button", { class: "link-btn", type: "button", onclick: () => { quizLaunch = { types: [weakest.t] }; route(); } },
+              `A quiz on ${QUIZ_TYPES[weakest.t][1].toLowerCase()} only →`)) : ""))));
+    window.scrollTo(0, 0);
   }
 
   show();
