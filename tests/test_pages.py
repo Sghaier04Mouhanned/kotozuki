@@ -11,6 +11,7 @@ import re
 import unittest
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from unittest import mock
 from urllib.parse import quote, unquote
 
@@ -106,6 +107,17 @@ class Visitors(Base):
     def test_every_page_links_its_source_code(self):  # the AGPL: users of the website are offered it
         for path in ("/", "/kanji", "/grammar/n5-01"):
             self.assertIn(f'href="{credits.SOURCE}"', self.get(path, 200).text, path)
+
+    def test_the_fonts_are_the_apps_own(self):  # a slice of fonts.css: every file it names is served
+        html = self.get("/kanji").text
+        self.assertIn('<link rel="stylesheet" href="/static/fonts/pages-fonts.css">', html)
+        fonts = Path(pages.__file__).parent / "static" / "fonts"
+        css = (fonts / "pages-fonts.css").read_text(encoding="utf-8")
+        files = re.findall(r"url\(([^)]+)\)", css)
+        self.assertGreater(len(files), 100)  # Klee One whole, cut by unicode-range
+        self.assertEqual([f for f in files if not (fonts / f).is_file()], [])
+        self.assertEqual([f for f in files if f not in (fonts / "fonts.css").read_text(encoding="utf-8")], [])
+        self.assertEqual(self.visitor.get("/static/fonts/" + files[0]).status_code, 200)
 
     def test_what_a_visitor_types_is_escaped(self):
         r = self.get("/words/" + quote('<img src=x onerror="alert(1)">'), 404)

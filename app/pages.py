@@ -99,13 +99,16 @@ def source(example: dict) -> str:
 
 
 def kanji_links(text: str) -> str:
-    """Each kanji of a word, linked to its page when it has one."""
+    """Each kanji of a word, linked to its page when it has one: the kanji, its meanings, strokes and readings."""
     out = []
     for ch in dict.fromkeys(_LINKABLE_KANJI.findall(text)):
         entry = kanji.get(ch) if kanji.available() else None
         if entry:
-            out.append(f'<a class="tile" href="{kanji_href(ch)}"><span lang="ja">{e(ch)}</span>'
-                       f'<small>{e((entry["meanings"] or [""])[0])}</small></a>')
+            readings = "、".join(entry["on"][:2] + entry["kun"][:2])
+            out.append(f'<a class="kanji-row" href="{kanji_href(ch)}"><span class="ch" lang="ja">{e(ch)}</span>'
+                       f'<span class="t"><span>{e(", ".join(entry["meanings"][:3]))}</span>'
+                       f'<small>{entry["strokes"]} strokes{f" · {ja(readings)}" if readings else ""}</small></span>'
+                       f'<span class="go" aria-hidden="true">→</span></a>')
     return "".join(out)
 
 
@@ -140,13 +143,14 @@ def page(request: Request, *, title: str, description: str, path: str, body: str
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/fonts/pages-fonts.css">
 <link rel="stylesheet" href="/static/pages.css">
 <script type="application/ld+json">{breadcrumbs}</script>
 </head>
 <body>
 <header class="top">
   <a class="brand" href="/"><img src="/static/logo.svg" alt="" width="26" height="26"><span>Kotozuki <span lang="ja">言月</span></span></a>
-  <nav aria-label="Main"><a href="/kanji">Kanji</a><a href="/words">Words</a><a href="/grammar">Grammar</a><a class="cta-small" href="/">Open the app</a></nav>
+  <nav aria-label="Main"><a href="/kanji">Kanji</a><a href="/words">Words</a><a href="/grammar">Grammar</a><a class="btn btn-primary cta-small" href="/">Open the app</a></nav>
 </header>
 <main>
 <nav class="crumbs" aria-label="Breadcrumb">{nav}</nav>
@@ -166,7 +170,7 @@ def page(request: Request, *, title: str, description: str, path: str, body: str
 
 
 def not_found(request: Request, what: str, back: str, back_label: str) -> HTMLResponse:
-    body = f"""<h1>Not found</h1><p>{e(what)}</p><p><a class="btn" href="{e(back)}">{e(back_label)}</a></p>"""
+    body = f"""{page_head("404", "Not found", e(what))}<p><a class="btn" href="{e(back)}">{e(back_label)}</a></p>"""
     return page(request, title=f"Not found · {SITE_NAME}", description=what, path=back, body=body,
                 crumbs=[(SITE_NAME, "/"), ("Not found", back)], status=404, index=False)
 
@@ -182,6 +186,43 @@ def prev_next(prev: tuple[str, str] | None, nxt: tuple[str, str] | None) -> str:
     left = f'<a class="btn" rel="prev" href="{e(prev[0])}">← {prev[1]}</a>' if prev else "<span></span>"
     right = f'<a class="btn" rel="next" href="{e(nxt[0])}">{nxt[1]} →</a>' if nxt else ""
     return f'<nav class="prevnext" aria-label="Neighbours">{left}{right}</nav>'
+
+
+def page_head(kicker: str, title: str, lead: str = "", action: str = "") -> str:
+    """The top of a page, as in the app: a small kicker, the title, a line under it, an action on the right."""
+    lead_html = f'<p class="lead">{lead}</p>' if lead else ""
+    action_html = f'<div class="actions">{action}</div>' if action else ""
+    return (f'<div class="page-top"><header class="page-head"><p class="kicker">{kicker}</p><h1>{title}</h1>'
+            f'{lead_html}</header>{action_html}</div>')
+
+
+def hero(big: str, heading: str, title: str, lines: list[str], action: str = "", word: bool = False) -> str:
+    """A kanji or a word drawn large beside its meaning, as on the app's kanji and word pages."""
+    info = "".join(f'<p class="tag">{line}</p>' for line in lines if line)
+    action_html = f'<div class="actions">{action}</div>' if action else ""
+    return (f'<div class="page-top"><header class="hero"><p class="big{" word" if word else ""}" lang="ja">{big}</p>'
+            f'<div class="hero-info"><{heading}>{title}</{heading}>{info}</div></header>{action_html}</div>')
+
+
+def card(title: str, inner: str, note: str = "", cls: str = "") -> str:
+    """One of the page's cards: a small heading (with a note beside it) over its content."""
+    note_html = f'<span class="card-note">{note}</span>' if note else ""
+    return (f'<section class="card{f" {cls}" if cls else ""}"><div class="card-head"><h2>{title}</h2>{note_html}</div>'
+            f'{inner}</section>')
+
+
+def layout(main: str, side: str) -> str:
+    """The main column and the side column beside it (under it on a phone)."""
+    return f'<div class="layout"><div class="main">{main}</div><div class="side">{side}</div></div>'
+
+
+def facts_table(facts: list[tuple[str, str]]) -> str:
+    rows = "".join(f"<tr><th scope=\"row\">{label}</th><td>{value}</td></tr>" for label, value in facts)
+    return f'<table class="facts">{rows}</table>'
+
+
+def app_button(href: str, label: str) -> str:
+    return f'<a class="btn btn-primary" href="{e(href)}">{e(label)}</a>'
 
 
 def level_from(slug: str) -> str | None:
@@ -244,9 +285,10 @@ def kanji_index(request: Request):
         sample = "".join(f'<span lang="ja">{e(k["kanji"])}</span>' for k in items[:12])
         cards.append(f"""<a class="level-card" href="/kanji/{level.lower()}"><h2>{level} kanji</h2>
 <p class="count">{len(items)} kanji</p><p class="sample">{sample}</p></a>""")
-    body = f"""<h1>JLPT kanji, N5 to N1</h1>
-<p class="lead">Every kanji you need for the Japanese-Language Proficiency Test, level by level, with meanings,
-on and kun readings, stroke order and the JLPT words that use it.</p>
+    head = page_head(ja("漢字"), "JLPT kanji, N5 to N1",
+                     "Every kanji you need for the Japanese-Language Proficiency Test, level by level, with meanings, "
+                     "on and kun readings, stroke order and the JLPT words that use it.")
+    body = f"""{head}
 <div class="levels">{"".join(cards)}</div>
 <p class="note">{NOT_OFFICIAL}</p>
 {study_box("Learn them with spaced-repetition reviews, writing practice that checks your strokes, and lessons that use them. Free.", "/#kanji", "Study kanji in Kotozuki")}"""
@@ -261,9 +303,11 @@ def kanji_level(request: Request, level: str):
     tiles = "".join(f'<a class="tile" href="{kanji_href(k["kanji"])}"><span lang="ja">{e(k["kanji"])}</span>'
                     f'<small>{e((k["meanings"] or [""])[0])}</small></a>' for k in items)
     others = " · ".join(f'<a href="/kanji/{lv.lower()}">{lv}</a>' for lv in LEVELS if lv != level)
-    body = f"""<h1>JLPT {level} kanji</h1>
-<p class="lead">The {len(items)} kanji closest to the JLPT {level} list, in a good order to learn them. Open one for its
-readings, stroke order and example words.</p>
+    head = page_head(f'{ja("漢字")} · JLPT {level}', f"JLPT {level} kanji",
+                     f"The {len(items)} kanji closest to the JLPT {level} list, in a good order to learn them. Open one "
+                     "for its readings, stroke order and example words.",
+                     app_button("/#kanji", "Study them in Kotozuki"))
+    body = f"""{head}
 <div class="tiles">{tiles}</div>
 <p class="note">Other levels: {others}. {NOT_OFFICIAL}</p>
 {study_box(f"Study the {level} kanji a few at a time, with reviews that come back just before you'd forget. Free.", "/#kanji", "Study them in Kotozuki")}"""
@@ -272,6 +316,11 @@ readings, stroke order and example words.</p>
                 description=f"The {len(items)} JLPT {level} kanji ({first}…) with meanings, readings and stroke order.",
                 path=f"/kanji/{level.lower()}", body=body,
                 crumbs=[(SITE_NAME, "/"), ("Kanji", "/kanji"), (level, f"/kanji/{level.lower()}")])
+
+
+def reading(label: str, jp_label: str, values: list[str]) -> str:
+    return (f'<div class="reading"><span class="muted">{label} <span lang="ja">{jp_label}</span></span>'
+            f'<span class="values" lang="ja">{e("、".join(values))}</span></div>')
 
 
 @router.get("/kanji/{name}")
@@ -289,8 +338,6 @@ def kanji_page(name: str, request: Request):
     i = order.index(ch)
     meanings = ", ".join(k["meanings"]) or "—"
     facts = [("Meanings", e(meanings)),
-             ("On'yomi", ja("、".join(k["on"])) if k["on"] else "—"),
-             ("Kun'yomi", ja("、".join(k["kun"])) if k["kun"] else "—"),
              ("Strokes", e(k["strokes"])),
              ("JLPT", f'<a href="/kanji/{group.lower()}">{group}</a>' if group in LEVELS else "Not on the lists"),
              ("Taught", GRADES.get(k["grade"], "Not a school kanji") if k["grade"] else "Not a school kanji")]
@@ -299,7 +346,6 @@ def kanji_page(name: str, request: Request):
         if lesson:
             facts.append(("In the lessons", f'<a href="{grammar_href(lesson)}">{e(lessons.label(lesson))}: '
                                             f'{e(lesson["title"])}</a>'))
-    rows = "".join(f"<tr><th scope=\"row\">{label}</th><td>{value}</td></tr>" for label, value in facts)
     forms = _word_forms()
     examples = []
     for x in k["examples"]:
@@ -311,23 +357,32 @@ def kanji_page(name: str, request: Request):
     list_words = sorted(_words_with_kanji().get(ch, []), key=lambda w: (LEVELS.index(w["level"]), w["priority"]))
     shown = [w for w in list_words if w["word"] not in {x["word"] for x in k["examples"]}][:LIST_WORDS_PER_KANJI]
     paths = kanji.strokes(ch)
+    readings = ((reading("On, from Chinese", "(音)", k["on"]) if k["on"] else "")
+                + (reading("Kun, Japanese", "(訓)", k["kun"]) if k["kun"] else ""))
+    main = (card("Readings", readings or '<p class="muted">No readings listed.</p>', cls="readings")
+            + (card("Stroke order", stroke_order(paths), "strokes from KanjiVG") if paths else "")
+            + (card(f"Words with {ja(ch)}", f'<ul class="words">{"".join(examples)}</ul>') if examples else "")
+            + (card(f"More JLPT words with {ja(ch)}", f'<ul class="words">{"".join(word_row(w) for w in shown)}</ul>')
+               if shown else ""))
+    side = (card(f"About {ja(ch)}", facts_table(facts))
+            + study_box(f'Learn <span lang="ja">{e(ch)}</span> with reviews, writing practice that checks each stroke, '
+                        "and lessons that use it. Free.", app_href("kanji", ch), f"Study {ch} in Kotozuki")
+            + prev_next((kanji_href(order[i - 1]), ja(order[i - 1])) if i > 0 else None,
+                        (kanji_href(order[i + 1]), ja(order[i + 1])) if i + 1 < len(order) else None))
+    top = hero(e(ch), "h1", f'Kanji <span lang="ja">{e(ch)}</span>: {e(", ".join(k["meanings"][:2]) or "kanji")}',
+               [e(", ".join(k["meanings"][2:])),
+                f'{e(level_label(group))} · kanji {i + 1} of {len(order)} · {k["strokes"]} strokes'],
+               app_button(app_href("kanji", ch), f"Study {ch} in Kotozuki"))
     body = f"""<article class="entry">
-<div class="hero"><p class="big" lang="ja">{e(ch)}</p><div><h1>Kanji <span lang="ja">{e(ch)}</span>: {e(", ".join(k["meanings"][:2]) or "kanji")}</h1>
-<p class="tag">{e(level_label(group))} · {k["strokes"]} strokes · kanji {i + 1} of {len(order)}</p></div></div>
-<table class="facts">{rows}</table>
-{f'<h2>Stroke order</h2>{stroke_order(paths)}' if paths else ''}
-{f'<h2>Words with <span lang="ja">{e(ch)}</span></h2><ul class="words">{"".join(examples)}</ul>' if examples else ''}
-{f'<h2>More JLPT words with <span lang="ja">{e(ch)}</span></h2><ul class="words">{"".join(word_row(w) for w in shown)}</ul>' if shown else ''}
-{study_box(f'Learn <span lang="ja">{e(ch)}</span> with reviews, writing practice that checks each stroke, and lessons that use it. Free.', app_href("kanji", ch), f"Study {ch} in Kotozuki")}
-{prev_next((kanji_href(order[i - 1]), ja(order[i - 1])) if i > 0 else None,
-           (kanji_href(order[i + 1]), ja(order[i + 1])) if i + 1 < len(order) else None)}
+{top}
+{layout(main, side)}
 </article>"""
-    readings = "、".join(k["on"][:2] + k["kun"][:2])
+    readings_text = "、".join(k["on"][:2] + k["kun"][:2])
     crumbs = [(SITE_NAME, "/"), ("Kanji", "/kanji")]
     if group in LEVELS:
         crumbs.append((group, f"/kanji/{group.lower()}"))
     return page(request, title=f"{ch} kanji: {', '.join(k['meanings'][:3])} – readings and stroke order · Kotozuki",
-                description=f"The kanji {ch} means {meanings}. Readings: {readings or '—'}. {k['strokes']} strokes, "
+                description=f"The kanji {ch} means {meanings}. Readings: {readings_text or '—'}. {k['strokes']} strokes, "
                             f"{level_label(group)}. Stroke order and example words.",
                 path=kanji_href(ch), body=body, crumbs=crumbs + [(ch, kanji_href(ch))])
 
@@ -342,9 +397,10 @@ def words_index(request: Request):
         sample = "、".join(w["word"] for w in items[:6])
         cards.append(f"""<a class="level-card" href="/words/{level.lower()}"><h2>{level} words</h2>
 <p class="count">{len(items)} words</p><p class="sample" lang="ja">{e(sample)}</p></a>""")
-    body = f"""<h1>JLPT vocabulary, N5 to N1</h1>
-<p class="lead">The words each level of the Japanese-Language Proficiency Test expects, with readings, meanings and
-example sentences.</p>
+    head = page_head(ja("単語"), "JLPT vocabulary, N5 to N1",
+                     "The words each level of the Japanese-Language Proficiency Test expects, with readings, meanings "
+                     "and example sentences.")
+    body = f"""{head}
 <div class="levels">{"".join(cards)}</div>
 <p class="note">{NOT_OFFICIAL}</p>
 {study_box("Add words to spaced-repetition reviews a few at a time, hear them, and meet them again in lessons and stories. Free.", "/#words", "Study words in Kotozuki")}"""
@@ -370,9 +426,12 @@ def words_level(request: Request, level: str, page_no: int):
     others = " · ".join(f'<a href="/words/{lv.lower()}">{lv}</a>' for lv in LEVELS if lv != level)
     start = (page_no - 1) * WORDS_PER_PAGE
     of = f", page {page_no} of {pages}" if pages > 1 else ""
-    body = f"""<h1>JLPT {level} words{e(of)}</h1>
-<p class="lead">The {len(items)} words closest to the JLPT {level} list, in a good order to learn them{f" (words {start + 1}–{start + len(chunk)} here)" if pages > 1 else ""}.</p>
-{pager}<ul class="words">{"".join(word_row(w) for w in chunk)}</ul>{pager}
+    here_words = f" (words {start + 1}–{start + len(chunk)} here)" if pages > 1 else ""
+    head = page_head(f'{ja("単語")} · JLPT {level}', f"JLPT {level} words{e(of)}",
+                     f"The {len(items)} words closest to the JLPT {level} list, in a good order to learn them{here_words}.",
+                     app_button("/#words", "Study them in Kotozuki"))
+    body = f"""{head}
+{pager}<section class="card list"><ul class="words">{"".join(word_row(w) for w in chunk)}</ul></section>{pager}
 <p class="note">Other levels: {others}. {NOT_OFFICIAL}</p>
 {study_box(f"Study the {level} words ten at a time, with reviews that come back just before you'd forget. Free.", "/#words", "Study them in Kotozuki")}"""
     return page(request, title=f"JLPT {level} vocabulary list: {len(items)} words{of} · Kotozuki",
@@ -381,30 +440,32 @@ def words_level(request: Request, level: str, page_no: int):
                 path=here, body=body, crumbs=crumbs)
 
 
-def word_entry(w: dict, single: bool) -> str:
-    """One list entry of a written form: the heading is the page's h1 when it is the only one."""
-    heading = "h1" if single else "h2"
+def word_parts(w: dict, single: bool, position: str, action: str) -> tuple[str, str, str]:
+    """One list entry of a written form, as (its top, its main column, its side column). The heading is the
+    page's h1 when it is the only entry."""
     lesson = lessons.get(w["lesson"]) if w["lesson"] else None
     facts = [("Reading", ja(w["reading"]))] if w["reading"] != w["word"] else []  # not for words in kana
-    facts += [("Meaning", e(w["meaning"])), ("JLPT", f'<a href="/words/{w["level"].lower()}">{w["level"]}</a>')]
-    if w["note"]:
-        facts.append(("Note", e(w["note"])))
+    facts.append(("JLPT", f'<a href="/words/{w["level"].lower()}">{w["level"]}</a>'))
     if lesson:
         facts.append(("In the lessons", f'<a href="{grammar_href(lesson)}">{e(lessons.label(lesson))}: '
                                         f'{e(lesson["title"])}</a>'))
-    rows = "".join(f"<tr><th scope=\"row\">{label}</th><td>{value}</td></tr>" for label, value in facts)
-    shown = words.examples(w)
+    senses = [s for s in re.split(r";\s*", w["meaning"]) if s] or [w["meaning"]]
+    note = f'<p class="muted" lang="ja">{e(w["note"])}</p>' if w["note"] else ""
+    meaning = (f'<ol class="senses">{"".join(f"<li>{e(s)}</li>" for s in senses)}</ol>' if len(senses) > 1
+               else f'<p class="sense">{e(senses[0])}</p>') + note
     examples = "".join(f'<li><p class="jp" lang="ja">{sentence(x["jp"])}</p>'
                        f'{f"<p>{e(x["en"])}</p>" if x["en"] else ""}'
-                       f'<p class="source">{source(x)}</p></li>' for x in shown)
+                       f'<p class="source">{source(x)}</p></li>' for x in words.examples(w))
     tiles = kanji_links(w["word"])
-    return f"""<section class="entry">
-<div class="hero"><p class="big word" lang="ja">{ruby(_ruby_parts(w["word"], w["reading"]), w["word"])}</p>
-<div><{heading}><span lang="ja">{e(w["word"])}</span>: {e(w["meaning"])}</{heading}><p class="tag">JLPT {w["level"]} word</p></div></div>
-<table class="facts">{rows}</table>
-{f'<h3>Example sentences</h3><ul class="sentences">{examples}</ul>' if examples else ''}
-{f'<h3>Kanji in this word</h3><div class="tiles">{tiles}</div>' if tiles else ''}
-</section>"""
+    top = hero(ruby(_ruby_parts(w["word"], w["reading"]), w["word"]), "h1" if single else "h2",
+               f'<span lang="ja">{e(w["word"])}</span>: {e(senses[0])}', [f"JLPT {w['level']} word{position}"],
+               action, word=True)
+    main = (card("Meanings" if len(senses) > 1 else "Meaning", meaning)
+            + (card("Example sentences", f'<ul class="sentences">{examples}</ul>') if examples else ""))
+    many = len(set(_LINKABLE_KANJI.findall(w["word"]))) > 1
+    side = (card("About this word", facts_table(facts))
+            + (card("Its kanji" if many else "The kanji", f'<div class="kanji-rows">{tiles}</div>') if tiles else ""))
+    return top, main, side
 
 
 @router.get("/words/{name}")
@@ -419,18 +480,26 @@ def word_page(name: str, request: Request, page_no: str = Query("1", alias="page
     order = [w["word"] for w in words.by_level(first["level"])]
     order = list(dict.fromkeys(order))  # a form listed twice in one level is one page
     i = order.index(name)
-    single = len(entries) == 1
     readings = "、".join(w["reading"] for w in entries if w["reading"] != name)
     meanings = "; ".join(w["meaning"] for w in entries)
-    intro = "" if single else (f'<h1><span lang="ja">{e(name)}</span>: {len(entries)} words written this way</h1>'
-                               f'<p class="lead">On the JLPT lists, <span lang="ja">{e(name)}</span> is read '
-                               f'{" or ".join(ja(w["reading"]) for w in entries)}, with different meanings.</p>')
-    body = f"""<article>
-{intro}{"".join(word_entry(w, single) for w in entries)}
-{study_box(f'Add <span lang="ja">{e(name)}</span> to your reviews, hear it spoken, and meet it in lessons and stories. Free.', app_href("words", first["id"]), "Study it in Kotozuki")}
-{prev_next((word_href(order[i - 1]), ja(order[i - 1])) if i > 0 else None,
-           (word_href(order[i + 1]), ja(order[i + 1])) if i + 1 < len(order) else None)}
-</article>"""
+    study_href = app_href("words", first["id"])
+    study = study_box(f'Add <span lang="ja">{e(name)}</span> to your reviews, hear it spoken, and meet it in lessons '
+                      "and stories. Free.", study_href, "Study it in Kotozuki")
+    neighbours = prev_next((word_href(order[i - 1]), ja(order[i - 1])) if i > 0 else None,
+                           (word_href(order[i + 1]), ja(order[i + 1])) if i + 1 < len(order) else None)
+    if len(entries) == 1:
+        top, main, side = word_parts(first, True, f" · word {i + 1} of {len(order)}",
+                                     app_button(study_href, "Study it in Kotozuki"))
+        inner = f"{top}\n{layout(main, side + study + neighbours)}"
+    else:
+        intro = page_head(ja(name), f'<span lang="ja">{e(name)}</span>: {len(entries)} words written this way',
+                          f'On the JLPT lists, <span lang="ja">{e(name)}</span> is read '
+                          f'{" or ".join(ja(w["reading"]) for w in entries)}, with different meanings.',
+                          app_button(study_href, "Study it in Kotozuki"))
+        sections = "".join(f'<section class="entry">{top}\n{layout(main, side)}</section>'
+                           for top, main, side in (word_parts(w, False, "", "") for w in entries))
+        inner = f'{intro}\n{sections}\n<div class="after">{study}{neighbours}</div>'
+    body = f"<article>\n{inner}\n</article>"
     levels = ", ".join(dict.fromkeys(w["level"] for w in entries))
     said = f"{name} ({readings})" if readings else name
     return page(request, title=f"{said} meaning: {meanings} – JLPT {levels} · Kotozuki",
@@ -481,9 +550,10 @@ def grammar_index(request: Request):
         sample = "、".join(les["jp_title"] for les in items[1:5])
         cards.append(f"""<a class="level-card" href="/grammar/{level.lower()}"><h2>{level} grammar</h2>
 <p class="count">{len(items)} lessons</p><p class="sample" lang="ja">{e(sample)}</p></a>""")
-    body = f"""<h1>JLPT grammar, N5 to N1</h1>
-<p class="lead">{len(lessons.LESSONS)} short lessons, each on one grammar point: what it means, how it is built,
-checked example sentences with readings and English, and the words it uses.</p>
+    head = page_head(ja("文法"), "JLPT grammar, N5 to N1",
+                     f"{len(lessons.LESSONS)} short lessons, each on one grammar point: what it means, how it is built, "
+                     "checked example sentences with readings and English, and the words it uses.")
+    body = f"""{head}
 <div class="levels">{"".join(cards)}</div>
 {study_box("Practise each lesson with Sensei, who gives you one exercise at a time and explains your mistakes. Start free.", "/#lessons", "Study grammar in Kotozuki")}"""
     return page(request, title="JLPT grammar lessons N5–N1 with examples · Kotozuki",
@@ -495,9 +565,11 @@ checked example sentences with readings and English, and the words it uses.</p>
 def grammar_level(request: Request, level: str):
     items = lessons_of(level)
     others = " · ".join(f'<a href="/grammar/{lv.lower()}">{lv}</a>' for lv in LEVELS if lv != level)
-    body = f"""<h1>JLPT {level} grammar</h1>
-<p class="lead">{e(LEVEL_INTROS[level])} {len(items)} lessons, in the order to learn them.</p>
-<ol class="lessons">{"".join(lesson_row(les) for les in items)}</ol>
+    head = page_head(f'{ja("文法")} · JLPT {level}', f"JLPT {level} grammar",
+                     f"{e(LEVEL_INTROS[level])} {len(items)} lessons, in the order to learn them.",
+                     app_button("/#lessons", "Study them in Kotozuki"))
+    body = f"""{head}
+<section class="card list"><ol class="lessons">{"".join(lesson_row(les) for les in items)}</ol></section>
 <p class="note">Other levels: {others}.</p>
 {study_box(f"Work through the {level} lessons and practise each one with Sensei. Start free.", "/#lessons", "Study them in Kotozuki")}"""
     points = "、".join(les["jp_title"] for les in items[:6])
@@ -531,18 +603,20 @@ def grammar_page(name: str, request: Request):
         reading = e(v["reading"]) if v["reading"] != v["word"] else ""
         vocab.append(f'<li><span class="w" lang="ja">{word}</span><span class="r" lang="ja">{reading}</span>'
                      f'<span class="m">{e(v["meaning"])}</span></li>')
-    body = f"""<article class="entry">
-<p class="tag">JLPT {level} · {e(lessons.label(les))}</p>
-<h1><span lang="ja">{e(les["jp_title"])}</span>: {e(les["title"])}</h1>
-<p class="lead">{e(les["goal"])}</p>
-<h2>Key points</h2>
-<ul class="points">{points}</ul>
-<h2>Examples</h2>
-<ul class="sentences">{examples}</ul>
-{f'<h2>Words in this lesson</h2><ul class="words">{"".join(vocab)}</ul>' if vocab else ''}
-{study_box("Practise this lesson with Sensei: one exercise at a time, with your mistakes explained. Then save its words to your reviews. Start free.", app_href("lessons", les["id"]), "Practise it in Kotozuki")}
-{prev_next((grammar_href(before), e(before["title"])) if before else None,
-           (grammar_href(after), e(after["title"])) if after else None)}
+    head = page_head(f"JLPT {level} · lesson {lessons.number(les)} of {len(lessons_of(level))}",
+                     f'<span lang="ja">{e(les["jp_title"])}</span>: {e(les["title"])}', e(les["goal"]),
+                     app_button(app_href("lessons", les["id"]), "Practise it in Kotozuki"))
+    main = (card("Key points", f'<ul class="points">{points}</ul>')
+            + card("Examples", f'<ul class="sentences">{examples}</ul>', "with readings and English"))
+    side = ((card("Words in this lesson", f'<ul class="words">{"".join(vocab)}</ul>') if vocab else "")
+            + study_box("Practise this lesson with Sensei: one exercise at a time, with your mistakes explained. "
+                        "Then save its words to your reviews. Start free.", app_href("lessons", les["id"]),
+                        "Practise it in Kotozuki")
+            + prev_next((grammar_href(before), e(before["title"])) if before else None,
+                        (grammar_href(after), e(after["title"])) if after else None))
+    body = f"""<article class="entry lesson">
+{head}
+{layout(main, side)}
 </article>"""
     summary = f"{plain(les['goal'])} {plain(les['points'][0])}"
     return page(request, title=f"{les['jp_title']}: {les['title']} – JLPT {level} grammar · Kotozuki",
