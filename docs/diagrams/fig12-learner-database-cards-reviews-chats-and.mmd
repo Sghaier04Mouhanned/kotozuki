@@ -4,7 +4,7 @@ erDiagram
   deck_cards ||--o{ deck_reviews : "card_id (cascade)"
   chats ||--o{ chat_messages : "chat_id (cascade)"
   chats |o--o{ mistakes : "chat_id (set null)"
-  vocab |o..o| deck_cards : "ref_id where kind = vocab"
+  vocab |o..o| deck_cards : "ref_id where kind = vocab or recall"
   mistakes |o..o| deck_cards : "ref_id where kind = mistake"
   kana_cards {
     INTEGER id PK
@@ -44,6 +44,12 @@ erDiagram
     INTEGER id PK
     INTEGER card_id FK
     INTEGER rating
+  }
+  sentences {
+    INTEGER id PK
+    TEXT lesson_id
+    INTEGER idx
+    TEXT jp
   }
   chats {
     INTEGER id PK

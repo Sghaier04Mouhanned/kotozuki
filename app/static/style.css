@@ -40,6 +40,8 @@
   --moon-dark: #252840;   /* the unlit part of the moons */
   --fill-ink: #17132b;    /* text on the light progress fills (kanji tiles) */
   --known-ink: #9fb2e6;   /* "Known" written in its colour */
+  --learning-ink: #d9a3bb; /* "Learning" and "Mastered" written in their colours */
+  --mastered-ink: #bcaaf0;
   --warn: #e3c08a;        /* syncing, close but not quite */
   --tip-bg: rgba(227, 192, 138, .1);
   --tip-ink: #e8d2ae;
@@ -89,19 +91,21 @@
   --moon-dark: #e6dfcf;
   --ok: #2e7351;
   --ok-soft: rgba(46, 115, 81, .1);
-  --bad: #b8382a;
-  --bad-soft: rgba(184, 56, 42, .09);
+  --bad: #a83224;
+  --bad-soft: rgba(168, 50, 36, .09);
   --locked: #ece5d6;
   --learning: #c98ba6;
   --known: #7d93cf;
   --mastered: #a995e6;
   --known-ink: #3d5aa8;
-  --warn: #8a6a12;
+  --learning-ink: #94486c;
+  --mastered-ink: #6a54c0;
+  --warn: #765a0c;
   --tip-bg: rgba(201, 166, 74, .14);
   --tip-ink: #5e4a12;
   --stroke-grid: rgba(37, 33, 47, .1);
   --stroke-ghost: rgba(37, 33, 47, .12);
-  --draft: #8a6a12;
+  --draft: #765a0c;
   --grid: #e2dacb;
   --axis: #cfc4ae;
   --shadow: 0 1px 2px rgba(37, 33, 47, .06), 0 10px 28px rgba(37, 33, 47, .08);
@@ -400,7 +404,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1rem; height: 1rem;
 }
 .cell:hover { transform: translateY(-2px); }
 .cell .k { font-family: var(--jp); font-size: 1.35rem; line-height: 1.1; }
-.cell .r { font-family: var(--mono); font-size: .62rem; opacity: .8; }
+.cell .r { font-family: var(--mono); font-size: .62rem; opacity: .9; }
 .cell.locked { color: var(--muted); }
 /* progress fills are light, so they take dark ink (≥ 5.2:1) */
 .cell.learning { background: var(--learning); color: var(--fill-ink); border-color: transparent; }
@@ -459,7 +463,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1rem; height: 1rem;
 .kana-cell.known::after { background: var(--known); }
 .kana-cell.mastered::after { background: var(--mastered); }
 .kana-cell.mastered { border-color: rgba(188, 170, 240, .35); }
-.kana-cell.locked .k { color: var(--muted); opacity: .75; }
+.kana-cell.locked .k { color: var(--muted); }
 .kana-cell.weak { border-color: rgba(224, 102, 76, .55); }
 .kana-cell.chosen { border-color: var(--accent); background: var(--accent-soft); }
 
@@ -475,9 +479,9 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1rem; height: 1rem;
 .kd-record { font-size: .88rem; color: var(--muted); }
 .kd-set { font-family: var(--serif); font-size: 1.25rem; margin: .2rem 0 0; }
 .kana-status { font-size: .72rem; font-weight: 600; border-radius: 999px; padding: .05rem .55rem; background: var(--surface-2); color: var(--muted); }
-.kana-status.learning { color: var(--learning); }
+.kana-status.learning { color: var(--learning-ink); }
 .kana-status.known { color: var(--known-ink); }
-.kana-status.mastered { color: var(--mastered); background: var(--accent-soft); }
+.kana-status.mastered { color: var(--mastered-ink); background: var(--accent-soft); }
 .kd-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin: .75rem 0 1rem; }
 .kana-chip {
   min-width: 2.4rem; height: 2.4rem; padding: 0 .4rem; border-radius: 9px; border: 1px solid var(--border);
@@ -2183,9 +2187,9 @@ button.quiz-choice { transition: background-color .2s var(--ease), border-color 
 .word-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
 .word-card-word { font-family: var(--jp); font-size: 1.5rem; line-height: 1.3; overflow-wrap: anywhere; }
 .word-card-status { font-size: .75rem; color: var(--muted); flex: none; }
-.word-card-status.learning { color: var(--learning); }
+.word-card-status.learning { color: var(--learning-ink); }
 .word-card-status.known { color: var(--known-ink); }
-.word-card-status.mastered { color: var(--mastered); }
+.word-card-status.mastered { color: var(--mastered-ink); }
 .word-card-reading { font-family: var(--jp); color: var(--accent); }
 .word-card-meaning { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .word-card-meta { font-size: .75rem; color: var(--muted); }
@@ -2289,7 +2293,7 @@ button.quiz-choice { transition: background-color .2s var(--ease), border-color 
 .kana-cell.known, .kana-cell.known:hover { background: var(--known); }
 .kana-cell.mastered, .kana-cell.mastered:hover { background: var(--mastered); }
 .kana-cell:is(.learning, .known, .mastered) { color: var(--fill-ink); border-color: transparent; }
-.kana-cell:is(.learning, .known, .mastered) .r { color: var(--fill-ink); opacity: .75; }
+.kana-cell:is(.learning, .known, .mastered) .r { color: var(--fill-ink); opacity: .9; }
 .kana-cell:is(.learning, .known, .mastered):hover { filter: brightness(1.08); }
 .kana-cell.weak { box-shadow: inset 0 0 0 2px var(--bad); }
 .kana-cell.chosen { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -2297,7 +2301,7 @@ button.quiz-choice { transition: background-color .2s var(--ease), border-color 
 .kana-row.next { background: none; }
 .kana-row.next .kana-cell.locked { border: 2px dashed var(--accent); }
 .kana-row.next .kana-cell.locked .k { color: var(--text); opacity: 1; }
-.kana-row.later .kana-cell.locked { background: transparent; opacity: .6; }
+.kana-row.later .kana-cell.locked { background: transparent; }
 .kana-cell.lantern-lit { background: color-mix(in srgb, var(--moon) 26%, var(--surface)); }
 
 /* Words: the next words to learn, then the list as a table */
@@ -2330,9 +2334,9 @@ button.quiz-choice { transition: background-color .2s var(--ease), border-color 
 .words-reading { font-family: var(--jp); color: var(--muted); }
 .words-status { white-space: nowrap; font-size: .85rem; color: var(--muted); }
 .words-status .dot { width: 8px; height: 8px; border-radius: 50%; margin-right: .4rem; }
-.words-status.learning { color: var(--learning); }
+.words-status.learning { color: var(--learning-ink); }
 .words-status.known { color: var(--known-ink); }
-.words-status.mastered { color: var(--mastered); }
+.words-status.mastered { color: var(--mastered-ink); }
 .words-when { text-align: right; white-space: nowrap; font-size: .85rem; }
 .words-learn { min-height: 32px; padding: 0 .75rem; font-size: .85rem; }
 @media (max-width: 700px) {
@@ -2537,6 +2541,7 @@ button.kanji-tile { font: inherit; }
 .lesson-step.current .lesson-step-mark { border: 2px solid var(--accent); color: var(--accent); }
 .lesson-step.done .lesson-step-go { color: var(--text); }
 .lesson-step.done .lesson-step-mark { border: 0; background: var(--ok); color: var(--fill-ink); font-weight: 700; }
+:root[data-theme="daylight"] .lesson-step.done .lesson-step-mark { color: #fff; }
 .lesson-words { display: flex; flex-direction: column; gap: .35rem; }
 .lesson-word { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: .6rem; font-size: .9rem; }
 .lesson-word-jp { font-family: var(--jp); font-size: 1.05rem; white-space: nowrap; }

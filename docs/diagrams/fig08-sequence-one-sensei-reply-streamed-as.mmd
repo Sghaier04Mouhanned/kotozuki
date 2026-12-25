@@ -1,6 +1,6 @@
 sequenceDiagram
   autonumber
-  participant B as Browser (app.js)
+  participant B as Browser (static/js)
   participant C as chat_api.post_message
   participant D as Learner DB
   participant T as tutor / lessons
@@ -23,4 +23,4 @@ sequenceDiagram
   end
   C->>C: split_corrections(reply)
   C->>D: INSERT assistant message, keep corrections found in the learner's text, INSERT mistakes + review cards
-  C-->>B: SSE {"type":"done", message, mistakes_saved}
+  C-->>B: SSE {"type":"done", message, mistakes_saved, mistakes}
