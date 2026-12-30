@@ -46,8 +46,16 @@ class Page(unittest.TestCase):
         for path in ("/api/deck/suspend", "/api/deck/reset", "/api/deck/check-blank", "/api/sentences", "api.patch(`/api/vocab/", "api.patch(`/api/mistakes/"):
             self.assertIn(path, SCRIPT)
         self.assertIn('prefs.get("review.size", 20)', SCRIPT)
-        self.assertEqual(SCRIPT.count('answered("'), 4)  # kana, saved words and mistakes, kanji, a drawn kanji
+        self.assertEqual(SCRIPT.count("answered(q, "), 4)  # defined once; a typed kana, a graded card, a drawn kanji
         self.assertIn('api.post("/api/review/undo"', SCRIPT)
+
+    def test_the_review_session_has_every_part_it_draws_in(self):
+        start = PAGE.index('id="view-review"')
+        section = PAGE[start:PAGE.index("</section>", start)]
+        names = set(re.findall(r'\$\("#(review-[\w-]+)"\)', SCRIPT[SCRIPT.index("async function renderReview"):]))
+        self.assertGreater(len(names), 10)
+        for name in names:
+            self.assertIn(f'id="{name}"', section, name)
 
     def test_sensei_can_be_asked_for_a_board_from_the_chat(self):
         self.assertIn('href="#board"', PAGE)
@@ -180,6 +188,25 @@ console.log(JSON.stringify(out));"""
         self.assertEqual(json.loads(node(code)), [  # an introduction gets its own row; two at most beside a row
             {"row": 0, "side": False}, {"row": 1, "side": False}, {"row": 1, "side": True},
             {"row": 1, "side": True}, {"row": 2, "side": False}])
+
+    def review(self, say: str):
+        start, end = SCRIPT.index("function daysAhead"), SCRIPT.index("// The gap of a sentence")
+        return json.loads(node(SCRIPT[start:end] + f"console.log(JSON.stringify({say}));"))
+
+    def test_a_correction_marks_only_the_part_that_changed(self):
+        part = lambda wrong, right: list(self.review(f"changedPart({json.dumps(wrong)}, {json.dumps(right)})").values())
+        self.assertEqual(part("学校に勉強します。", "学校で勉強します。"), ["学校", "に", "で", "勉強します。"])
+        self.assertEqual(part("水飲みます", "水を飲みます"), ["水", "", "を", "飲みます"])  # something was missing
+        self.assertEqual(part("ははは", "はは"), ["はは", "は", "", ""])  # what both share is counted once
+        self.assertEqual(part("行く", "食べた"), ["", "行く", "食べた", ""])
+
+    def test_a_card_comes_back_on_a_day_of_the_calendar(self):
+        # Late in the evening, a card due in two hours comes back tomorrow; one from earlier is due today.
+        days = self.review("""[1, 2, 26, -5].map(h => {
+            const now = new Date(2026, 11, 30, 22, 30).getTime();
+            return daysAhead(now / 1000 + h * 3600, now);
+        })""")
+        self.assertEqual(days, [0, 1, 2, 0])
 
     def practice(self, steps: str) -> dict:
         """Run free practice's picker over ten kana (a, i, … ko) with a fixed random sequence."""

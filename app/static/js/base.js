@@ -106,15 +106,6 @@ function rise(node, delay = 0) {
     : anim(node, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay });
 }
 
-// A card that has been answered leaves sideways: left (dir -1) when missed, right (1) otherwise.
-function slideAway(node, dir) {
-  const a = motionOK()
-    ? anim(node, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${dir * 48}px) rotate(${dir * 2}deg)` }],
-        { duration: 200, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" })
-    : anim(node, [{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: "forwards" });
-  return a.finished.catch(() => {});
-}
-
 // A box opens to its new height (from `from` pixels) while its content fades in.
 function unfold(node, from = 0) {
   const to = node.offsetHeight;
@@ -123,13 +114,6 @@ function unfold(node, from = 0) {
   node.style.overflow = "hidden";
   anim(node, [{ height: `${from}px`, opacity: 0 }, { height: `${to}px`, opacity: 1 }], { duration: 280 })
     .finished.then(() => { node.style.overflow = ""; });
-}
-
-// Replace what a box shows (an answer for its "Show answer" button) and unfold it.
-function revealWith(box, ...children) {
-  const from = box.offsetHeight;
-  box.replaceChildren(...children);
-  unfold(box, from);
 }
 
 // A row being removed folds shut; the promise settles when it has.
@@ -161,16 +145,6 @@ function tween(ms, step) {
 function countUp(node, to, { from = 0, suffix = "", ms = 700 } = {}) {
   if (!node) return;
   tween(ms, e => { node.textContent = `${Math.round(from + (to - from) * e)}${suffix}`; });
-}
-
-// A right answer gets a teacher's red seal, 良 ("good"), stamped at the corner of what was typed.
-function stampSeal(field) {
-  field.parentElement?.querySelector(".seal-stamp")?.remove();
-  const seal = el("span", { class: "seal-stamp", lang: "ja", "aria-hidden": "true" }, "良");
-  seal.style.left = `${field.offsetLeft + field.offsetWidth - 26}px`;
-  seal.style.top = `${field.offsetTop - 20}px`;
-  field.after(seal);
-  stamp(seal);
 }
 
 // A seal pressed down onto the page: it comes from above, lands a little crooked and settles.
@@ -323,44 +297,6 @@ function ensoScore(score, max, caption, sealChar = null) {
   }
   if (seal) stamp(seal, motionOK() ? 1350 : 0);
   return node;
-}
-
-// The start of a review session: the first card arrives like any other.
-function dealIn(stage) {
-  if (!stage) return;
-  stage.getAnimations().forEach(a => a.cancel());
-  rise(stage);
-}
-
-// A grammar card answered right: the answer leaves the box it was typed in and drops into the
-// sentence's gap (its "（　）"), which closes around it.
-function dropIntoGap(line, input, answer) {
-  const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-  let node;
-  while ((node = walker.nextNode()) && !node.data.includes("（　）"));
-  if (!node || !answer) return;
-  const hole = node.splitText(node.data.indexOf("（　）"));
-  hole.splitText(3);
-  const gap = el("span", { class: "gap-fill" }, "（　）");
-  hole.replaceWith(gap);
-  const fill = () => { gap.textContent = answer; gap.classList.add("filled"); };
-  if (!motionOK()) { fill(); return anim(gap, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 }); }
-  const a = input.getBoundingClientRect(), g = gap.getBoundingClientRect();
-  const x = a.left + a.width / 2, y = a.top + a.height / 2;
-  const dx = g.left + g.width / 2 - x, dy = g.top + g.height / 2 - y;
-  const chip = el("span", { class: "drop-chip", lang: "ja", "aria-hidden": "true", style: `left:${x}px;top:${y}px` }, answer);
-  document.body.append(chip);
-  anim(chip, [
-    { transform: "translate(-50%, -50%)" },
-    { transform: `translate(calc(-50% + ${dx * .5}px), calc(-50% + ${dy * .5 - 46}px)) scale(1.1)`, offset: .45 },
-    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`, offset: .82 },
-    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 4}px)) scale(1.04, .94)`, offset: .92 },
-    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))` }],
-    { duration: 620, easing: "cubic-bezier(.4,0,.3,1)", fill: "forwards" }).finished.then(() => {
-      chip.remove();
-      fill();
-      anim(gap, [{ transform: "scale(1.12)" }, { transform: "none" }], { duration: 260 });
-    });
 }
 
 // Sensei is writing: a brush stroke drawn over and over until the first words arrive.

@@ -168,15 +168,18 @@
     </section>
 
     <!-- REVIEW -->
-    <!-- REVIEW: in focus mode while the cards are up (no menus; Esc ends the session). The session's
-         settings fold behind the sliders button then. -->
+    <!-- REVIEW: a night sky over hills, one moon a card (js/review.js), in focus mode while the cards are up
+         (no menus; Esc ends the session). The session's settings fold behind the sliders button then. -->
     <section class="view" id="view-review" hidden>
-      <div class="panel review-panel">
+      <div class="panel review-room" id="review-room">
+        <div class="review-sky" id="review-sky" aria-hidden="true"></div>
+        <div class="review-arc" id="review-arc" aria-hidden="true"></div>
         <div class="panel-head review-top">
-          <a class="btn btn-ghost review-exit" href="#study" title="End the session (Esc)"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>End session</a>
+          <a class="btn btn-ghost review-exit" href="#study" title="Leave the session (Esc)"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><span id="review-exit-label">End session</span></a>
           <h2 class="review-title">Review</h2>
           <div class="review-progress" id="review-progress"></div>
-          <button class="btn btn-ghost review-settings" id="review-settings" type="button" aria-expanded="false" aria-controls="review-options" aria-label="Session settings" title="Session settings"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+          <button class="btn btn-ghost review-tool" id="review-sound" type="button" aria-label="Say answers aloud" title="Say answers aloud"></button>
+          <button class="btn btn-ghost review-tool" id="review-settings" type="button" aria-expanded="false" aria-controls="review-options" aria-label="Session settings" title="Session settings"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
           <div class="review-options" id="review-options">
             <label class="toggle">Review
               <select id="opt-review-what" class="session-size">
@@ -190,11 +193,20 @@
                 <option value="10">10</option><option value="20">20</option><option value="50">50</option><option value="0">All due</option>
               </select></label>
             <label class="toggle"><input type="checkbox" id="opt-write-kanji"> Write kanji from memory</label>
-            <label class="toggle"><input type="checkbox" id="opt-autoplay" checked> Play sound after answering</label>
+            <label class="toggle"><input type="checkbox" id="opt-autoplay" checked> Say answers aloud</label>
           </div>
         </div>
-        <div id="review-body"></div>
-        <p class="review-keys" id="review-keys"></p>
+        <div class="review-stage" id="review-stage"></div>
+        <div class="review-hills" id="review-hills" aria-hidden="true"><svg viewBox="0 0 1600 236" preserveAspectRatio="xMidYMax slice">
+          <path class="far" d="M0 74C120 40 210 28 330 52S560 96 700 62 930 8 1080 36s240 60 340 34 140-34 180-30V236H0Z"/>
+          <path class="lightfall" d="M0 74C120 40 210 28 330 52S560 96 700 62 930 8 1080 36s240 60 340 34 140-34 180-30"/>
+          <path class="near" d="M0 116C150 84 280 78 420 92S690 70 840 78s250 34 400 18 260-26 360-6V236H0Z"/>
+          <g transform="translate(-92 2)"><path class="near" d="M352 100V66l-12 2 36-26 36 26-12-2v34Z"/><rect class="window" x="369" y="68" width="13" height="12"/></g>
+        </svg></div>
+        <div class="review-slot" id="review-slot"></div>
+        <div class="review-foot"><p class="review-keys" id="review-keys"></p><div class="review-tools" id="review-tools"></div></div>
+        <div class="review-end" id="review-end"></div>
+        <p class="visually-hidden" id="review-live" role="status"></p>
       </div>
     </section>
 

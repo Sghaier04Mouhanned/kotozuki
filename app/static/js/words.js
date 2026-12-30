@@ -513,11 +513,13 @@ function writingPad(paths, { mode = "trace", onDone } = {}) {
   return { canvas, status, reset, showHint, get mistakes() { return mistakes; }, get mode() { return mode; } };
 }
 
-// Send a from-memory drawing to the review schedule; returns a short note to show.
-async function recordWriting(ch, mistakes, { hinted, elapsedMs }) {
+// Send a from-memory drawing to the review schedule; returns a short note to show (and gives what the
+// server answered to `onSaved`).
+async function recordWriting(ch, mistakes, { hinted, elapsedMs }, onSaved = null) {
   try {
     const res = await api.post(`/api/kanji/${encodeURIComponent(ch)}/written`,
       { mistakes, hinted, elapsed_ms: elapsedMs });
+    onSaved?.(res);
     if (res.counted) return `Review updated (${res.rating}): next review ${timeUntil(res.next_due)}.`;
     if (res.reason === "reviewed_recently") return "Already reviewed recently, so the schedule wasn't changed.";
     return "Not in your reviews yet, so the schedule wasn't changed.";

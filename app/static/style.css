@@ -827,7 +827,7 @@ kbd {
 .kanji-tile .r { font-family: var(--ui); font-size: .62rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kanji-detail { display: grid; grid-template-columns: auto 1fr; gap: 2rem; align-items: start; }
 .kanji-stage { display: flex; flex-direction: column; align-items: center; gap: .5rem; }
-.kanji-stage svg, .kanji-review-answer svg, .kana-diagrams svg {
+.kanji-stage svg, .kana-diagrams svg {
   background: var(--deep); border: 1px solid var(--border); border-radius: 12px; max-width: 100%; height: auto;
 }
 .stroke-grid { stroke: var(--stroke-grid); stroke-width: .5; stroke-dasharray: 2 2; fill: none; }
@@ -837,17 +837,9 @@ kbd {
 .kanji-big { font-family: var(--jp); font-size: 4.5rem; line-height: 1; margin-bottom: .4rem; }
 .kanji-meaning { font-size: 1.5rem; margin: 0 0 1rem; }
 .kanji-meaning::first-letter { text-transform: uppercase; }
-.kanji-reading { display: flex; align-items: center; gap: .6rem; margin-bottom: .5rem; }
-.kanji-reading .label { font-family: var(--mono); font-size: .72rem; color: var(--muted); min-width: 4rem; }
-.kanji-reading .values { font-size: 1.15rem; }
-.kanji-reading .speak { width: 2rem; height: 2rem; font-size: .85rem; }
-.kanji-review-char { font-size: clamp(4rem, 16vw, 6rem); }
-.kanji-review-answer { display: flex; gap: 1.25rem; align-items: center; text-align: left; margin-bottom: .5rem; }
 @media (max-width: 640px) {
   .kanji-detail { grid-template-columns: 1fr; gap: 1rem; }
   .kanji-info { text-align: center; }
-  .kanji-reading { justify-content: center; }
-  .kanji-review-answer { flex-direction: column; text-align: center; }
 }
 
 /* handwriting */
@@ -862,29 +854,9 @@ kbd {
 .write-status.bad { color: var(--bad); }
 .write-section h3 { gap: .75rem; flex-wrap: wrap; }
 .write-note { font-size: .9rem; text-align: center; min-height: 1.2em; }
-.review-options { display: flex; gap: 1rem; flex-wrap: wrap; }
 .session-size { font: inherit; font-size: .85rem; padding: .2rem .4rem; border-radius: 8px;
   border: 1px solid var(--border-strong); background: var(--deep); color: var(--text); }
-.session-bar .undo-btn { padding: .2rem .6rem; font-size: .85rem; white-space: nowrap; }
 
-/* ---------- review: focus mode while the cards are up ---------- */
-.review-exit, .review-keys:empty { display: none; }
-body.focus-mode { display: block; padding-bottom: 0; }
-.focus-mode .sidebar, .focus-mode .subnav, .focus-mode .site-footer { display: none !important; }
-.focus-mode .container { max-width: 760px; min-height: 100vh; display: flex; flex-direction: column; padding-top: 1.25rem; }
-.focus-mode #view-review { flex: 1; display: flex; flex-direction: column; }
-.focus-mode .review-panel { flex: 1; display: flex; flex-direction: column; background: none; border: 0; box-shadow: none; padding: 0; }
-.focus-mode .review-exit { display: inline-flex; }
-.focus-mode .review-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-.focus-mode .review-options { font-size: .88rem; color: var(--muted-page); }
-.focus-mode #review-body { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 1rem 0 2rem; }
-.focus-mode .session-bar { max-width: 460px; width: 100%; margin: 0 auto 1.75rem; }
-.focus-mode .session-bar .progress { height: 4px; }
-.focus-mode .card-stage { background: var(--surface); border: 1px solid var(--border); border-radius: 28px; padding: 2.25rem 2rem 2.5rem; }
-.focus-mode .big-kana { font-size: clamp(7rem, 20vw, 11rem); line-height: 1.1; }
-.focus-mode .card-stage .answer { max-width: 22rem; min-height: 56px; font-size: 1.3rem; text-align: center; }
-.review-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem 1.75rem; margin: 0 0 1.5rem;
-  color: var(--muted-page); font-size: .85rem; }
 /* an answer marked: its colour changes, and a right one settles in */
 .answer { transition: border-color .2s var(--ease), background-color .2s var(--ease), color .2s var(--ease); }
 .answer.ok { animation: kz-answer .35s ease-out; }
@@ -892,10 +864,6 @@ body.focus-mode { display: block; padding-bottom: 0; }
 
 /* ---- motion (base.js): marks, Sensei writing, the Notebook ---- */
 .card-stage { position: relative; }
-/* a right answer's red seal, 良, stamped at the corner of the answer */
-.seal-stamp { position: absolute; z-index: 2; width: 44px; height: 44px; display: grid; place-items: center; pointer-events: none;
-  border: 2.5px solid var(--seal); border-radius: 10px; color: var(--seal); font-family: var(--serif); font-weight: 700;
-  font-size: 25px; line-height: 1; transform: rotate(-8deg); background: color-mix(in srgb, var(--seal) 8%, var(--surface)); }
 /* a hanamaru drawn in red pen round the moon of a session without a miss */
 .has-hanamaru { position: relative; }
 .hanamaru { position: absolute; left: 50%; top: 50%; width: 6.5rem; height: 6.5rem; transform: translate(-50%, -50%);
@@ -935,12 +903,6 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .enso-text b { font-family: var(--serif); font-size: 2.2rem; line-height: 1; font-variant-numeric: tabular-nums; }
 .enso-text span { font-size: .75rem; color: var(--muted); }
 .enso-seal { position: absolute; right: -16px; bottom: 4px; width: 2.9rem; height: 2.9rem; font-size: .95rem; letter-spacing: -.05em; }
-/* a grammar card's answer dropping into its gap */
-#review-body { position: relative; }
-.drop-chip { position: fixed; z-index: 60; pointer-events: none; padding: .1rem .55rem; border-radius: 9px; font-family: var(--jp); font-size: 1.4rem;
-  background: var(--ok-soft); border: 2px solid var(--ok); color: var(--text); backdrop-filter: blur(4px); }
-.gap-fill { display: inline-block; }
-.gap-fill.filled { color: var(--ok); border-bottom: 2px solid var(--ok); padding: 0 .15em; }
 /* kana just studied light up on the chart, like lanterns, then settle */
 .kana-cell { transition: background 1.2s ease, box-shadow 1.2s ease, border-color 1.2s ease; }
 .kana-cell.lantern-lit { background: color-mix(in srgb, var(--moon) 26%, var(--surface)); border-color: color-mix(in srgb, var(--moon) 75%, transparent);
@@ -1055,9 +1017,6 @@ button.quiz-choice { transition: background-color .2s var(--ease), border-color 
 .example-source { grid-column: 1; font-size: .78rem; color: var(--muted); }
 .tag-level { color: var(--accent); background: var(--accent-soft); }
 .word-level { font-size: .8rem; margin-top: .2rem; }
-.review-example { margin: .6rem auto 0; max-width: 34rem; font-size: .95rem; }
-.review-example .jp-line { font-family: var(--jp); font-size: 1.1rem; line-height: 2; }
-.review-example .jp-line p { margin: 0; }
 
 /* mistakes page */
 
@@ -1626,12 +1585,6 @@ button.quiz-choice { transition: background-color .2s var(--ease), border-color 
 .edit-row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .35rem; }
 .edit-field { flex: 1 1 12rem; min-width: 0; font: inherit; font-size: .95rem; padding: .4rem .6rem; border-radius: 8px;
   border: 1px solid var(--border-strong); background: var(--deep); color: var(--text); }
-.card-tools { display: flex; justify-content: center; margin-top: .75rem; }
-.review-sentence { font-family: var(--jp); font-size: 1.45rem; line-height: 2.1; margin: .4rem 0 .2rem; }
-.review-sentence p { margin: 0; }
-.listen-play { margin: .5rem auto 1rem; padding: .7rem 1.4rem; font-size: 1rem; gap: .5rem; }
-.listen-play .icon { width: 1.4em; height: 1.4em; }
-.card-tools .btn { font-size: .85rem; }
 @media (max-width: 640px) { .list-tools .icon-btn { padding: .2rem .25rem; } }
 .fix { font-family: var(--jp); }
 .fix .old { color: var(--bad); text-decoration: line-through; text-decoration-thickness: 1px; }
@@ -1643,9 +1596,6 @@ button.quiz-choice { transition: background-color .2s var(--ease), border-color 
 .fix-diff-key { font-size: .8rem; }
 .fix-diff-key del { color: var(--bad); }
 
-/* the end of a review session: what was missed */
-.missed-review { width: min(32rem, 100%); margin: 1rem auto; text-align: left; }
-.missed-review h3 { font-size: 1rem; margin: 0 0 .4rem; }
 .missed-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
 .missed-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto; gap: .75rem; align-items: center;
   padding: .45rem 0; border-bottom: 1px solid var(--border); }
@@ -1653,17 +1603,6 @@ button.quiz-choice { transition: background-color .2s var(--ease), border-color 
 .missed-ask { overflow-wrap: anywhere; }
 .missed-answer { color: var(--ok); overflow-wrap: anywhere; }
 .missed-list .speak { width: 2rem; height: 2rem; font-size: .9rem; }
-
-/* self-graded review buttons */
-.grade-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; width: min(26rem, 100%); margin-top: 1rem; }
-.grade-row .btn { flex-direction: column; gap: 0; padding: .5rem .25rem; font-size: .9rem; }
-.grade-row .btn small { font-weight: 400; color: var(--muted); font-size: .72rem; }
-.grade-again { border-color: var(--bad); color: var(--bad); }
-.grade-good { border-color: var(--ok); color: var(--ok); }
-.reveal { margin-top: .75rem; display: flex; flex-direction: column; align-items: center; gap: .25rem; }
-.reveal .meaning { font-size: 1.05rem; max-width: 30rem; }
-.big-word { font-family: var(--jp); font-size: clamp(2.6rem, 10vw, 4rem); line-height: 1.3; margin: .25rem 0 .75rem; }
-.prompt-label { color: var(--muted); font-size: .85rem; }
 
 .typing { display: inline-flex; gap: 4px; padding: .4rem 0; }
 .typing i { width: 6px; height: 6px; border-radius: 99px; background: var(--muted); animation: blink 1.2s infinite; }
@@ -2027,57 +1966,277 @@ button.quiz-choice { transition: background-color .2s var(--ease), border-color 
 .quiz-summary p { margin: 0; font-size: .85rem; }
 @media (min-width: 900px) { .quiz-summary { position: sticky; top: 1.5rem; } }
 
-/* ---------- review, as drawn: marks across the top, the card on its pile, the grades under it ---------- */
-.review-top { position: relative; }
-.review-progress, .review-settings { display: none; }
-.focus-mode .container { max-width: 980px; }
-.focus-mode .review-top { flex-wrap: nowrap; gap: .75rem 1.25rem; margin-bottom: .25rem; }
-.focus-mode .review-progress { display: flex; flex: 1; min-width: 0; align-items: center; gap: 1rem; }
-.focus-mode .review-settings { display: inline-flex; width: 44px; min-height: 44px; padding: 0; color: var(--text);
-  border: 1px solid var(--border-strong); border-radius: 12px; }
-.focus-mode .review-settings[aria-expanded="true"] { background: var(--surface-2); }
+/* ---------- review: Moonrise (js/review.js). A night sky over hills; each card a dark moon its answer fills
+   with light; the ones you knew take their place on an arc of small moons ---------- */
+.review-sky, .review-arc, .review-hills, .review-tool, .review-progress, .review-exit, .review-keys:empty,
+.review-tools:empty, .review-stage:empty, .review-slot:empty { display: none; }
+.review-options { display: flex; gap: 1rem; flex-wrap: wrap; }
+
+.review-room {
+  --sky-1: #0e1020; --sky-2: #262a50; --hill-far: #181b36; --hill-near: #0c0d1a; --window: #f0c876;
+  --orb: #1e2140; --orb-edge: rgba(239, 228, 196, .2); --glow: 239, 228, 196; --miss: #e9bd55;
+  --moonlit: #f3e9cb; --moonlit-2: #dccb9c; --moon-ink: #231f33; --moon-soft: #5a5060; --moon-ok: #1f5c3b; --moon-pen: #b02c1a;
+  --unlit: #2a2d47; --pen: #f0806c;
+}
+:root[data-theme="daylight"] .review-room {
+  --sky-1: #f4eee1; --sky-2: #ecd9c4; --hill-far: #dccdb8; --hill-near: #d3c6b0; --window: #b8741c;
+  --orb: #e2d8c6; --orb-edge: rgba(150, 115, 40, .4); --glow: 226, 180, 80;
+  --moonlit: #fbe9b4; --moonlit-2: #eccf82; --unlit: #cfc6b2; --pen: #b02c1a;
+}
+
+/* focus mode: the session has the whole window */
+html:has(body.focus-mode) { scrollbar-gutter: auto; }
+body.focus-mode { display: block; padding-bottom: 0; }
+.focus-mode .sidebar, .focus-mode .subnav, .focus-mode .site-footer { display: none !important; }
+.focus-mode .container { max-width: none; padding: 0; }
+.focus-mode .review-room {
+  position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: max(100svh, 620px); overflow: clip;
+  padding: 0; border: 0; border-radius: 0; box-shadow: none; background: none;
+}
+:root[data-theme="daylight"] .focus-mode .review-room { --muted: #4f495b; --muted-page: #4f495b; }
+.focus-mode .review-sky, .focus-mode .review-hills { display: block; position: absolute; inset: 0; pointer-events: none; }
+.focus-mode .review-sky { z-index: 0; background: linear-gradient(var(--sky-1), var(--sky-2) 78%); }
+.review-sky::after { content: ""; position: absolute; inset: 0; opacity: var(--lum, 0);
+  background: radial-gradient(circle 560px at var(--gx, 50%) 40%, rgba(var(--glow), .2), transparent 72%); }
+.review-sky i { position: absolute; border-radius: 50%; background: var(--moonlit); }
+:root[data-theme="daylight"] .review-sky i { display: none; }
+.focus-mode .review-hills { z-index: 3; top: auto; height: 236px; transition: transform .8s var(--ease); }
+.review-room.ended .review-hills { transform: translateY(150px); }
+.review-hills svg { width: 100%; height: 100%; }
+.review-hills .far { fill: var(--hill-far); }
+.review-hills .near { fill: var(--hill-near); }
+.review-hills .window { fill: var(--window); }
+.review-hills .lightfall { fill: none; stroke: rgb(var(--glow)); stroke-width: 1.6; opacity: calc(var(--lum, 0) * .5); }
+
+/* a small moon as full as a grade */
+.phase { display: block; overflow: visible; }
+.phase-dark { fill: var(--unlit); }
+.phase-lit { fill: var(--moon); }
+
+/* the arc: a dot for a card to come, a moon for one answered */
+.focus-mode .review-arc { display: block; position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.review-arc > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--border-strong); stroke-width: 1;
+  stroke-dasharray: 1 9; stroke-linecap: round; }
+.review-arc > i { position: absolute; width: var(--m); height: var(--m); margin: calc(var(--m) / -2); display: grid; place-items: center; }
+.review-arc > i::before { content: ""; width: max(4px, calc(var(--m) * .27)); aspect-ratio: 1; border-radius: 50%; background: var(--muted); opacity: .55; }
+.review-arc > i.now::before { opacity: 1; background: var(--moonlit); box-shadow: 0 0 0 5px rgba(var(--glow), .22); }
+:root[data-theme="daylight"] .review-arc > i.now::before { background: var(--accent); }
+.review-arc > i.set::before { display: none; }
+.review-arc .phase { width: 100%; height: 100%; }
+.review-arc .miss .phase-dark { fill: none; stroke: var(--miss); stroke-width: 2.5; }
+
+/* the top of the page */
+.focus-mode .review-top { position: relative; z-index: 6; flex-wrap: nowrap; align-items: center; gap: .5rem; margin: 0; padding: .85rem 1.5rem; }
+.focus-mode .review-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.focus-mode .review-top .btn-ghost { min-height: 44px; min-width: 44px; padding: 0 .75rem; color: var(--muted-page); }
+.focus-mode .review-top .btn-ghost:hover { color: var(--text); }
+.focus-mode .review-exit, .focus-mode .review-tool { display: inline-flex; }
+.focus-mode .review-progress { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: flex-end; }
+.review-count { position: absolute; left: 50%; transform: translateX(-50%); color: var(--muted-page); font-size: .95rem; white-space: nowrap;
+  font-variant-numeric: tabular-nums; }
+.review-count b { color: var(--text); font-weight: 500; }
+.undo-btn:disabled { opacity: .35; }
 .focus-mode .review-options { display: none; }
 .focus-mode .review-options.open { display: flex; flex-direction: column; align-items: flex-start; gap: .75rem; position: absolute;
-  z-index: 5; right: 0; top: calc(100% + .5rem); padding: 1rem 1.1rem; background: var(--surface);
+  z-index: 5; right: 1.5rem; top: calc(100% - .25rem); padding: 1rem 1.1rem; background: var(--surface);
   border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: var(--shadow); color: var(--text); }
-.review-meter { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .4rem; }
-.review-count { display: flex; justify-content: space-between; gap: .75rem; font-size: .82rem; color: var(--muted-page);
-  font-variant-numeric: tabular-nums; }
-.review-marks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; }
-.review-marks li { height: 8px; border-radius: 4px; background: var(--surface-2); transition: background .25s; }
-.review-marks li.right { background: var(--accent); }
-.review-marks li.again { background: var(--bad); }
-.review-marks li.now { background: var(--text); }
-.review-meter .progress { height: 6px; }
-.review-progress .undo-btn { min-height: 44px; padding: 0 .9rem; border: 1px solid var(--border-strong); border-radius: 12px;
-  color: var(--text); white-space: nowrap; }
-.focus-mode #review-body { align-items: center; }
-.focus-mode #review-body > .card-pile, .focus-mode #review-body > .grade-slot, .focus-mode #review-body > .card-tools { width: 100%; max-width: 620px; }
-.card-pile { position: relative; }
-.focus-mode .card-pile { padding-top: 22px; }
-.focus-mode .card-pile::before, .focus-mode .card-pile::after { content: ""; position: absolute; height: 60px; border-radius: 26px;
-  border: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 75%, var(--bg)); }
-.focus-mode .card-pile::before { left: 44px; right: 44px; top: 0; }
-.focus-mode .card-pile::after { left: 22px; right: 22px; top: 11px; background: color-mix(in srgb, var(--surface) 88%, var(--bg)); }
-.focus-mode .card-pile .card-stage { z-index: 1; border-color: var(--border-strong); box-shadow: var(--shadow); }
-.card-tags { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: center; margin-bottom: .4rem; }
-.card-tag { padding: .1rem .65rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: .75rem; }
-.card-tag.muted { background: var(--surface-2); color: var(--muted); }
-.grade-slot:empty { display: none; }
-.grade-slot .grade-row { width: 100%; margin: 1rem 0 0; gap: .6rem; }
-.grade-slot .grade-row .btn { min-height: 64px; border-radius: 14px; background: var(--surface); color: var(--text); gap: .1rem; }
-.grade-slot .grade-row .btn b { font-weight: 500; }
-.grade-slot .grade-again { border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
-.grade-slot .grade-good { border: 2px solid var(--ok); background: var(--ok-soft); }
-.focus-mode .card-tools { flex-wrap: wrap; gap: .25rem 1rem; margin-top: .9rem; }
-.focus-mode .card-tools .btn { color: var(--muted-page); text-decoration: underline; text-underline-offset: 3px; }
-@media (max-width: 640px) {
-  .focus-mode .review-top { flex-wrap: wrap; }
-  .focus-mode .review-progress { order: 3; flex-basis: 100%; }
-  .review-exit { margin-right: auto; }
-  .grade-slot .grade-row { gap: .4rem; }
-  .grade-slot .grade-row .btn { min-height: 58px; font-size: .85rem; }
+
+/* a card: its moon, and its answer beside it. --o: 0 closed, 1 open (js) */
+.focus-mode .review-stage { --D: clamp(280px, calc(100svh - 330px), 440px); display: block; position: relative; z-index: 2; flex: 1;
+  width: min(1040px, calc(100% - 4rem)); min-height: calc(var(--D) + 24px); margin: 0 auto; container-type: inline-size; }
+.orb-card { position: absolute; inset: 0; --o: 0; }
+.orb-card.leaving { pointer-events: none; }
+.orb { --ls: calc(var(--D) * .058 * var(--fit, 1)); position: absolute; left: calc(50% - var(--D) / 2); bottom: 0;
+  width: var(--D); height: var(--D); translate: calc(var(--o) * -26cqw) 0; }
+.orb-base, .orb-lit { position: absolute; inset: 0; border-radius: 50%; }
+.orb-base { background: var(--orb); box-shadow: inset 0 0 0 1px var(--orb-edge); }
+.orb-lit { --text: var(--moon-ink); --muted: var(--moon-soft); --ok: var(--moon-ok); --pen: var(--moon-pen); --accent: #5f4aa8;
+  --border-strong: rgba(40, 30, 50, .35); color: var(--text); background: radial-gradient(circle at 60% 40%, var(--moonlit) 30%, var(--moonlit-2)); }
+.orb-sea { position: absolute; inset: 0; width: 100%; height: 100%; fill: #a98f55; opacity: .2; filter: blur(calc(var(--D) * .016)); }
+.orb-halo { position: absolute; inset: -1px; border-radius: 50%; opacity: 0; box-shadow: 0 0 90px 10px rgba(var(--glow), .34); }
+
+/* the question on it (twice: on its dark side and in its light) */
+.orb-face { position: absolute; inset: 0; padding: 12% 11.5% 11%; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.orb-tag { font-size: .85rem; line-height: 1.4; color: var(--muted); }
+.orb-ask { max-width: 74%; font-weight: 500; line-height: 1.35; text-wrap: balance; }
+.orb-mid { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: calc(.7rem * var(--fit, 1)); }
+.orb-word { font-family: var(--jp); font-weight: 600; line-height: 1.1; white-space: nowrap;
+  font-size: calc(min(var(--D) * .33, var(--D) * .67 / var(--n, 2)) * var(--fit, 1)); }
+.orb-meaning { max-width: 88%; font-family: var(--serif); font-weight: 700; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere;
+  font-size: calc(clamp(1.2rem, var(--D) * .085, 2.2rem) * var(--fit, 1)); }
+.orb-line { max-width: 100%; font-family: var(--jp); font-weight: 600; font-size: var(--ls); line-height: 1.9; text-wrap: balance; overflow-wrap: anywhere; }
+.orb-line.small { font-size: calc(var(--ls) * .85); }
+.orb-line p, .orb-jp p { margin: 0; display: inline; }
+.orb-en { font-size: calc(.94rem * var(--fit, 1)); line-height: 1.35; max-width: 92%; color: var(--muted); text-wrap: balance; }
+.orb-under { display: none; }
+.orb-gap { display: inline-grid; place-items: center; min-width: 2em; height: 1.45em; line-height: 1; margin: 0 .18em; padding: 0 .25em;
+  border: 2px dashed currentColor; border-radius: 8px; vertical-align: middle; }
+.orb-gap.in { border-style: solid; color: var(--ok); }
+.orb-gap.red { border-style: solid; color: var(--pen); }
+.orb-field { position: relative; width: 58%; }
+.orb-field.area { width: 76%; }
+.orb-input, .orb-typed { display: block; width: 100%; height: 46px; margin: 0; padding: 0 .5rem; border: 0; border-bottom: 2px solid currentColor;
+  border-radius: 0; background: transparent; color: inherit; font: 600 1.35rem/44px var(--ui); text-align: center; resize: none; overflow: hidden; }
+.orb-input:lang(ja), .orb-typed:lang(ja) { font-family: var(--jp); }
+.orb-field.area .orb-input, .orb-field.area .orb-typed { height: 56px; font-size: 1.1rem; line-height: 1.4; }
+.orb-input::placeholder { color: var(--muted); font: 400 .97rem/44px var(--ui); opacity: 1; }
+.orb-field.area .orb-input::placeholder { font-size: .92rem; line-height: 1.7; }
+.orb-input:focus { outline: none; border-bottom-color: var(--accent); box-shadow: 0 2px 0 var(--accent); }
+.orb-field.ok .orb-typed, .orb-field.ok .orb-input { border-color: var(--ok); box-shadow: none; }
+.orb-field.no .orb-typed, .orb-field.no .orb-input { border-color: var(--border-strong); box-shadow: none; }
+.orb-play { position: relative; width: 88px; height: 88px; border-radius: 50%; border: 1.5px solid currentColor; background: none; color: inherit;
+  display: grid; place-items: center; cursor: pointer; }
+.orb-play .icon { width: 38px; height: 38px; }
+.orb-play .ripple { border-color: currentColor; }
+.orb-strokes { width: calc(var(--D) * .5); height: auto; min-height: 0; fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.orb-strokes .ghost { opacity: .16; }
+
+/* the teacher's marks on it: the red pen, the seal 良, the word on its way to the gap */
+.orb-pen { position: absolute; overflow: visible; pointer-events: none; fill: none; stroke: var(--pen); stroke-width: 4; stroke-linecap: round; }
+.orb-field .orb-pen { left: 50%; top: 40%; width: 120px; height: 12px; margin-left: -60px; }
+.orb-seal, .review-done-seal { position: absolute; display: grid; place-items: center; font-family: var(--serif); font-weight: 700; line-height: 1; transform: rotate(-8deg); }
+.orb-seal { right: -14px; top: -14px; width: 44px; height: 44px; border: 2.5px solid var(--pen); border-radius: 9px; color: var(--pen); font-size: 24px; }
+.orb-bad { position: relative; display: inline-block; }
+.orb-bad .orb-pen { left: -10%; top: 46%; width: 120%; height: 12px; }
+.orb-bad.long { display: inline; }
+.orb-bad.long.struck { text-decoration: line-through 2px var(--pen); }
+.orb-fix { position: absolute; left: 50%; bottom: 72%; transform: translateX(-50%); color: var(--pen); font-size: 1.05em; line-height: 1; white-space: nowrap; }
+.orb-chip { position: absolute; left: 0; top: 0; z-index: 8; padding: .3rem .75rem; border-radius: 9px; border: 2px solid var(--moon-ok);
+  background: var(--moonlit); color: var(--moon-ok); font: 600 1.4rem/1.1 var(--jp); white-space: nowrap; pointer-events: none; }
+
+/* the answer beside it */
+.orb-answer { position: absolute; left: calc(50% + 1.5rem); right: 0; bottom: 0; max-width: 27rem; max-height: 100%; min-height: var(--D);
+  overflow-y: auto; display: flex; flex-direction: column; justify-content: safe center; gap: 1.1rem; padding: .25rem; }
+.orb-answer:not(:has(*)) { display: none; }
+.orb-answer dl { margin: 0; display: flex; flex-direction: column; gap: 1.1rem; }
+.orb-answer.tight, .orb-answer.tight dl { gap: .55rem; }
+.orb-answer dt { font-size: .85rem; line-height: 1.35; color: var(--muted-page); }
+.orb-answer dd { margin: .15rem 0 0; font-size: 1.05rem; line-height: 1.5; overflow-wrap: anywhere; }
+.orb-answer .big { font-family: var(--jp); font-size: 2.3rem; font-weight: 600; line-height: 1.2; }
+.orb-answer .mean { font-family: var(--serif); font-size: 1.65rem; font-weight: 700; line-height: 1.28; }
+.orb-answer.tight .big { font-size: 1.8rem; }
+.orb-answer.tight .mean { font-size: 1.3rem; }
+.orb-jp { font-family: var(--jp); font-size: 1.25rem; font-weight: 600; line-height: 1.75; }
+.orb-jp.ok { color: var(--ok); }
+.orb-gloss { display: block; }
+.orb-reading { display: flex; align-items: baseline; gap: .75rem; font-size: 1.4rem; font-weight: 600; }
+.orb-reading span span { display: inline-block; }
+.orb-reading small { min-width: 1.9rem; font-family: var(--ui); font-size: .85rem; font-weight: 400; color: var(--muted-page); }
+.orb-answer .speak { width: 44px; height: 44px; margin-left: .6rem; vertical-align: middle; display: inline-grid; place-items: center; background: none; }
+.orb-answer .speak:hover { border-color: var(--accent); }
+.orb-note { margin: 0; font-weight: 500; }
+.orb-note.ok { color: var(--ok); }
+
+/* under the moon: what to press, or the four grades as moons on a line */
+.focus-mode .review-slot { position: relative; z-index: 5; width: min(900px, calc(100% - 2.5rem)); min-height: 136px; margin: 1.1rem auto 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: .6rem; }
+.review-go { min-height: 54px; padding: 0 1.9rem; border-radius: 27px; font-size: 1.05rem; margin-top: .75rem; transition: transform .15s var(--ease), background .15s; }
+.review-go:hover { transform: translateY(-2px); }
+.review-pair { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .75rem; margin-top: .75rem; }
+.review-pair .btn { margin: 0; border-radius: 27px; min-height: 54px; padding: 0 1.4rem; }
+.review-said { margin: 0; text-align: center; color: var(--muted-page); }
+.review-said:only-child { margin-top: 1.6rem; color: var(--text); }
+.grade-stops { position: relative; width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); }
+.grade-stops::before { content: ""; position: absolute; left: 12.5%; right: 12.5%; top: 23px; height: 1.5px; background: var(--border-strong); transform: scaleX(var(--draw, 1)); }
+.grade-stops .phase { position: relative; width: 34px; height: 34px; margin-bottom: .5rem; border-radius: 50%; transition: transform .2s var(--ease); }
+.grade-stop { min-height: 122px; padding: 6px 4px 4px; display: grid; justify-items: center; align-content: start; line-height: 1.3; border: 0;
+  border-radius: 14px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.grade-stop:hover:enabled .phase { transform: translateY(-3px) scale(1.14); }
+.grade-stop b { font-weight: 700; font-size: 1.05rem; }
+.grade-stop span { font-size: .94rem; }
+.grade-stop small { font-size: .85rem; color: var(--muted-page); }
+.grade-stop.suggested b { color: var(--accent); }
+.grade-stop.suggested .phase { outline: 2px solid var(--accent); outline-offset: 4px; }
+.focus-mode .review-foot { position: relative; z-index: 5; min-height: 52px; padding: 0 1.5rem .75rem; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: center; gap: .25rem 1.6rem; color: var(--muted-page); font-size: .87rem; }
+.review-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem 1.4rem; margin: 0; }
+.review-keys kbd { font: 500 .81rem/1 var(--ui); padding: 3px 7px; border: 1px solid var(--border-strong); border-radius: 6px; color: var(--text); }
+.review-tools .btn { min-height: 40px; padding: 0 .5rem; font-size: .87rem; color: var(--muted-page); text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: none) { .review-keys { display: none; } }
+.focus-mode .review-room > .feedback { position: relative; z-index: 6; text-align: center; }
+
+/* writing a kanji on the moon */
+.orb-card.writing .orb-face { padding: 0; }
+.orb-card.writing .orb-base { --pad-guide: rgba(var(--glow), .3); --pad-ghost: rgba(var(--glow), .34); }
+:root[data-theme="daylight"] .orb-card.writing .orb-base { --pad-guide: rgba(90, 70, 30, .35); --pad-ghost: rgba(90, 70, 30, .35); }
+.orb-card.writing .orb-lit .orb-face { pointer-events: none; }
+.orb-card.writing .write-canvas, .orb-card.writing .orb-strokes { width: 80%; height: auto; border: 0; background: none; }
+.orb-card.writing .orb-strokes { stroke-width: 3.4; }
+.orb-card.writing .orb-strokes .ghost { display: none; }
+.orb-card.writing .write-status { text-align: left; min-height: 3rem; }
+
+/* the end of a session */
+.focus-mode .review-end:not(:empty) { position: relative; z-index: 5; width: min(1000px, calc(100% - 3.5rem)); margin: auto; padding-bottom: 6rem;
+  display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 1.75rem 3.5rem; align-items: center; }
+.review-room.ended .review-stage, .review-room.ended .review-slot, .review-room.ended .review-foot { display: none; }
+.review-enso { position: relative; width: 240px; aspect-ratio: 1; justify-self: center; display: grid; place-content: center; text-align: center; }
+.review-enso > svg { position: absolute; inset: 0; fill: none; overflow: visible; }
+.review-enso .track { stroke: var(--unlit); stroke-width: 3; }
+.review-enso .ink { stroke: var(--text); stroke-linecap: round; }
+.review-enso b { font: 700 4.5rem/1 var(--serif); font-variant-numeric: tabular-nums; }
+.review-done-seal { right: 8px; bottom: 10px; width: 56px; height: 56px; border-radius: 9px; font-size: 30px; color: #fff; background: #c23f2a; }
+.review-done-seal.has-hanamaru { position: absolute; }
+.review-done-seal.flower { background: none; }
+.review-done-seal .hanamaru { width: 6.6rem; height: 6.6rem; }
+.review-end-main h2 { font-size: clamp(2rem, 4.6vw, 2.9rem); line-height: 1.1; margin: 0 0 .5rem; }
+.review-end-main p { margin: 0; max-width: 32rem; color: var(--muted-page); }
+.review-missed { list-style: none; display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; margin: 1.1rem 0 0; padding: 0; }
+.review-missed li { display: flex; align-items: center; gap: .6rem; max-width: 100%; }
+.review-missed li:not(.more)::before { content: ""; flex: none; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--miss); }
+.review-missed b { display: block; font-weight: 600; font-size: 1.05rem; line-height: 1.4; }
+.review-missed b:lang(ja) { font-family: var(--jp); font-size: 1.35rem; }
+.review-missed span { font-size: .94rem; color: var(--muted-page); }
+.review-missed span:lang(ja) { font-family: var(--jp); }
+.review-missed .speak { flex: none; width: 40px; height: 40px; background: none; }
+.review-missed .more { color: var(--muted-page); }
+.review-end-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: 1.4rem; }
+.review-end-buttons .btn { margin: 0; min-height: 50px; padding: 0 1.4rem; border-radius: 27px; }
+.review-when { grid-column: 1 / -1; }
+.review-when h3 { font-size: 1.3rem; margin: 0 0 .5rem; }
+.review-when-day { display: grid; justify-items: center; align-content: start; gap: .2rem; padding: 6px 4px 0; text-align: center; }
+.review-when-day span { font-size: .92rem; color: var(--muted-page); }
+.review-when-day i { font: 600 1.1rem/1.4 var(--jp); overflow-wrap: anywhere; }
+
+@media (max-width: 860px) {
+  .focus-mode .review-top { padding: .4rem .6rem; gap: 0; }
+  .focus-mode .review-exit span:not(.icon), .undo-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .focus-mode .review-options.open { right: .6rem; }
+  .focus-mode .review-stage { --D: 250px; flex: none; width: calc(100% - 2.25rem); min-height: 488px; display: grid; align-items: start; }
+  .orb-card { position: relative; inset: auto; grid-area: 1 / 1; min-height: 488px; padding-top: 304px; }
+  .orb { bottom: auto; top: 128px; --ls: calc(1.15rem * var(--fit, 1)); translate: 0 calc(var(--o) * -84px); }
+  .orb-face { padding: 11% 10% 9%; }
+  .orb-tag { font-size: .81rem; }
+  .orb-ask { font-size: .9rem; max-width: 80%; }
+  .orb-mid { gap: calc(.35rem * var(--fit, 1)); }
+  .orb-line { line-height: 1.75; }
+  .orb-mid .orb-en { display: none; }
+  .orb-under { display: block; position: absolute; top: 392px; left: 0; right: 0; margin: 0 auto; max-width: 21rem; text-align: center; color: var(--muted-page); }
+  .orb-field, .orb-field.area { width: 74%; }
+  .orb-input, .orb-typed { height: 40px; font-size: 1.2rem; line-height: 38px; }
+  .orb-field.area .orb-input, .orb-field.area .orb-typed { height: 46px; font-size: 1rem; line-height: 1.3; }
+  .orb-input::placeholder, .orb-field.area .orb-input::placeholder { font-size: .85rem; }
+  .orb-seal { width: 36px; height: 36px; font-size: 20px; }
+  .orb-play { width: 66px; height: 66px; }
+  .orb-play .icon { width: 30px; height: 30px; }
+  .orb-answer { position: static; max-width: none; max-height: none; min-height: 0; overflow: visible; justify-content: flex-start; gap: .6rem; padding: 0 .25rem; }
+  .orb-card.open { padding-bottom: 2.75rem; }
+  .orb-answer dl { gap: .6rem; }
+  .orb-answer dd { margin: 0; }
+  .orb-answer .big { font-size: 1.75rem; }
+  .orb-answer .mean { font-size: 1.35rem; }
+  .orb-answer .speak { margin-block: -.3rem; }
+  .orb-card.writing { padding-top: 326px; }
+  .orb-card.writing .orb { width: 290px; height: 290px; left: calc(50% - 145px); top: 104px; }
+  .focus-mode .review-slot { width: calc(100% - 1.25rem); margin-top: .5rem; }
+  .grade-stop small { font-size: .81rem; }
+  .focus-mode .review-end:not(:empty) { grid-template-columns: minmax(0, 1fr); width: calc(100% - 2.25rem); gap: 1.4rem; padding-block: .75rem 6rem; }
+  .review-enso { width: 190px; }
+  .review-enso b { font-size: 3.5rem; }
+  .review-done-seal { width: 44px; height: 44px; font-size: 24px; right: 2px; bottom: 4px; }
+  .review-when-day i { font-size: 1rem; }
 }
+@media (prefers-reduced-motion: reduce) { .focus-mode .review-hills, .review-go, .grade-stops .phase { transition: none; } }
 
 /* ---------- small shared pieces ---------- */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
