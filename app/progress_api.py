@@ -45,15 +45,15 @@ def progress():
         sessions = [dict(r) for r in conn.execute(
             "SELECT created_at, total, correct, by_type FROM quiz_sessions ORDER BY created_at DESC LIMIT 20")]
 
-        kana_rows = conn.execute("SELECT script, state, stability FROM kana_cards").fetchall()
+        kana_rows = conn.execute(f"SELECT script, state, stability, {srs.streak_sql('kana')} FROM kana_cards c").fetchall()
         vocab_rows = conn.execute(
-            """SELECT c.state, c.stability FROM vocab v
+            f"""SELECT c.state, c.stability, {srs.streak_sql("deck")} FROM vocab v
                LEFT JOIN deck_cards c ON c.kind = 'vocab' AND c.ref_id = v.id""").fetchall()
         mistake_rows = conn.execute(
-            """SELECT c.state, c.stability FROM mistakes m
+            f"""SELECT c.state, c.stability, {srs.streak_sql("deck")} FROM mistakes m
                LEFT JOIN deck_cards c ON c.kind = 'mistake' AND c.ref_id = m.id""").fetchall()
         done_ids = {r[0] for r in conn.execute("SELECT lesson_id FROM lesson_progress WHERE status = 'done'")}
-        kanji_rows = conn.execute("SELECT kanji, state, stability FROM kanji_cards").fetchall()
+        kanji_rows = conn.execute(f"SELECT kanji, state, stability, {srs.streak_sql('kanji')} FROM kanji_cards c").fetchall()
         word_status = words_api.statuses(conn)
 
         all_days = {r[0] for r in conn.execute(
@@ -100,7 +100,7 @@ def progress():
         out = {"learning": 0, "known": 0, "mastered": 0}
         for r in rows:
             if r["state"] is not None:
-                out[srs.status(r["state"], r["stability"])] += 1
+                out[srs.status(r["state"], r["stability"], r["streak"])] += 1
         return out
 
     kana_total = sum(len(g["items"]) for g in kana.groups("hiragana"))

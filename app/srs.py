@@ -7,7 +7,9 @@ from fsrs import Card, Rating, Scheduler, State
 
 _scheduler = Scheduler(desired_retention=0.9)
 
-# Answers slower than this count as "Hard": you knew it, but had to dig.
+# Answers slower than this count as "Hard": you knew it, but had to dig. Only once a card is known:
+# while it's being learned, FSRS keeps a card graded Hard on the same step, so a right but slow
+# answer would never move it on.
 SLOW_ANSWER_MS = 6000
 
 
@@ -15,10 +17,10 @@ def new_card() -> Card:
     return Card(due=datetime.now(timezone.utc))
 
 
-def rating_for(correct: bool, elapsed_ms: int | None) -> Rating:
+def rating_for(correct: bool, elapsed_ms: int | None, state: int) -> Rating:
     if not correct:
         return Rating.Again
-    if elapsed_ms is not None and elapsed_ms > SLOW_ANSWER_MS:
+    if state == State.Review and elapsed_ms is not None and elapsed_ms > SLOW_ANSWER_MS:
         return Rating.Hard
     return Rating.Good
 
@@ -87,10 +89,34 @@ def to_row(card: Card) -> dict:
     }
 
 
-def status(state: int, stability: float | None) -> str:
-    """Bucket a card for the progress chart."""
+MASTERED_DAYS = 21
+MASTERED_STREAK = 3  # right answers in a row: the first two take a new card through learning to known
+
+
+def streak_sql(kind: str, card: str = "c") -> str:
+    """A column for status(): how many times in a row a card was right, up to its latest review.
+    kind: kana, deck or kanji (its reviews table); card: the cards table's name in the query."""
+    reviews = f"{kind}_reviews"
+    return f"""(SELECT COUNT(*) FROM {reviews} s WHERE s.card_id = {card}.id AND s.id >
+                (SELECT COALESCE(MAX(m.id), 0) FROM {reviews} m
+                 WHERE m.card_id = {card}.id AND m.rating = {int(Rating.Again)})) AS streak"""
+
+
+def status(state: int | None, stability: float | None, streak: int) -> str:
+    """How far along a card is: learning, known, then mastered. A new card answered days late can
+    be expected to last three weeks after only two right answers; the streak keeps it from passing
+    straight from learning to mastered."""
     if state != State.Review or stability is None:
         return "learning"
-    if stability >= 21:
+    if stability >= MASTERED_DAYS and streak >= MASTERED_STREAK:
         return "mastered"
     return "known"
+
+
+def rights_to_known(card_json: str) -> int:
+    """Right answers in a row a card still needs to become known (0 once it is)."""
+    card = Card.from_json(card_json)
+    if card.state == State.Review:
+        return 0
+    steps = _scheduler.learning_steps if card.state == State.Learning else _scheduler.relearning_steps
+    return max(1, len(steps) - (card.step or 0))

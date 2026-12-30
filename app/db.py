@@ -230,6 +230,11 @@ CREATE TABLE IF NOT EXISTS deck_reviews (
     elapsed_ms  INTEGER,
     reviewed_at REAL    NOT NULL
 );
+
+-- a card's own reviews, for how many times in a row it was right (srs.streak_sql)
+CREATE INDEX IF NOT EXISTS idx_kana_reviews_card ON kana_reviews (card_id, id);
+CREATE INDEX IF NOT EXISTS idx_deck_reviews_card ON deck_reviews (card_id, id);
+CREATE INDEX IF NOT EXISTS idx_kanji_reviews_card ON kanji_reviews (card_id, id);
 """
 
 

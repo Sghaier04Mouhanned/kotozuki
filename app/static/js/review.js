@@ -817,7 +817,15 @@ async function renderReview() {
     if (deckData.cards.length) return showDeckCard(deckData.cards, 0, deckData.due_count + kanjiData.due_count);
     if (kanjiData.cards.length) return showKanji(kanjiData.cards, 0, kanjiData.due_count);
     const upcoming = [kanaData.next_due, deckData.next_due, kanjiData.next_due].filter(Boolean);
-    return finished(upcoming.length ? Math.min(...upcoming) : null);
+    return finished(upcoming.length ? Math.min(...upcoming) : null, 0, kanaData.almost_known);
+  }
+  // Another round of the kana one right answer from Known, without waiting the minutes until they're due.
+  async function almostKnown() {
+    const view = session.view;
+    const { cards } = await api.get("/api/kana/review?soon=1");
+    if (view !== session.view) return;
+    Object.assign(session, fresh());
+    if (cards.length) showKana(cards, 0, cards.length); else nextBatch();
   }
   const nextBatch = () => loadBatch().catch(showError);
 
@@ -1041,7 +1049,8 @@ async function renderReview() {
   const ja = text => /[぀-ヿ㐀-鿿]/.test(text || "") ? "ja" : "en";
 
   // moreDue: cards still due when the session ended at its size; the next session starts afresh.
-  async function finished(nextDue, moreDue = 0) {
+  // almost: kana one right answer from Known, due again within minutes.
+  async function finished(nextDue, moreDue = 0, almost = 0) {
     const view = ++session.view;
     cardKeys = null;
     passing = false;
@@ -1053,16 +1062,19 @@ async function renderReview() {
     const more = moreDue ? el("button", { class: "btn btn-primary review-go", type: "button", onclick: nextSession },
       `Keep going: ${size > 0 ? Math.min(size, moreDue) : moreDue} more`) : "";
     const back = el("button", { class: "btn btn-primary review-go", type: "button", hidden: true, onclick: nextBatch }, "Continue: cards are due again");
+    const round = almost ? el("button", { class: "btn btn-primary review-go", type: "button",
+      onclick: () => almostKnown().catch(showError) }, `One more round: ${almost} kana`) : "";
     // Reviewing one part only: the rest may be due.
     const everything = what !== "all" && !moreDue ? el("button", { class: "btn btn-primary", type: "button",
       onclick: () => { whatSelect.value = "all"; whatSelect.onchange(); } }, "Review everything due") : "";
-    const again = missed.length ? el("button", { class: `btn${moreDue ? "" : " btn-primary"}`, type: "button",
-      onclick: () => goOver(0, nextDue, moreDue) }, "Go over the missed ones") : "";
+    const again = missed.length ? el("button", { class: `btn${moreDue || almost ? "" : " btn-primary"}`, type: "button",
+      onclick: () => goOver(0, nextDue, moreDue, almost) }, "Go over the missed ones") : "";
     const links = moreDue ? [] : [
-      el("a", { class: `btn${missed.length || everything ? "" : " btn-primary"}`, href: "#learn" }, "Learn new kana"),
+      el("a", { class: `btn${missed.length || everything || almost ? "" : " btn-primary"}`, href: "#learn" }, "Learn new kana"),
       el("a", { class: "btn", href: "#practice" }, "Free practice")];
     const ahead = el("span", {});  // the next 24 hours: every part
     const when = moreDue ? `${moreDue} more card${moreDue === 1 ? " is" : "s are"} due. Stop here or keep going: they wait for you.`
+      : almost ? `${almost} kana ${almost === 1 ? "is" : "are"} one right answer from Known. Go once more now, or when they come back in a few minutes.`
       : nextDue ? `Next review ${timeUntil(nextDue)}.`
       : what !== "all" ? "None of your cards are in this part yet." : "Learn some kana to fill your review queue.";
     [stage, slot, tools].forEach(n => n.replaceChildren());
@@ -1076,7 +1088,7 @@ async function renderReview() {
         bigMark("tea"),
         el("h2", {}, what !== "all" ? `Nothing to review in “${whatSelect.selectedOptions[0].textContent}” right now` : "Nothing to review right now"),
         el("p", {}, when), what !== "all" ? "" : el("p", {}, ahead),
-        el("div", { class: "btn-row" }, everything, back, links)));
+        el("div", { class: "btn-row" }, round, everything, back, links)));
     } else {
       focusOn(true);
       room.classList.add("ended");
@@ -1085,7 +1097,7 @@ async function renderReview() {
       exit.textContent = "Back to Practice";
       arc.replaceChildren();
       showMeter("Done", "Session done");
-      showEnd({ known, missed, when, ahead: moreDue || what !== "all" ? "" : ahead, buttons: [more, everything, back, again, ...links] });
+      showEnd({ known, missed, when, ahead: moreDue || what !== "all" ? "" : ahead, buttons: [more, round, everything, back, again, ...links] });
     }
     if (moreDue) return;
     api.get("/api/kana/stats").then(stats => {
@@ -1096,8 +1108,9 @@ async function renderReview() {
     if (nextDue && nextDue - Date.now() / 1000 < 15 * 60) {
       later(() => {
         if (view !== session.view) return;  // an answer was undone, or the missed cards are being gone over
-        if (over) back.hidden = false;
-        else nextBatch();
+        if (!over) return nextBatch();
+        back.hidden = false;
+        if (round) round.hidden = true;  // they're among the cards due now
       }, Math.max(1000, (nextDue * 1000) - Date.now() + 500));
     }
   }
@@ -1143,15 +1156,15 @@ async function renderReview() {
   }
 
   // The missed cards once more, front then back; nothing is graded or sent.
-  function goOver(idx, nextDue, moreDue = 0) {
+  function goOver(idx, nextDue, moreDue = 0, almost = 0) {
     const missed = session.missed, m = missed[idx];
-    if (!m) return finished(nextDue, moreDue);
+    if (!m) return finished(nextDue, moreDue, almost);
     showMoon({
       pass: { at: idx, total: missed.length }, say: m.say,
       tag: "Once more", ask: "Do you know it now?",
       mid: () => ja(m.ask) === "ja" ? orbWord(m.ask) : el("div", { class: "orb-meaning" }, m.ask),
       rows: () => [["The answer", [el("span", { lang: ja(m.answer) === "ja" ? "ja" : null }, m.answer), m.say ? speakButton(m.say) : ""], ja(m.answer) === "ja" && [...m.answer].length < 9 ? "big" : "mean"]],
-      next: () => goOver(idx + 1, nextDue, moreDue),
+      next: () => goOver(idx + 1, nextDue, moreDue, almost),
     }, 0);
   }
 

@@ -62,6 +62,11 @@ function kanaRows(group, cols) {
 }
 
 const kanaPercent = item => item.reviews ? Math.round(item.right / item.reviews * 100) : null;
+// What takes a kana to its next stage (srs.status and srs.rights_to_known on the server).
+const nextStage = item => item.status === "learning"
+  ? item.to_known === 1 ? "One more right answer makes it Known." : "Two right answers in a row make it Known."
+  : item.status === "known" ? "It becomes Mastered once it's right three times in a row and should last three weeks or more."
+  : item.status === "mastered" ? "It rarely comes back now. A miss takes it back to Learning." : "";
 // The kana you keep missing: answered at least twice, under 85% right.
 const isWeakKana = item => item.reviews >= 2 && item.right / item.reviews < .85;
 
@@ -134,6 +139,7 @@ async function renderKanaChart(script) {
         : item.reviews
           ? `Answered ${item.reviews} time${item.reviews === 1 ? "" : "s"}, ${pct}% right · ${whenDue(item.due)}`
           : `In your reviews · ${whenDue(item.due)}`),
+      item.status === "locked" ? "" : el("p", { class: "note" }, nextStage(item)),
       writing,
       examples,
       el("div", { class: "btn-row" },
@@ -223,7 +229,8 @@ async function renderKanaChart(script) {
         ? `${count("known") + count("mastered")} of ${all.length} known · ${due ? `${due} due now` : "nothing due right now"}`
         : `${all.length} kana`)),
     el("div", { class: "kana-blocks" }, blocks),
-    el("p", { class: "muted kana-chart-note" }, "Choose any kana to hear it and see its strokes and words, or a row's first kana for the set."));
+    el("p", { class: "muted kana-chart-note" }, "Choose any kana to hear it and see its strokes and words, or a row's first kana for the set. " +
+      "Your answers in reviews move a kana on: Learning, then Known, then Mastered. A miss takes it back to Learning."));
   // "or pick another row": to the chart, on the first set's button
   function pickRow() {
     chart.scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "start" });

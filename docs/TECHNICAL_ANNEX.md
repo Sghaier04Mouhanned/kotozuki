@@ -8,7 +8,7 @@
 | | |
 |---|---|
 | **Technologies** | Python 3.11+ · FastAPI 0.165 · Uvicorn 0.54 · SQLite · vanilla JavaScript single-page application · FSRS 6.3 · fugashi + UniDic · faster-whisper 1.2 · VOICEVOX engine · Google Gemini API / Ollama |
-| **Document version** | 1.66 |
+| **Document version** | 1.67 |
 | **Document date** | 30 December 2026 (first issue 4 December 2026) |
 | **Code baseline** | branch `main`, commit `fe2fb26` ("Installable app…"), checked against the code before launch (v1.22), with Sensei's whiteboard since (format v1.23, player v1.24, Plus gate, sample boards and saved boards v1.25), and Sensei's quality measured (v1.26 to v1.28); first issue written from commit `c87b96b` |
 | **Repository** | `github.com/Sghaier04Mouhanned/kotozuki` (public from launch; AGPL-3.0) |
@@ -87,6 +87,7 @@
 | 1.64 | 2026-12-25 | Project maintainer | Every page checked in daylight for the contrast of its text against what is behind it (Article 3.8, *Daylight contrast (v1.64)*): *Learning* and *Mastered* written in deeper colours of their own on paper, a darker seal red for mistakes, a darker gold for the legal drafts' gaps, a white tick on a finished lesson step, the romaji on a coloured kana or kanji square less faded, and the kana rows further on no longer faded (an empty square tells them apart). |
 | 1.65 | 2026-12-25 | Project maintainer | The public kanji, word and grammar pages drawn like the app's own (Article 3.8, *Public pages (v1.65)*): a kanji or word large at the top with its meaning and a button into the app, cards on a main column (readings, stroke order, meanings, example sentences, a lesson's points) beside a side column (its facts, its kanji, the words of a lesson, studying it in Kotozuki, the neighbours), in the app's fonts, served by the app (`static/fonts/pages-fonts.css`); the addresses, titles, descriptions and what search engines read are unchanged. |
 | 1.66 | 2026-12-30 | Project maintainer | The review session redesigned and animated again (Article 3.8, *Review session: Moonrise (v1.66)*): a night sky over hills, each card a dark moon that its answer fills with light, the cards known flying up to an arc of small moons as full as their grades, the missed ones sinking behind the hills; the four grades as moons on a line with the day each brings the card back; a kanji written on the moon itself; an end screen with an ensō, the missed cards and when each card comes back. *Say answers aloud* now holds for every kind of card. |
+| 1.67 | 2026-12-30 | Project maintainer | How a card goes through its stages put right (Article 4.2, *Stages (v1.67)*): a right but slow kana moves on while it is being learned, no card passes from *Learning* straight to *Mastered*, and a review session can end with another round of the kana one right answer from *Known*; the chart says what takes each kana further. |
 
 **Scope.** This annex describes the system as it exists in the repository at the code baseline above. Every statement about behaviour was checked against the source; file paths and function names are given so that each claim can be verified. Figures such as table counts, route counts and content counts were extracted from the running code, not estimated.
 
@@ -557,8 +558,8 @@ Two environments: the maintainer's PC, for development and as the local edition'
 | `dictionary.py` (171) | sqlite3 | JMdict index build and lookup | `data/dict/jmdict.db` | One read-only connection per thread (v1.20) |
 | `kanji.py` / `kanji_meanings.py` (231 / 850) | JSON index | KANJIDIC2 + KanjiVG index; learner-first meanings | `data/dict`, `data/kanjivg` | Cached index |
 | `words.py` / `words_api.py` (267 / 118) | TSV | JLPT word lists and example sentences | `jlpt_words.tsv`, lessons, listening, reading | Cached lists |
-| `srs.py` (83) | fsrs 6.3 | FSRS wrapper: new card, rating, review, row mapping, review order (likeliest remembered first), undo | fsrs | Stateless |
-| `kana.py` / `kana_api.py` (117 / 260) | — | Kana tables, unlock order, reviews, stats | `srs` | Learner DB |
+| `srs.py` (122) | fsrs 6.3 | FSRS wrapper: new card, rating, review, row mapping, review order (likeliest remembered first), undo | fsrs | Stateless |
+| `kana.py` / `kana_api.py` (117 / 281) | — | Kana tables, unlock order, reviews, stats | `srs` | Learner DB |
 | `lessons.py` / `lessons_api.py` (3,972 / 102) | Python data | 150 lessons; progress, practice chats, completion | `furigana`, `deck_api` | Learner DB |
 | `deck_api.py` (541) | — | Dictionary lookup, saved words, mistakes (edit, pause, start again), word, mistake and sentence reviews (all, one kind or one level), recall and sentence cards started, undo of any review | `dictionary`, `srs`, `words` | Learner DB |
 | `kanji_api.py` (231) | — | Kanji lists, reviews, handwriting grades, learning | `kanji`, `srs` | Learner DB |
@@ -683,8 +684,8 @@ Listening items by type: task 39, point 42, summary 22, quick response 38, utter
 | `app/static/js/base.js` | 621 | Part 1 of 13: helpers (`el`, `api`, `prefs`, icons, `pageHead`, `waitText`), motion (`anim`, `rise`, `unfold`, `foldAway`, `stamp`, `hanamaruOn`…), speech and the microphone |
 | `app/static/js/shell.js` | 205 | Part 2 of 13: routing helpers, sections and their menus, the night and daylight switch |
 | `app/static/js/home.js` | 667 | Part 3 of 13: the home page, progress, today's plan, questions for Sensei, the local app's Account & data page (backups), the progress dashboard |
-| `app/static/js/kana.js` | 481 | Part 4 of 13: learning kana and the kana chart |
-| `app/static/js/review.js` | 1,159 | Part 5 of 13: the Practice page and the review session (Moonrise, v1.66) |
+| `app/static/js/kana.js` | 488 | Part 4 of 13: learning kana and the kana chart |
+| `app/static/js/review.js` | 1,172 | Part 5 of 13: the Practice page and the review session (Moonrise, v1.66) |
 | `app/static/js/practice.js` | 2,014 | Part 6 of 13: practice, lessons, Read & listen (reading and listening), retried questions, stories, pitch shadowing |
 | `app/static/js/words.js` | 898 | Part 7 of 13: the JLPT word lists and kanji |
 | `app/static/js/tests.js` | 1,021 | Part 8 of 13: mock tests, and the quiz with its ready-made choices |
@@ -809,7 +810,9 @@ The Review page asks what to review (*Review*, kept in the browser as `review.wh
 
 They start on their own, as recall cards do (`add_sentence_cards`, with recall cards in `start_new_cards`, called by the Review tab, the home page and today's plan): the finished lessons' sentences in lesson order, at most `SENTENCES_PER_DAY = 5` sentences a day (each a listening card, and a grammar card when it has a part to leave out), none while more than 30 cards are due. Each sentence is copied into `sentences` when it starts, so its cards stay as they were learned if a lesson is rewritten. They are reviewed, ordered, paused, started again and undone like the other cards (a sentence's two cards together, as a word's); the Review page can review them alone (*Sentences*, `only=sentences`), and the Notebook lists them (*Sentences*, `GET /api/sentences`).
 
-For progress displays, `srs.status()` buckets cards as **learning** (not yet in FSRS `Review` state), **known** (`Review`, stability < 21 days) or **mastered** (stability ≥ 21 days).
+For progress displays, `srs.status()` buckets cards as **learning** (not yet in FSRS `Review` state), **known** (`Review`, stability < 21 days) or **mastered** (stability ≥ 21 days and right at least three times in a row).
+
+**Stages (v1.67).** Three things kept a kana from going through its stages in turn. A right answer slower than `SLOW_ANSWER_MS` was rated `Hard`, and FSRS keeps a card rated `Hard` on the same learning step, so a kana always answered slowly stayed *Learning* however often it was right: `srs.rating_for` now rates a slow answer `Hard` only once the card is in `Review`, and `Good` before. A card first answered on time and then days late got a stability above 21 days from its second right answer, and went from *Learning* straight to *Mastered*: `srs.status` also asks for `MASTERED_STREAK = 3` right answers in a row, counted from the reviews by `srs.streak_sql` (indexed by card), for every kind of card; schedules don't change. And a new kana needs a second right answer ten minutes after the first, which nothing said: `GET /api/kana/review` now counts them (`almost_known`: not in `Review`, due within 20 minutes, one right answer away by `srs.rights_to_known`), the end of a session offers *One more round* of them at once (`soon=1`), and a kana's card on the chart says what its next stage takes (`to_known`).
 
 *Figure 6 — Review card lifecycle (FSRS states and the app's display buckets).*
 
@@ -824,7 +827,8 @@ stateDiagram-v2
   Relearning --> Relearning: Again / Hard
   note right of Review
     display bucket: known (stability < 21 d)
-    or mastered (stability >= 21 d)
+    or mastered (stability >= 21 d,
+    right 3 times in a row)
   end note
 ```
 
@@ -1583,7 +1587,7 @@ The following tables list all 127 API routes, grouped by domain. "Website" gives
 | GET | `/api/kana/groups?script=hiragana` | `get_groups` | Groups with per-kana status (and for kana in the reviews: `reviews`, `right`, `missed_week` (v1.58), `due`) and the suggested next group | Session |
 | POST | `/api/kana/unlock` | `unlock` | Add a group to the reviews, any group in any order `{script, group}` | Session |
 | GET | `/api/kana/examples?script=&kana=[&limit=3]` | `get_examples` | JLPT words with this kana, lowest level first (start of the word first; a lone き skips きょ); hiragana matched in readings, katakana in written loanwords | Session |
-| GET | `/api/kana/review?limit=50` | `get_review` | Due kana, the likeliest to be remembered first | Session |
+| GET | `/api/kana/review?limit=50&soon=0` | `get_review` | Due kana, the likeliest to be remembered first; `soon=1`: those one right answer from known | Session |
 | POST | `/api/kana/review` | `post_review` | Answer a kana card `{card_id, answer, elapsed_ms}` | Session |
 | GET | `/api/kana/stats` | `get_stats` | Per-script counts, due counts (now and in the next 24 hours), streak and the longest one (`streak_best`), today's accuracy | Session |
 | GET | `/api/kana/strokes?text=[&kanji=1]` | `get_strokes` | Stroke paths (KanjiVG, 109×109) for each kana in `text`, and each kanji with `kanji=1` (the whiteboard writes its lines stroke by stroke) (at most 300 characters; other characters ignored); empty without KanjiVG | Session |
@@ -2253,9 +2257,9 @@ Daily backups keep the newest 14 and pre-restore copies the newest 5 (`backup_ap
 
 Quality assurance has three layers: automated API tests for the two editions, content self-checks built into the content modules, and manual verification in a browser.
 
-**Automated tests.** 34 test files under `tests/` (353 tests, all passing at v1.66), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
+**Automated tests.** 35 test files under `tests/` (359 tests, all passing at v1.67), using only the standard library (`unittest`, `unittest.mock`) and FastAPI's `TestClient` (HTTPX), so no test dependency needs installing; `tests/test_page.py` also runs Node.js when it is there. Run with `python -m unittest`. `tests/support.py` points `TUTOR_DATA_DIR` and `TUTOR_DB_PATH` at a temporary directory before the app is imported, so tests never touch `data/`, and the lifespan doesn't run (no VOICEVOX, no backup task). Website tests patch `config.CLOUD` to `True` and create learners and sessions directly through `app/accounts.py`; AI providers, Polar and Resend are replaced by stand-ins (`httpx.MockTransport`), so nothing leaves the computer. GitHub Actions runs the suite on every push (Article 15).
 
-*Table 48 — Automated tests (353 in 34 files, all passing at v1.66).*
+*Table 48 — Automated tests (359 in 35 files, all passing at v1.67).*
 
 | File | Tests | Verifies |
 |---|---|---|
@@ -2270,6 +2274,7 @@ Quality assurance has three layers: automated API tests for the two editions, co
 | `tests/test_billing.py` | 17 | Polar checkout, signed webhooks, subscriptions, the customer portal, revocation on deletion |
 | `tests/test_audio.py` | 8 | Pre-recorded audio: fixed content plays without the voice engine, voices per role, MP3s intact |
 | `tests/test_speech.py` | 9 | Speech recognition per edition: the browser and Gemini on the website, Whisper locally; silence and long recordings |
+| `tests/test_stages.py` | 6 | A kana's stages in turn: slow answers, late reviews, a miss, another round, undo |
 | `tests/test_welcome.py` | 4 | Landing page data: public, with the plans and prices the app enforces |
 | `tests/test_legal.py` | 8 | Privacy policy and terms: public, and the facts they state match the code (retention, adults only, where voices and messages go) |
 | `tests/test_health.py` | 6 | `/api/health`: database, disk, voice engine, answers cached |
@@ -2574,7 +2579,9 @@ Environment variables are listed in Table 6. The following constants in code con
 | `PRICES` | Plus US$9 a month, US$90 a year | `membership.py` | Shown on the landing page and the upgrade card |
 | `LINK_MINUTES` / `LINKS_PER_HOUR` | 15 / 5 | `accounts.py` | Sign-in link lifetime and per-address limit |
 | `desired_retention` | 0.9 | `srs.py` | FSRS target recall |
-| `SLOW_ANSWER_MS` | 6,000 | `srs.py` | Kana answers slower than this rate `Hard` |
+| `SLOW_ANSWER_MS` | 6,000 | `srs.py` | Known kana answered slower than this rate `Hard` |
+| `MASTERED_DAYS`, `MASTERED_STREAK` | 21, 3 | `srs.py` | A card is *mastered* from this stability, after this many right answers in a row |
+| `SOON` | 1,200 s | `kana_api.py` | How far ahead *One more round* looks for kana being learned |
 | `REVIEW_GAP` | 12 h | `kanji_api.py` | Minimum gap before a drawing re-grades a kanji not yet due |
 | `NEW_WORDS` / `RETRIES` / `REVIEW_SECONDS` | 10 / 5 / 10 s | `plan_api.py` | Daily plan targets and estimates |
 | `MIN_KNOWN` / `NEW_WORDS` / `MAX_REWRITES` / `MAX_LISTED` / `MAX_OTHER` | 25 / 3 / 2 / 900 / 0.05 | `story.py` | Story unlock and verification |
@@ -2631,7 +2638,7 @@ Environment variables are listed in Table 6. The following constants in code con
 │   ├── pages.py                        public kanji, word and grammar pages, sitemap, robots.txt
 │   ├── health_api.py                   /api/health
 │   └── static/            index.html, js/ (the script, 13 parts), style.css, pages.css, logo.svg, manifest.webmanifest, sw.js, offline.html, icons/
-├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_pages.py, test_install.py, test_annex.py, test_board.py, test_page.py, test_practice.py, test_kana_writing.py, test_corrections.py, test_talk.py; support.py; boards.json (python -m unittest)
+├── tests/                 test_editions.py, test_security.py, test_auth.py, test_account.py, test_profile.py, test_limits.py, test_usage.py, test_membership.py, test_audio.py, test_speech.py, test_stages.py, test_welcome.py, test_legal.py, test_health.py, test_offsite.py, test_mailer.py, test_logs.py, test_billing.py, test_pages.py, test_install.py, test_annex.py, test_board.py, test_page.py, test_practice.py, test_kana_writing.py, test_corrections.py, test_talk.py; support.py; boards.json (python -m unittest)
 ├── docs/                  this annex, its diagrams and build tools
 ├── data/                  runtime data (git-ignored), see Table 7
 ├── requirements.txt, run.bat, .env.example

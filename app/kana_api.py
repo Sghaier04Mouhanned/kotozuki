@@ -33,11 +33,11 @@ def _start_of_today() -> float:
 def get_groups(script: str = "hiragana"):
     """Every group with its kana and how far along you are with each one: its status, and for
     kana in your reviews how many times you answered it, how many were right, how many it was
-    missed in the last seven days and when it's due. next_group is the first set not learned yet, the suggested next one (any set can be learned)."""
+    missed in the last seven days, when it's due and how many right answers it is from being known. next_group is the first set not learned yet, the suggested next one (any set can be learned)."""
     _check_script(script)
     with connect() as conn:
         rows = conn.execute(
-            """SELECT c.kana, c.state, c.stability, c.due_ts,
+            f"""SELECT c.kana, c.state, c.stability, c.due_ts, c.fsrs, {srs.streak_sql("kana")},
                       COUNT(r.id) AS reviews, COALESCE(SUM(r.correct), 0) AS right,
                       COALESCE(SUM(r.correct = 0 AND r.reviewed_at >= ?), 0) AS missed_week
                FROM kana_cards c LEFT JOIN kana_reviews r ON r.card_id = c.id
@@ -50,10 +50,10 @@ def get_groups(script: str = "hiragana"):
     for g in groups:
         for item in g["items"]:
             card = cards.get(item["kana"])
-            item["status"] = srs.status(card["state"], card["stability"]) if card else "locked"
+            item["status"] = srs.status(card["state"], card["stability"], card["streak"]) if card else "locked"
             if card:
                 item.update(reviews=card["reviews"], right=card["right"], due=card["due_ts"],
-                            missed_week=card["missed_week"])
+                            missed_week=card["missed_week"], to_known=srs.rights_to_known(card["fsrs"]))
         g["unlocked"] = any(i["status"] != "locked" for i in g["items"])
         if not g["unlocked"] and next_group is None:
             next_group = g["id"]
@@ -110,12 +110,20 @@ def get_examples(script: str, kana_text: str = Query(alias="kana", max_length=2)
                        "level": w["level"]} for w in found[:limit]]}
 
 
+SOON = 20 * 60  # seconds: longer than the ten minutes a kana being learned waits
+
+
 @router.get("/review")
-def get_review(limit: int = 50):
-    """Cards due now (both scripts), the likeliest to be remembered first."""
+def get_review(limit: int = 50, soon: bool = False):
+    """Cards due now (both scripts), the likeliest to be remembered first. almost_known counts the
+    kana due within minutes that one more right answer makes known; soon=1 gives those instead, for
+    another round without the wait."""
     now = time.time()
     with connect() as conn:
-        rows = srs.most_remembered_first(conn.execute(
+        almost = [r for r in conn.execute(
+            "SELECT id, script, kana, fsrs FROM kana_cards WHERE state != ? AND due_ts > ? AND due_ts <= ? ORDER BY due_ts, id",
+            (int(srs.State.Review), now, now + SOON)) if srs.rights_to_known(r["fsrs"]) == 1]
+        rows = almost[:limit] if soon else srs.most_remembered_first(conn.execute(
             "SELECT id, script, kana, fsrs FROM kana_cards WHERE due_ts <= ?", (now,)).fetchall(), limit)
         due_count = conn.execute(
             "SELECT COUNT(*) FROM kana_cards WHERE due_ts <= ?", (now,)
@@ -129,7 +137,7 @@ def get_review(limit: int = 50):
     for r in rows:
         item = lookups[r["script"]][r["kana"]]
         cards.append({"id": r["id"], "script": r["script"], **item})
-    return {"cards": cards, "due_count": due_count, "next_due": next_due}
+    return {"cards": cards, "due_count": due_count, "next_due": next_due, "almost_known": len(almost)}
 
 
 class ReviewAnswer(BaseModel):
@@ -149,7 +157,7 @@ def post_review(ans: ReviewAnswer):
 
         item = kana.lookup(row["script"])[row["kana"]]
         correct = kana.is_correct(item["romaji"], ans.answer)
-        rating = srs.rating_for(correct, ans.elapsed_ms)
+        rating = srs.rating_for(correct, ans.elapsed_ms, row["state"])
         card = srs.review(row["fsrs"], rating, ans.elapsed_ms)
         new = srs.to_row(card)
 
@@ -193,11 +201,11 @@ def get_stats():
         per_script = {}
         for script in kana.SCRIPTS:
             rows = conn.execute(
-                "SELECT state, stability FROM kana_cards WHERE script = ?", (script,)
+                f"SELECT state, stability, {srs.streak_sql('kana')} FROM kana_cards c WHERE script = ?", (script,)
             ).fetchall()
             counts = {"learning": 0, "known": 0, "mastered": 0}
             for r in rows:
-                counts[srs.status(r["state"], r["stability"])] += 1
+                counts[srs.status(r["state"], r["stability"], r["streak"])] += 1
             total = sum(len(g["items"]) for g in kana.groups(script))
             per_script[script] = {**counts, "unlocked": len(rows), "total": total}
 

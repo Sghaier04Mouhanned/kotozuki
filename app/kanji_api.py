@@ -28,8 +28,8 @@ def _ordered(group: str) -> list[dict]:
 
 
 def _statuses(conn) -> dict[str, str]:
-    return {r["kanji"]: srs.status(r["state"], r["stability"])
-            for r in conn.execute("SELECT kanji, state, stability FROM kanji_cards")}
+    return {r["kanji"]: srs.status(r["state"], r["stability"], r["streak"])
+            for r in conn.execute(f"SELECT kanji, state, stability, {srs.streak_sql('kanji')} FROM kanji_cards c")}
 
 
 def _require_data() -> None:

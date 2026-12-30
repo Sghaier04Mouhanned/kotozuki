@@ -16,7 +16,7 @@ def statuses(conn) -> dict[str, str]:
     """List word id -> review status, for every saved word that stands for a list
     word (lessons save 行きます, which is the list's 行く)."""
     rows = conn.execute(
-        """SELECT v.word, v.reading, v.entry_id, c.state, c.stability FROM vocab v
+        f"""SELECT v.word, v.reading, v.entry_id, c.state, c.stability, {srs.streak_sql("deck")} FROM vocab v
            LEFT JOIN deck_cards c ON c.kind = 'vocab' AND c.ref_id = v.id""").fetchall()
     rank = {"learning": 1, "known": 2, "mastered": 3}
     out: dict[str, str] = {}
@@ -24,7 +24,7 @@ def statuses(conn) -> dict[str, str]:
         w = words.match(r["word"], r["reading"], r["entry_id"])
         if w is None:
             continue
-        status = srs.status(r["state"], r["stability"]) if r["state"] is not None else "learning"
+        status = srs.status(r["state"], r["stability"], r["streak"]) if r["state"] is not None else "learning"
         if rank[status] > rank.get(out.get(w["id"]), 0):
             out[w["id"]] = status
     return out

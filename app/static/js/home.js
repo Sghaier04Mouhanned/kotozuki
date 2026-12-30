@@ -267,7 +267,7 @@ async function renderProgressPage() {
       el("div", { class: "progress-moons", role: "group", "aria-label": "Show a level's building blocks" }, moons),
       el("div", { class: "progress-pace" }, el("b", {}, `On the way to ${current}`), el("p", { class: "muted" }, paceLine(data, current)))),
     el("section", { class: "progress-card", "aria-labelledby": "progress-blocks-h" },
-      el("div", { class: "progress-card-head" }, blocksHead, el("span", { class: "muted" }, "mastered = remembered three weeks or more")),
+      el("div", { class: "progress-card-head" }, blocksHead, el("span", { class: "muted" }, "mastered = expected to last three weeks or more")),
       blocksBox,
       el("div", { class: "legend" }, [["learning", "Learning"], ["known", "Known"], ["mastered", "Mastered"], ["done", "Done"]]
         .map(([cls, name]) => el("span", {}, el("i", { class: `dot ${cls}` }), name))),

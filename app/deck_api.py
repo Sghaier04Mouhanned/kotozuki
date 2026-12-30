@@ -90,11 +90,11 @@ def save_word(body: SaveWord):
 def list_vocab():
     with connect() as conn:
         rows = conn.execute(
-            """SELECT v.*, c.id AS card_id, c.state, c.stability, c.due_ts, c.suspended FROM vocab v
+            f"""SELECT v.*, c.id AS card_id, c.state, c.stability, c.due_ts, c.suspended, {srs.streak_sql("deck")} FROM vocab v
                LEFT JOIN deck_cards c ON c.kind = 'vocab' AND c.ref_id = v.id
                ORDER BY v.created_at DESC"""
         ).fetchall()
-    return {"words": [{**dict(r), "suspended": bool(r["suspended"]), "status": srs.status(r["state"], r["stability"])}
+    return {"words": [{**dict(r), "suspended": bool(r["suspended"]), "status": srs.status(r["state"], r["stability"], r["streak"])}
                       for r in rows]}
 
 
@@ -104,14 +104,14 @@ def vocab_detail(vocab_id: int):
     went (both its cards: the meaning and, once known, the word from its meaning)."""
     with connect() as conn:
         row = conn.execute(
-            """SELECT v.*, c.id AS card_id, c.state, c.stability, c.due_ts, c.suspended FROM vocab v
+            f"""SELECT v.*, c.id AS card_id, c.state, c.stability, c.due_ts, c.suspended, {srs.streak_sql("deck")} FROM vocab v
                LEFT JOIN deck_cards c ON c.kind = 'vocab' AND c.ref_id = v.id WHERE v.id = ?""", (vocab_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "word not found")
         reviews, right = conn.execute(
             """SELECT COUNT(*), COALESCE(SUM(r.rating > 1), 0) FROM deck_reviews r JOIN deck_cards c ON c.id = r.card_id
                WHERE c.kind IN ('vocab', 'recall') AND c.ref_id = ?""", (vocab_id,)).fetchone()
-    return {**dict(row), "suspended": bool(row["suspended"]), "status": srs.status(row["state"], row["stability"]),
+    return {**dict(row), "suspended": bool(row["suspended"]), "status": srs.status(row["state"], row["stability"], row["streak"]),
             **_word_context(row["word"], row["reading"], row["entry_id"]),
             "kanji": [ch for ch in row["word"] if _has_kanji(ch)], "reviews": reviews, "right": right}
 
@@ -174,11 +174,11 @@ def save_mistakes(conn, chat_id: int, mistakes: list[dict], message_id: int | No
 def list_mistakes():
     with connect() as conn:
         rows = conn.execute(
-            """SELECT m.*, c.id AS card_id, c.state, c.stability, c.suspended FROM mistakes m
+            f"""SELECT m.*, c.id AS card_id, c.state, c.stability, c.suspended, {srs.streak_sql("deck")} FROM mistakes m
                LEFT JOIN deck_cards c ON c.kind = 'mistake' AND c.ref_id = m.id
                ORDER BY m.created_at DESC"""
         ).fetchall()
-    return {"mistakes": [{**dict(r), "suspended": bool(r["suspended"]), "status": srs.status(r["state"], r["stability"])}
+    return {"mistakes": [{**dict(r), "suspended": bool(r["suspended"]), "status": srs.status(r["state"], r["stability"], r["streak"])}
                          for r in rows]}
 
 
@@ -549,7 +549,7 @@ def list_sentences():
     """The sentences in the reviews (from finished lessons), newest first, for the Notebook."""
     with connect() as conn:
         rows = conn.execute(
-            """SELECT s.*, c.id AS card_id, c.state, c.stability, c.suspended FROM sentences s
+            f"""SELECT s.*, c.id AS card_id, c.state, c.stability, c.suspended, {srs.streak_sql("deck")} FROM sentences s
                JOIN deck_cards c ON c.kind = 'listen' AND c.ref_id = s.id
                ORDER BY s.created_at DESC, s.id DESC""").fetchall()
     out = []
@@ -557,5 +557,5 @@ def list_sentences():
         lesson = lessons.get(r["lesson_id"])
         out.append({"id": r["id"], "card_id": r["card_id"], "jp": r["jp"], "romaji": r["romaji"], "en": r["en"],
                     "lesson": lesson and f"{lessons.label(lesson)}: {lesson['title']}",
-                    "suspended": bool(r["suspended"]), "status": srs.status(r["state"], r["stability"])})
+                    "suspended": bool(r["suspended"]), "status": srs.status(r["state"], r["stability"], r["streak"])})
     return {"sentences": out}
