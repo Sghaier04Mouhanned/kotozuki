@@ -7,6 +7,7 @@ stuck because an answer was slow, and back to learning after a miss.
 import time
 import unittest
 from datetime import timedelta
+from unittest import mock
 
 from tests.support import isolate
 
@@ -15,7 +16,7 @@ _TMP, setUpModule, tearDownModule = isolate("stages")
 from fastapi.testclient import TestClient  # noqa: E402
 from fsrs import Card  # noqa: E402
 
-from app import db, srs  # noqa: E402
+from app import db, kanji, srs  # noqa: E402
 from app.main import app  # noqa: E402
 
 QUICK, SLOW = 1500, 9000
@@ -111,6 +112,44 @@ class Stages(unittest.TestCase):
             last = conn.execute("SELECT MAX(id) FROM kana_reviews").fetchone()[0]
         self.assertEqual(self.c.post("/api/review/undo", json={"kind": "kana", "review_id": last}).status_code, 200)
         self.assertEqual(self.item()["status"], "known")
+
+
+class KanjiStages(unittest.TestCase):
+    """The kanji lists: five learned at a time, each with its record (with a stand-in for the kanji
+    data, which isn't in the repository)."""
+
+    def setUp(self):
+        data = {ch: {"kanji": ch, "group": "N5", "lesson": None, "grade": 1, "freq": i, "strokes": 4, "meanings": [ch],
+                     "on": [], "kun": [], "examples": []} for i, ch in enumerate("日月火水木金土", 1)}
+        for name, value in (("available", lambda: True), ("all_kanji", lambda: data), ("get", data.get), ("strokes", lambda ch: ["M10,10 L90,90"])):
+            patcher = mock.patch.object(kanji, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        with db.connect() as conn:
+            conn.execute("DELETE FROM kanji_reviews")
+            conn.execute("DELETE FROM kanji_cards")
+        self.c = TestClient(app, base_url="http://127.0.0.1:8000")
+
+    def detail(self, ch: str) -> dict:
+        return self.c.get(f"/api/kanji/{ch}").json()
+
+    def test_the_next_five_are_the_first_ones_not_learned(self):
+        self.c.post("/api/kanji/火/learn", json={})
+        added = self.c.post("/api/kanji/learn-next", json={"group": "N5", "count": 5}).json()["added"]
+        self.assertEqual(added, ["日", "月", "水", "木", "金"])
+        listed = {k["kanji"]: k["status"] for k in self.c.get("/api/kanji").json()["groups"]["N5"]}
+        self.assertEqual([ch for ch, status in listed.items() if status == "locked"], ["土"])
+
+    def test_a_kanji_shows_its_record(self):
+        self.assertEqual(self.detail("日")["status"], "locked")
+        self.assertNotIn("due", self.detail("日"))
+        self.c.post("/api/kanji/日/learn", json={})
+        now = self.detail("日")
+        self.assertEqual((now["status"], now["reviews"], now["to_known"]), ("learning", 0, 2))
+        self.c.post("/api/kanji/日/written", json={"mistakes": 0, "hinted": False, "elapsed_ms": 4000})
+        now = self.detail("日")
+        self.assertEqual((now["status"], now["reviews"], now["right"], now["to_known"]), ("learning", 1, 1, 1))
+        self.assertGreater(now["due"], time.time())
 
 
 if __name__ == "__main__":

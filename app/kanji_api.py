@@ -209,11 +209,17 @@ def kanji_detail(ch: str):
     order = [x["kanji"] for x in _ordered(e["group"])]
     i = order.index(ch)
     with connect() as conn:
-        status = _statuses(conn).get(ch, "locked")
+        card = conn.execute(
+            f"""SELECT c.state, c.stability, c.due_ts, c.fsrs, {srs.streak_sql("kanji")},
+                       (SELECT COUNT(*) FROM kanji_reviews r WHERE r.card_id = c.id) AS reviews,
+                       (SELECT COUNT(*) FROM kanji_reviews r WHERE r.card_id = c.id AND r.rating > {int(Rating.Again)}) AS right
+                FROM kanji_cards c WHERE c.kanji = ?""", (ch,)).fetchone()
     lesson = lessons.get(e["lesson"]) if e["lesson"] else None
     return {
         **e,
-        "status": status,
+        "status": srs.status(card["state"], card["stability"], card["streak"]) if card else "locked",
+        **({"reviews": card["reviews"], "right": card["right"], "due": card["due_ts"],
+            "to_known": srs.rights_to_known(card["fsrs"])} if card else {}),
         "stroke_paths": kanji.strokes(ch),
         "examples": [{**x, "segments": furigana.annotate(x["word"])} for x in e["examples"]],
         "lesson_label": f"{lessons.label(lesson)}: {lesson['title']}" if lesson else None,

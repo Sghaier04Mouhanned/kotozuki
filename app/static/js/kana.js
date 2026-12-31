@@ -75,7 +75,8 @@ function lantern(kana, v = 0) {
   lanternLight();
   const chars = [...kana];
   // A combo is a kana and a small one: side by side, each in its own square.
-  const place = i => chars.length === 1 ? "translate(21.1 30.1) scale(.53)" : `translate(${11.5 + i * 36.5} 39) scale(.365)`;
+  const kanji = /^\p{Script=Han}$/u.test(kana);  // more strokes: a little larger, with a finer pen
+  const place = i => kanji ? "translate(17.3 26.8) scale(.6)" : chars.length === 1 ? "translate(21.1 30.1) scale(.53)" : `translate(${11.5 + i * 36.5} 39) scale(.365)`;
   const writing = () => strokes
     ? chars.map((c, i) => svg("g", { transform: place(i) }, strokes[c].map(d => svg("path", { d }))))
     : [svg("text", { x: 50, y: chars.length === 1 ? 75 : 69, "font-size": chars.length === 1 ? 51 : 35 }, kana)];
@@ -94,6 +95,8 @@ function lantern(kana, v = 0) {
   // True when every character's strokes are known.
   function draw(found) {
     strokes = chars.every(c => found?.[c]) ? found : null;
+    const most = strokes ? Math.max(...chars.map(c => strokes[c].length)) : 0;
+    node.style.setProperty("--pen", most <= 6 ? 6.2 : most <= 10 ? 5 : most <= 15 ? 4.2 : most <= 22 ? 3.5 : 2.8);
     dim.replaceChildren(...writing());
     ink.replaceChildren(...writing());
     return !!strokes;
@@ -142,6 +145,35 @@ function lantern(kana, v = 0) {
   return { node, light, set, flicker, draw, halo, chars, get strokes() { return strokes; }, get v() { return v; }, get kana() { return v > .45 ? ink : dim; } };
 }
 
+// The four stages of a kana or kanji as small lanterns, the one it's at marked.
+const stageSteps = (chars, stage) => el("ol", { class: "kana-stages", "aria-label": "Its stages" }, KANA_STAGES.map((st, i) =>
+  el("li", { class: i === stage ? "here" : "", "aria-current": i === stage ? "step" : null }, lantern(chars, i).node, i ? STATUS_NAME[st] : "Not yet")));
+
+const lightLegend = () => el("ul", { class: "lan-legend", "aria-label": "What the light means" }, KANA_STAGES.map((st, i) =>
+  el("li", {}, lantern("", i).node, i ? STATUS_NAME[st] : "Not yet")));
+
+// Whether a chart's side column is under or over it rather than beside it (small windows, phones).
+const chartStacked = side => side.offsetLeft === side.parentNode.querySelector(".lan-chart").offsetLeft;
+
+// The card just filled comes into view: beside the chart it's at the top of its column already.
+function showCard(card, side) {
+  if (chartStacked(side)) card.scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "start" });
+  else side.scrollTop = 0;
+}
+
+// A chart opened for the first time in a day: its lanterns are let down on their cords.
+function letDown(lines) {
+  if (!motionOK()) return;
+  [...lines].slice(0, 24).forEach((line, n) => line.querySelectorAll(".lan-cell").forEach((cell, i) =>
+    anim(cell, [{ opacity: 0, transform: "translateY(-16px)" }, { opacity: 1, transform: "none" }], { duration: 520, delay: n * 34 + i * 22 })));
+}
+
+// The lanterns that changed take their light one after another, about two seconds in all.
+function lightUp(changed, lampOf, stageOf) {
+  const step = Math.min(150, 1900 / Math.max(1, changed.length));
+  changed.forEach((item, n) => later(() => lampOf(item).light(stageOf(item)), motionOK() ? 350 + n * step : 0));
+}
+
 // The kana on a large lantern: played stroke by stroke, then written over with the pen, each stroke
 // checked as on the writing pads (judgeStroke).
 function lanternPen(lamp) {
@@ -169,13 +201,13 @@ function lanternPen(lamp) {
   async function play() {
     if (!lamp.strokes) return false;
     stop();
-    const mine = run, all = strokes();
+    const mine = run, all = strokes(), pace = Math.min(1, 9 / all.length);  // a long kanji isn't drawn all day
     all.forEach(s => { s.path.getAnimations().forEach(a => a.cancel()); hide(s.path); });
     await pause(420);
     for (const s of all) {
       if (mine !== run) return false;
-      await draw(s.path);
-      await pause(100);
+      await draw(s.path, (260 + s.path.getTotalLength() * 4.2) * pace);
+      await pause(100 * pace);
     }
     return mine === run;
   }
@@ -192,7 +224,7 @@ function lanternPen(lamp) {
       return ghost;
     });
     const dot = svg("circle", { class: "lan-start", r: lamp.chars.length === 1 ? 6 : 8 });
-    let at = 0, misses = 0, wrong = 0, trail = null, points = [];
+    let at = 0, misses = 0, wrong = 0, hinted = guide, startedAt = null, trail = null, points = [];
     const cue = () => {
       const s = all[at], helped = guide || misses >= 2;
       ghosts.forEach((g, i) => g.classList.toggle("off", !guide && !(helped && i === at)));
@@ -208,6 +240,7 @@ function lanternPen(lamp) {
     const down = e => {
       if (at >= all.length) return;
       e.preventDefault();
+      startedAt ??= performance.now();
       try { box.setPointerCapture(e.pointerId); } catch { /* keep drawing without capture */ }
       points = [spot(e)];
       trail?.remove();
@@ -227,18 +260,20 @@ function lanternPen(lamp) {
       anim(line, [{ opacity: 1 }, { opacity: 0 }], { duration: verdict.ok ? 200 : 480 }).finished.then(() => line.remove(), () => line.remove());
       if (!verdict.ok) {
         misses++; wrong++;
+        if (misses >= 2) hinted = true;
         cue();
         return say({ direction: `Right place, wrong direction: stroke ${n} starts from the other end.`,
           order: `That's a later stroke. Stroke ${n} comes first.`,
           shape: `Not quite. Check where stroke ${n} starts and how it moves.` }[verdict.why], "bad");
       }
       at++; misses = 0;
+      const elapsedMs = Math.round(performance.now() - startedAt);
       draw(s.path, 240);
       cue();
       if (at < all.length) return say(`✓ Stroke ${n}. Now stroke ${n + 1} of ${all.length}.`, "ok");
       say(wrong ? `✓ Written, with ${wrong} mistake${wrong === 1 ? "" : "s"}.` : "✓ Written, every stroke in order.", "ok");
       anim(lamp.halo, [{ opacity: lamp.halo.style.opacity }, { opacity: .5 }, { opacity: lamp.halo.style.opacity }], { duration: 760, easing: "ease-in-out" });
-      later(() => { if (mine === run) { stop(); onDone?.(); } }, 760);
+      later(() => { if (mine === run) { stop(); onDone?.({ mistakes: wrong, hinted, elapsedMs }); } }, 760);
     };
     const cancel = () => { trail?.remove(); trail = null; };
     const on = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: cancel };
@@ -364,9 +399,7 @@ async function renderKanaChart(script) {
     cell?.classList.add("chosen");
     if (groupId) body.querySelectorAll(`.lan-line[data-group="${groupId}"]`).forEach(r => r.classList.add("chosen"));
   };
-  const reveal = () => {
-    if (window.matchMedia("(max-width: 1100px)").matches) detail.scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "start" });
-  };
+  const reveal = () => showCard(detail, detail.parentNode);
 
   function showKana(item) {
     choose(cells.get(item.kana)?.cell);
@@ -383,9 +416,7 @@ async function renderKanaChart(script) {
           el("span", { class: "kd-romaji" }, item.romaji),
           el("span", { class: `kana-status ${item.status}` }, STATUS_NAME[item.status])),
         speakButton(item.kana)),
-      el("ol", { class: "kana-stages", "aria-label": "Its stages" }, KANA_STAGES.map((st, i) =>
-        el("li", { class: i === stage ? "here" : "", "aria-current": i === stage ? "step" : null },
-          lantern(item.kana, i).node, i ? STATUS_NAME[st] : "Not yet"))),
+      stageSteps(item.kana, stage),
       item.status === "locked" ? "" : el("p", { class: "kd-next" }, nextStage(item)),
       el("p", { class: "kd-record" }, item.status === "locked"
         ? `Not in your reviews yet. It's in the set “${item.group.label}”.`
@@ -458,6 +489,7 @@ async function renderKanaChart(script) {
   // Which lanterns light up now: all of them the first time today, then only what has changed.
   const key = `kana.lanterns.${script}`, today = new Date().toDateString();
   const stages = Object.fromEntries(all.map(i => [i.kana, kanaStage(i)]));
+  const fresh = prefs.get(key, null)?.day !== today;
   const from = lanternStart(prefs.get(key, null), stages, today);
   prefs.set(key, { day: today, stages });
 
@@ -495,8 +527,7 @@ async function renderKanaChart(script) {
     el("div", { class: "lan-top" },
       el("p", {}, el("b", {}, `${learned.length} of ${all.length}`), " lit · ", el("b", {}, count("known") + count("mastered")), " known · ",
         due ? `${due} due now` : "nothing due right now"),
-      el("ul", { class: "lan-legend", "aria-label": "What the light means" }, KANA_STAGES.map((st, i) =>
-        el("li", {}, lantern("", i).node, i ? STATUS_NAME[st] : "Not yet")))),
+      lightLegend()),
     blocks,
     el("p", { class: "lan-note" }, "Choose any kana to hear it, write it and see words with it, or the first kana of a row for the set. " +
       "Your answers in reviews make a lantern brighter: Learning, then Known, then Mastered. A miss takes it back to an ember."));
@@ -529,32 +560,31 @@ async function renderKanaChart(script) {
 
   body.replaceChildren(lanternScene("chart", .12 + lit * .8, el("div", { class: "kana-layout" }, chart,
     el("div", { class: "kana-side" }, detail, trickyCard, writingCard))));
-  const changed = all.filter(i => from[i.kana] !== stages[i.kana]);
-  const step = Math.min(150, 1900 / Math.max(1, changed.length));  // the whole chart takes about two seconds
-  changed.forEach((i, n) => later(() => cells.get(i.kana).lamp.light(stages[i.kana]), motionOK() ? 350 + n * step : 0));
+  if (fresh) letDown(chart.querySelectorAll(".lan-line[data-group]"));
+  lightUp(all.filter(i => from[i.kana] !== stages[i.kana]), i => cells.get(i.kana).lamp, kanaStage);
   if (next) showSet(next, true);
   else detail.replaceChildren(el("p", { class: "muted" }, "You've learned every set. Choose any kana or set to see how it's going."));
 }
 
-// Under the large lantern: its strokes again, or writing them, over a guide or from memory.
-function kanaWriting(pen, lamp) {
+// Under the large lantern: its strokes again, or writing them, over a guide or from memory (kept in
+// `pref`). onWritten(result, say) hears how it went.
+function kanaWriting(pen, lamp, { pref = "write.kanaMode", onWritten } = {}) {
   const status = el("p", { class: "kana-say", role: "status" });
   const say = (text, kind = "") => { status.textContent = text; status.className = `kana-say ${kind}`; };
   const n = lamp.chars.map(c => lamp.strokes[c].length);
   const rest = () => { modes.hidden = true; say(`${n.join(" + ")} stroke${n.length === 1 && n[0] === 1 ? "" : "s"}`); };
   const start = mode => {
-    prefs.set("write.kanaMode", mode);
+    prefs.set(pref, mode);
     modes.hidden = false;
     modes.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
-    const over = () => { modes.hidden = true; };
-    pen.write({ guide: mode === "trace", say, onDone: over });
+    pen.write({ guide: mode === "trace", say, onDone: result => { modes.hidden = true; onWritten?.({ mode, ...result }, say); } });
   };
   const modes = el("div", { class: "segmented", hidden: true, role: "group", "aria-label": "How to write it" }, [["trace", "Trace"], ["memory", "From memory"]].map(([mode, label]) =>
     el("button", { type: "button", "data-mode": mode, onclick: () => start(mode) }, label)));
   rest();
   return [status, modes, el("div", { class: "btn-row" },
     el("button", { class: "btn btn-ghost", type: "button", onclick: () => { rest(); pen.play(); } }, icon("replay"), "Watch it"),
-    el("button", { class: "btn btn-ghost", type: "button", onclick: () => start(prefs.get("write.kanaMode", "trace")) }, icon("pen"), "Write it"))];
+    el("button", { class: "btn btn-ghost", type: "button", onclick: () => start(prefs.get(pref, "trace")) }, icon("pen"), "Write it"))];
 }
 
 /* ---------- learning a set: each kana written on its lantern, then every lantern lit ---------- */
