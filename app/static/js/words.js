@@ -528,6 +528,69 @@ async function recordWriting(ch, mistakes, { hinted, elapsedMs }, onSaved = null
   }
 }
 
+// A meaning without the notes that give a kanji away: "depression (憂鬱)" is asked as "depression".
+const plainMeaning = meaning => meaning.replace(/\s*\([^)]*[\p{Script=Han}ぁ-ヿ][^)]*\)/gu, "").trim() || meaning;
+
+// Four meanings to choose from, the right one among them: the lesson's other kanji first, then others
+// of the list, never one that also means `k`.
+function meaningChoices(k, lesson, list) {
+  const own = new Set(k.meanings.map(m => plainMeaning(m).toLowerCase()));
+  const others = [...new Set([...shuffle(lesson.filter(x => x.kanji !== k.kanji).map(x => x.meanings[0])), ...shuffle(list.map(x => x.meaning))]
+    .map(plainMeaning))].filter(m => m && !own.has(m.toLowerCase()));
+  return shuffle([plainMeaning(k.meanings[0]), ...others.slice(0, 3)]);
+}
+
+// #kanji/learn: the next five kanji of the list on their lanterns, one at a time, then the quick
+// check; #kanji/check goes straight to it.
+async function renderKanjiLesson(body, step) {
+  const group = prefs.get("kanji.group", "N5");
+  const list = (await api.get("/api/kanji")).groups[group] || [];
+  const five = list.filter(k => k.status === "locked").slice(0, 5);
+  if (!five.length) { location.replace("#kanji"); return; }
+  const details = await Promise.all(five.map(k => api.get(`/api/kanji/${encodeURIComponent(k.kanji)}`)));
+  const heard = k => k.examples[0]?.word || k.on[0] || k.kun[0]?.replace(/[()]/g, "").replace(/\..*/, "") || k.kanji;
+  prefetchSpeech(details.map(heard));
+  const many = details.length === 1 ? "one" : FEW[details.length];
+  let choices = [];  // the buttons of the question on screen
+  const lesson = {
+    items: details.map(k => ({ ...k, char: k.kanji, name: plainMeaning(k.meanings[0]) })),
+    kind: "kanji", title: details.length === 1 ? "The last one" : `The ${details.length < 5 ? "last" : "next"} ${many}`,
+    kicker: `${KANJI_GROUPS[group][0]} · ${details.reduce((n, k) => n + k.strokes, 0)} strokes in all`,
+    finished: el("span", { lang: "ja" }, details.map(k => k.kanji).join(" ")), movesOn: false, showAfter: true,
+    intro: "Write each kanji on its lantern. Then a quick check lights them, and they go into your reviews.",
+    checkIntro: "Choose what each kanji means to light its lantern. Misses come back until you get them.",
+    back: { href: "#kanji", label: "Kanji", see: "See them in the list" },
+    next: { href: "#kanji/learn", label: "Learn the next five" },
+    strokes: Promise.resolve(Object.fromEntries(details.filter(k => k.stroke_paths.length).map(k => [k.kanji, k.stroke_paths]))),
+    sound: heard,
+    about: k => [
+      k.meanings.length > 1 ? el("span", { class: "muted" }, k.meanings.slice(1, 3).map(plainMeaning).join(", ")) : "",
+      k.on.length || k.kun.length ? el("dl", { class: "lan-readings" },
+        k.on.length ? [el("dt", {}, "On"), el("dd", { lang: "ja" }, k.on.slice(0, 3).join("、"))] : "",
+        k.kun.length ? [el("dt", {}, "Kun"), el("dd", { lang: "ja" }, k.kun.slice(0, 3).join("、"))] : "") : "",
+      ...k.examples.slice(0, 2).map(x => el("div", { class: "lan-word" }, lanternWord(x.word, x.reading, x.meaning)))],
+    ask(k, answered) {
+      const right = k.name;
+      const buttons = meaningChoices(k, details, list).map((text, n) => el("button", { class: "quiz-choice", type: "button", onclick: () => pick(text) },
+        el("span", { class: "key", "aria-hidden": "true" }, n + 1), el("span", { class: "text" }, text)));
+      const pick = text => {
+        if (buttons[0].disabled) return;
+        for (const b of buttons) {
+          const its = b.querySelector(".text").textContent;
+          b.disabled = true;
+          if (its === right) b.classList.add("ok"); else if (its === text) b.classList.add("bad");
+        }
+        answered(text === right);
+      };
+      choices = buttons;
+      return { node: el("div", { class: "lan-choices", role: "group", "aria-label": `What does ${k.kanji} mean?` }, el("span", { class: "muted" }, "What does it mean?"), buttons) };
+    },
+    onKey(e) { if (!e.ctrlKey && !e.metaKey && !e.altKey) choices[Number(e.key) - 1]?.click(); },
+    save: () => api.post("/api/kanji/learn", { kanji: details.map(k => k.kanji) }),
+  };
+  (step === "check" ? checkLesson : studyLesson)(body, lesson);
+}
+
 // A level's kanji as lanterns, five to a cord, lit by how well each is known; beside them the next
 // five to learn (or the kanji chosen, written on its lantern) and writing from memory.
 const KANJI_BATCH = 60;  // lanterns hung at a time: the N1 list has over a thousand
@@ -536,6 +599,7 @@ async function renderKanji() {
   const body = $("#kanji-body");
   body.classList.add("bare");
   if (routeArg === "write") return renderWritingSession(body);
+  if (routeArg === "learn" || routeArg === "check") return renderKanjiLesson(body, routeArg);
   if (routeArg) return renderKanjiDetail(body, decodeURIComponent(routeArg));
   const data = await api.get("/api/kanji");
   if (!data.available) {
@@ -634,33 +698,15 @@ async function renderKanji() {
         el("p", { class: "kd-record" }, `All ${items.length} kanji of this list are in your reviews. Choose any of them to see how it's going.`));
       return;
     }
-    const lamps = new Map(five.map(k => [k.kanji, lantern(k.kanji)]));
-    const say = el("p", { class: "kd-record", role: "status" }, "Choose one to watch it being written. Learning them puts them in your reviews and lights their lanterns.");
-    const learn = el("button", { class: "btn btn-primary", type: "button" }, five.length === 1 ? "Learn it" : `Learn these ${FEW[five.length]}`);
-    const actions = el("div", { class: "kd-actions" }, learn);
-    const kicker = el("span", { class: "kd-kicker" }, `Next to learn · ${level}`);
-    const title = el("h2", { class: "kd-set" }, five.length === 1 ? "The last one" : `The ${five.length < 5 ? "last" : "next"} ${FEW[five.length]}`);
-    learn.addEventListener("click", async () => {
-      learn.disabled = true;
-      try {
-        const { added } = await api.post("/api/kanji/learn-next", { group, count: five.length });
-        refreshBadge();
-        added.forEach((ch, i) => later(() => { lamps.get(ch)?.light(1); setStatus(ch, "learning"); }, motionOK() ? i * 190 : 0));
-        kicker.textContent = level;
-        title.textContent = added.length === 1 ? "One more lit" : `${capital(FEW[added.length])} more lit`;
-        say.replaceChildren(el("span", { lang: "ja" }, added.join(" ")), added.length === 1 ? " is now Learning, and in your reviews." : " are now Learning, and in your reviews.");
-        actions.replaceChildren(el("a", { class: "btn btn-primary", href: "#review" }, "Review now"),
-          el("button", { class: "btn", type: "button", onclick: () => showNext() }, "See the next ones"));
-      } catch (err) {
-        learn.disabled = false;
-        showError(err);
-      }
-    });
     card.replaceChildren(
-      kicker, title,
+      el("span", { class: "kd-kicker" }, `Next to learn · ${level}`),
+      el("h2", { class: "kd-set" }, five.length === 1 ? "The last one" : `The ${five.length < 5 ? "last" : "next"} ${FEW[five.length]}`),
       lanternRope(five.map(k => el("button", { class: "lan-cell", type: "button", title: `${k.kanji}, ${k.meaning}`, "aria-label": `${k.kanji}, ${k.meaning}`,
-        onclick: () => showKanji(k.kanji).catch(showError) }, lamps.get(k.kanji).node, el("small", {}, k.meaning)))),
-      say, actions);
+        onclick: () => showKanji(k.kanji).catch(showError) }, lantern(k.kanji).node, el("small", {}, k.meaning)))),
+      el("p", { class: "kd-record" }, "You'll watch each one and write it on its lantern, then light them all with a quick check."),
+      el("div", { class: "kd-actions" },
+        el("a", { class: "btn btn-primary", href: "#kanji/learn" }, five.length === 1 ? "Learn it" : `Learn these ${FEW[five.length]}`),
+        el("a", { class: "btn btn-ghost", href: "#kanji/check" }, "I know these: quick check")));
     if (!quiet) reveal();
   }
 

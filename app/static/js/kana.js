@@ -18,8 +18,8 @@ async function renderLearn() {
     if (index !== -1) {
       prefs.set("script.learn", script);
       learnOnPanel(true);
-      return studyStep($("#learn-body"), script, data.groups[index],
-        `${SCRIPT_LABEL[script]} · set ${index + 1} of ${data.groups.length}`);
+      return studyLesson($("#learn-body"), kanaLesson(script, data.groups[index],
+        `${SCRIPT_LABEL[script]} · set ${index + 1} of ${data.groups.length}`));
     }
   }
   learnOnPanel(false);
@@ -472,7 +472,7 @@ async function renderKanaChart(script) {
           studied.length ? "Study it again" : `Learn ${title.replace(/^The /, "the ")}`),
         studied.length
           ? el("button", { class: "btn", type: "button", onclick: () => practise(items) }, "Practise it")
-          : el("button", { class: "btn btn-ghost", type: "button", onclick: () => onPanel(() => checkStep(body, script, group)) },
+          : el("button", { class: "btn btn-ghost", type: "button", onclick: () => onPanel(() => checkLesson(body, kanaLesson(script, group))) },
             "I know these: quick check")),
       studied.length ? "" : el("button", { class: "link-btn kd-other", type: "button", onclick: pickRow }, "or pick another row"),
     );
@@ -587,24 +587,23 @@ function kanaWriting(pen, lamp, { pref = "write.kanaMode", onWritten } = {}) {
     el("button", { class: "btn btn-ghost", type: "button", onclick: () => start(prefs.get(pref, "trace")) }, icon("pen"), "Write it"))];
 }
 
-/* ---------- learning a set: each kana written on its lantern, then every lantern lit ---------- */
+/* ---------- a lesson: each kana or kanji written on its lantern, then every lantern lit ---------- */
 
-// A set's kana, at most six to a cord.
+// A lesson's items, at most six to a cord.
 const ropesOf = items => {
   const per = items.length <= 6 ? items.length : Math.ceil(items.length / Math.ceil(items.length / 6));
   return Array.from({ length: Math.ceil(items.length / per) }, (_, i) => items.slice(i * per, (i + 1) * per));
 };
 
-// The evening a set is learned in: its cord along the top, the lantern of the moment large below, what
+// The evening a lesson is held in: its cord along the top, the lantern of the moment large below, what
 // it is on its left and what to do on its right. A lantern done with flies to its place on the cord.
-function kanaRoom(body, items, { head, sub, action, onPick }) {
-  $("#learn-panel").classList.add("bare");
+function lanternRoom(body, lesson, { kicker, title, sub, action, onPick }) {
   const say = el("div", { class: "lan-say" }), big = el("div", { class: "lan-big" }), act = el("div", { class: "lan-do" });
-  const slots = items.map((item, i) => {
-    const lamp = lantern(item.kana, 0);
-    const name = el("small", {}, item.romaji);
+  const slots = lesson.items.map((item, i) => {
+    const lamp = lantern(item.char);
+    const name = el("small", {}, item.name);
     const cell = el(onPick ? "button" : "span", { class: "lan-cell empty", ...(onPick
-      ? { type: "button", disabled: true, "aria-label": `${item.kana}, ${item.romaji}: see it again`, onclick: () => onPick(i) } : {}) },
+      ? { type: "button", disabled: true, "aria-label": `${item.char}, ${item.name}: see it again`, onclick: () => onPick(i) } : {}) },
       el("span", { class: "lan-sway", style: `--d:-${(i * .73).toFixed(2)}s` }, lamp.node), name);
     return { cell, lamp, name };
   });
@@ -614,7 +613,8 @@ function kanaRoom(body, items, { head, sub, action, onPick }) {
   const cords = ropesOf(slots).map(part => lanternRope(part.map(s => s.cell)));
   body.replaceChildren(el("div", { class: "set-page" },
     el("div", { class: "page-top set-top" },
-      el("header", { class: "page-head" }, el("a", { class: "back", href: "#learn" }, "← Kana chart"), head, sub), action || ""),
+      el("header", { class: "page-head" }, el("a", { class: "back", href: lesson.back.href }, `← ${lesson.back.label}`),
+        el("span", { class: "page-kicker" }, kicker), el("h1", {}, title), el("p", { class: "muted" }, sub)), action),
     lanternScene("room", .3, el("div", { class: `lan-string${cords.length > 1 ? " wide" : ""}` }, cords), stage)));
   // On a phone, straight to the lantern: the heading would leave it below the screen.
   if (matchMedia("(max-width: 640px)").matches) body.querySelector(".lantern-scene").scrollIntoView();
@@ -624,7 +624,7 @@ function kanaRoom(body, items, { head, sub, action, onPick }) {
   function bring(i) {
     at = i;
     setEmpty(i, true);
-    current = lantern(items[i].kana);
+    current = lantern(lesson.items[i].char);
     big.append(current.node);
     anim(current.node, motionOK()
       ? [{ transform: "translateY(-70px) rotate(-5deg)", opacity: 0 }, { transform: "rotate(3deg)", opacity: 1, offset: .55 }, { transform: "rotate(-1.4deg)", offset: .8 }, { transform: "none" }]
@@ -652,19 +652,18 @@ function kanaRoom(body, items, { head, sub, action, onPick }) {
     if (!motionOK()) return;
     cord.querySelectorAll(".lan-cell .lantern").forEach((n, i) => anim(n, [0, 3.4, -2, 0].map(r => ({ rotate: `${r}deg` })), { duration: 1100, delay: i * 50, easing: "ease-in-out" }));
   }
-  return { say, big, act, stage, slots, cords, bring, hang, swing, setEmpty, get lamp() { return current; } };
+  return { say, act, stage, slots, cords, bring, hang, swing, setEmpty };
 }
 
-function studyStep(body, script, group, position) {
-  const items = group.items;
-  const check = () => checkStep(body, script, group);
-  const strokes = kanaStrokes(items.map(it => it.kana).join(""));  // fetched once for the whole set
-  const quick = el("button", { class: "btn", type: "button", onclick: check }, "I already know these: quick check");
-  const room = kanaRoom(body, items, {
-    head: [el("span", { class: "page-kicker" }, position),
-      el("h1", {}, setTitle(group), " ", items.length <= 6 ? el("span", { class: "set-title-kana", lang: "ja" }, items.map(it => it.kana).join(" ")) : "")],
-    sub: el("p", { class: "muted" }, "Write each kana on its lantern. Then a quick check lights them, and they go into your reviews."),
-    action: quick, onPick: n => show(n) });
+// The items one at a time: heard, watched being written, written over, then hung on the cord.
+// `lesson` says what is learned: its items ({char, name}), title, what to show beside a lantern
+// (about), what to say (sound), how it's asked in the check (ask) and how it's kept (save).
+function studyLesson(body, lesson) {
+  const { items } = lesson;
+  const check = () => checkLesson(body, lesson);
+  const room = lanternRoom(body, lesson, { kicker: lesson.kicker, sub: lesson.intro,
+    title: [lesson.title, " ", items.length <= 6 ? el("span", { class: "set-title-kana", lang: "ja" }, items.map(it => it.char).join(" ")) : ""],
+    action: el("button", { class: "btn", type: "button", onclick: check }, "I already know these: quick check"), onPick: n => show(n) });
   let i = -1, pen = null, turn = 0;
 
   const next = () => i < items.length - 1 ? show(i + 1) : check();
@@ -678,40 +677,33 @@ function studyStep(body, script, group, position) {
     i = n;
     const item = items[i];
     const lamp = room.bring(i);
-    const word = el("div", { class: "lan-word", hidden: true });
-    room.say.replaceChildren(el("b", { class: "lan-reading" }, item.romaji), el("span", { class: "muted" }, `${i + 1} of ${items.length}`),
-      item.note ? el("p", { class: "lan-remember" }, item.note) : "", word);
+    room.say.replaceChildren(el("b", { class: `lan-reading${item.name.length > 7 ? " long" : ""}` }, item.name),
+      el("span", { class: "muted" }, `${i + 1} of ${items.length}`), ...lesson.about(item));
     const status = el("p", { class: "kana-say", role: "status" });
     const say = (text, kind = "") => { status.textContent = text; status.className = `kana-say ${kind}`; };
+    const written = () => { if (mine === turn && lesson.movesOn) next(); };
     const watch = async () => {
       say("Watch how it's written.");
-      if (await pen.play() && mine === turn) later(() => { if (mine === turn) pen.write({ say, onDone: () => { if (mine === turn) next(); } }); }, 500);
+      if (await pen.play() && mine === turn) later(() => { if (mine === turn) pen.write({ say, onDone: written }); }, 500);
     };
     const again = el("button", { class: "btn btn-ghost", type: "button", hidden: true, onclick: () => watch() }, icon("replay"), "Watch again");
     room.act.replaceChildren(status,
-      el("button", { class: "btn btn-primary", type: "button", onclick: next }, i < items.length - 1 ? ["Next: ", el("span", { lang: "ja" }, items[i + 1].kana)] : "Light them"),
+      el("button", { class: "btn btn-primary", type: "button", onclick: next }, i < items.length - 1 ? ["Next: ", el("span", { lang: "ja" }, items[i + 1].char)] : "Light them"),
       again,
-      el("button", { class: "btn btn-ghost", type: "button", onclick: () => speak(item.kana) }, icon("sound"), "Hear it"),
+      el("button", { class: "btn btn-ghost", type: "button", onclick: () => speak(lesson.sound(item)) }, icon("sound"), "Hear it"),
       i ? el("button", { class: "btn btn-ghost", type: "button", onclick: () => show(i - 1) }, "Back") : "",
       el("p", { class: "hint lan-keys" }, el("kbd", {}, "←"), " ", el("kbd", {}, "→"), " to move, ", el("kbd", {}, "Space"), " to hear it"));
     [room.say, room.act].forEach(side => rise(side, 160));
     say("Listen, then say it out loud.");
-    speak(item.kana);
+    speak(lesson.sound(item));
 
-    strokes.then(found => {
+    lesson.strokes.then(found => {
       if (mine !== turn) return;
       if (!lamp.draw(found)) return say("Listen, then say it out loud. Stroke order isn't installed on this computer.");
       pen = lanternPen(lamp);
       again.hidden = false;
       watch();
     });
-    api.get(`/api/kana/examples?script=${script}&kana=${encodeURIComponent(item.kana)}&limit=1`).then(({ words }) => {
-      const w = words[0];
-      if (!w || mine !== turn) return;
-      word.hidden = false;
-      word.replaceChildren(el("a", { href: `#words/${w.id}`, lang: "ja" }, w.word), speakButton(w.reading),
-        el("span", { class: "muted" }, w.word !== w.reading ? [el("span", { lang: "ja" }, w.reading), ", "] : "", firstSense(w.meaning)));
-    }).catch(() => {});
   }
 
   addKeyHandler(e => {
@@ -719,69 +711,57 @@ function studyStep(body, script, group, position) {
     const onControl = !!e.target.closest?.("button, a");  // Enter and Space press it instead
     if (e.key === "ArrowRight" || (e.key === "Enter" && !onControl)) { e.preventDefault(); next(); }
     else if (e.key === "ArrowLeft") show(i - 1);
-    else if (e.key === " " && !onControl) { e.preventDefault(); speak(items[i].kana); }
+    else if (e.key === " " && !onControl) { e.preventDefault(); speak(lesson.sound(items[i])); }
   });
 
   show(0);
 }
 
-// The quick check: the reading typed for each kana lights its lantern; a miss comes back.
-function checkStep(body, script, group) {
+// The quick check: each right answer lights its lantern; a miss comes back.
+function checkLesson(body, lesson) {
   cleanups.forEach(fn => fn());
   cleanups = [];
-  const items = group.items;
+  const { items } = lesson;
   const queue = shuffle(items.map((_, i) => i));
   const progress = el("p", { class: "muted", role: "status" });
-  const room = kanaRoom(body, items, {
-    head: [el("span", { class: "page-kicker" }, "Quick check"), el("h1", {}, setTitle(group))],
-    sub: el("p", { class: "muted" }, "Type each kana's reading to light its lantern. Misses come back until you get them."), action: progress });
+  const room = lanternRoom(body, lesson, { kicker: "Quick check", title: lesson.title, sub: lesson.checkIntro, action: progress });
+  room.stage.classList.add("asking");
   room.slots.forEach((slot, i) => { room.setEmpty(i, false); slot.name.classList.add("off"); });
+  if (lesson.onKey) addKeyHandler(lesson.onKey);
   let lit = 0;
 
   function ask() {
     progress.textContent = `${lit} of ${items.length} lit`;
     if (!queue.length) return finish();
-    const i = queue[0], item = items[i];
+    const i = queue[0], item = items[i], stage = Math.max(1, kanaStage(item));
     let state = "asking";
     const lamp = room.bring(i);
-    const input = el("input", { class: "answer", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
-      placeholder: "romaji", "aria-label": "Reading in romaji" });
     const result = el("p", { class: "kana-say", role: "status" });
-    const go = el("button", { class: "btn btn-primary", type: "button", hidden: true, onclick: () => advance(false) }, "Continue");
+    const go = el("button", { class: "btn btn-primary", type: "button", hidden: true, onclick: () => advance() }, "Continue");
+    const answered = right => {
+      if (state !== "asking") return;
+      state = right ? "right" : "wrong";
+      speak(lesson.sound(item));
+      result.className = `kana-say ${right ? "ok" : "bad"}`;
+      result.textContent = right ? `✓ ${item.name}` : `✗ It's “${item.name}”. It comes back in a moment.`;
+      if (lesson.showAfter) { room.say.replaceChildren(...lesson.about(item)); rise(room.say); }
+      if (right) lamp.light(stage, 1200); else lamp.flicker();
+      if (right && lesson.movesOn) later(advance, 1350);
+      else { go.hidden = false; go.focus({ preventScroll: true }); }
+    };
     room.say.replaceChildren();
-    room.act.replaceChildren(el("label", {}, el("span", { class: "muted" }, "How is it read?"), input), result, go);
-    input.focus({ preventScroll: true });
+    const question = lesson.ask(item, answered, () => { if (state !== "asking") advance(); });
+    room.act.replaceChildren(question.node, result, go);
+    question.start?.();
 
-    input.addEventListener("keydown", e => {
-      if (e.key !== "Enter") return;
-      e.preventDefault();
-      if (state !== "asking") return advance(state === "right");
-      if (!input.value.trim()) return;
-      input.readOnly = true;
-      speak(item.kana);
-      if (isCorrect(item, input.value)) {
-        state = "right";
-        input.classList.add("ok");
-        result.className = "kana-say ok";
-        result.textContent = `✓ ${item.romaji}`;
-        lamp.light(Math.max(1, kanaStage(item)), 1200);
-        later(() => advance(true), 1350);
-      } else {
-        state = "wrong";
-        input.classList.add("bad");
-        result.className = "kana-say bad";
-        result.textContent = `✗ It's “${item.romaji}”. It comes back in a moment.`;
-        go.hidden = false;
-        lamp.flicker();
-      }
-    });
-    function advance(ok) {
+    function advance() {
       if (state === "gone") return;  // Enter and the auto-advance timer can both fire
+      const right = state === "right";
       state = "gone";
       queue.shift();
-      if (ok) { lit++; lamp.set(Math.max(1, kanaStage(item))); }
+      if (right) { lit++; lamp.set(stage); }
       else queue.splice(Math.min(queue.length, 2 + Math.floor(Math.random() * 2)), 0, i);
-      room.hang({ named: ok });
+      room.hang({ named: right });
       ask();
     }
   }
@@ -790,22 +770,22 @@ function checkStep(body, script, group) {
     room.say.replaceChildren();
     room.act.replaceChildren();
     try {
-      const res = await api.post("/api/kana/unlock", { script, group: group.id });
+      const { added } = await lesson.save();
       refreshBadge();
       later(() => {
         room.cords.forEach(room.swing);
         if (motionOK()) room.slots.forEach((s, n) => anim(s.lamp.halo, [{ scale: 1, opacity: .24 }, { scale: 1.5, opacity: .75 }, { scale: 1, opacity: .24 }],
           { duration: 1000, delay: n * 110, easing: "ease-in-out" }));
-        const title = setTitle(group);
         const done = el("div", { class: "lan-done" },
-          el("h2", {}, `You ${res.added ? "learned" : "went over"} ${title.replace(/^The /, "the ")}`),
-          el("p", {}, res.added
-            ? `${res.added} kana are now Learning. They're in your reviews, and come back right before you'd forget them.`
+          el("h2", {}, `You ${added ? "learned" : "went over"} `, lesson.finished),
+          el("p", {}, added
+            ? `${added} ${lesson.kind} ${added === 1 ? "is" : "are"} now Learning. They're in your reviews, and come back right before you'd forget them.`
             : "These were already in your reviews."),
           el("div", { class: "btn-row" },
-            el("a", { class: "btn btn-primary", href: "#learn" }, "See it on the chart"),
+            el("a", { class: "btn btn-primary", href: lesson.back.href }, lesson.back.see),
             el("a", { class: "btn", href: "#review" }, "Review now"),
-            el("a", { class: "btn btn-ghost", href: `#learn/${script}/next` }, "Learn the next set")));
+            // The address may be this lesson's own, which wouldn't open anything by itself.
+            el("a", { class: "btn btn-ghost", href: lesson.next.href, onclick: e => { if (location.hash === lesson.next.href) { e.preventDefault(); route(); } } }, lesson.next.label)));
         room.stage.replaceChildren(done);
         rise(done);
       }, motionOK() ? 700 : 0);
@@ -816,4 +796,50 @@ function checkStep(body, script, group) {
   }
 
   ask();
+}
+
+// A word beside a lantern: its writing, its sound, its reading and meaning.
+const lanternWord = (word, reading, meaning, href) => [
+  el(href ? "a" : "b", { href, lang: "ja" }, word), speakButton(reading),
+  el("span", { class: "muted" }, word !== reading ? [el("span", { lang: "ja" }, reading), ", "] : "", firstSense(meaning))];
+
+// A set of kana as a lesson: their readings typed in the check.
+function kanaLesson(script, group, kicker = "") {
+  const title = setTitle(group);
+  $("#learn-panel").classList.add("bare");
+  return {
+    items: group.items.map(item => ({ ...item, char: item.kana, name: item.romaji })),
+    kind: "kana", title, kicker, finished: title.replace(/^The /, "the "), movesOn: true,
+    intro: "Write each kana on its lantern. Then a quick check lights them, and they go into your reviews.",
+    checkIntro: "Type each kana's reading to light its lantern. Misses come back until you get them.",
+    back: { href: "#learn", label: "Kana chart", see: "See it on the chart" },
+    next: { href: `#learn/${script}/next`, label: "Learn the next set" },
+    strokes: kanaStrokes(group.items.map(item => item.kana).join("")),  // once for the whole set
+    sound: item => item.kana,
+    about(item) {
+      const word = el("div", { class: "lan-word", hidden: true });
+      api.get(`/api/kana/examples?script=${script}&kana=${encodeURIComponent(item.kana)}&limit=1`).then(({ words: [w] }) => {
+        if (!w) return;
+        word.replaceChildren(...lanternWord(w.word, w.reading, w.meaning, `#words/${w.id}`));
+        word.hidden = false;
+      }).catch(() => {});
+      return [item.note ? el("p", { class: "lan-remember" }, item.note) : "", word];
+    },
+    ask(item, answered, goOn) {
+      const input = el("input", { class: "answer", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+        placeholder: "romaji", "aria-label": "Reading in romaji" });
+      input.addEventListener("keydown", e => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        if (input.readOnly) return goOn();
+        if (!input.value.trim()) return;
+        const right = isCorrect(item, input.value);
+        input.readOnly = true;
+        input.classList.add(right ? "ok" : "bad");
+        answered(right);
+      });
+      return { node: el("label", {}, el("span", { class: "muted" }, "How is it read?"), input), start: () => input.focus({ preventScroll: true }) };
+    },
+    save: () => api.post("/api/kana/unlock", { script, group: group.id }),
+  };
 }

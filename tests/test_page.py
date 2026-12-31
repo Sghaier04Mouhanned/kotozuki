@@ -211,7 +211,7 @@ console.log(JSON.stringify(out));"""
     def lanterns(self, call: str):
         """Run the kana page's own rules, which need no page."""
         start, end = SCRIPT.index("function lanternStart"), SCRIPT.index("const kanaPercent")
-        ropes = SCRIPT[SCRIPT.index("const ropesOf"):SCRIPT.index("// The evening a set is learned in")]
+        ropes = SCRIPT[SCRIPT.index("const ropesOf"):SCRIPT.index("// The evening a lesson is held in")]
         return json.loads(node(SCRIPT[start:end] + ropes + f"\nconsole.log(JSON.stringify({call}));"))
 
     def test_only_the_lanterns_that_changed_light_up_after_the_first_time_in_a_day(self):
@@ -228,6 +228,17 @@ console.log(JSON.stringify(out));"""
         self.assertEqual(row, [["わ", ["わ", None, "ん", None, "を"]]])
         sizes = "[3, 5, 6, 9, 12].map(n => ropesOf(Array.from({ length: n }, (_, i) => i)).map(r => r.length))"
         self.assertEqual(self.lanterns(sizes), [[3], [5], [6], [5, 4], [6, 6]])
+
+    def test_the_kanji_check_never_offers_two_right_meanings_or_gives_the_kanji_away(self):
+        start, end = SCRIPT.index("const plainMeaning"), SCRIPT.index("// #kanji/learn: the next five")
+        code = "const shuffle = list => [...list].reverse();\n" + SCRIPT[start:end] + """
+const lesson = [["鬱", ["gloom", "depression (憂鬱)"]], ["大", ["large", "big"]], ["斉", ["all together (一斉)"]]].map(([kanji, meanings]) => ({ kanji, meanings }));
+const list = ["Depression", "big", "all together", "gloom", "see", "go"].map(meaning => ({ meaning }));
+console.log(JSON.stringify(lesson.map(k => meaningChoices(k, lesson, list).sort())));"""
+        gloom, large, together = json.loads(node(code))
+        self.assertEqual(gloom, ["all together", "gloom", "go", "large"])  # not "Depression", its other meaning
+        self.assertEqual(large, ["all together", "gloom", "go", "large"])  # not "big"
+        self.assertEqual(together, ["all together", "gloom", "go", "large"])  # without 一斉
 
     def practice(self, steps: str) -> dict:
         """Run free practice's picker over ten kana (a, i, … ko) with a fixed random sequence."""

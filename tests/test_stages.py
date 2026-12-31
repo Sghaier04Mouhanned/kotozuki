@@ -133,12 +133,14 @@ class KanjiStages(unittest.TestCase):
     def detail(self, ch: str) -> dict:
         return self.c.get(f"/api/kanji/{ch}").json()
 
-    def test_the_next_five_are_the_first_ones_not_learned(self):
+    def test_a_lesson_adds_its_kanji_once(self):
         self.c.post("/api/kanji/火/learn", json={})
-        added = self.c.post("/api/kanji/learn-next", json={"group": "N5", "count": 5}).json()["added"]
-        self.assertEqual(added, ["日", "月", "水", "木", "金"])
+        learn = lambda *chars: self.c.post("/api/kanji/learn", json={"kanji": list(chars)})
+        self.assertEqual(learn("日", "月", "火", "水", "木").json()["added"], 4)
+        self.assertEqual(learn("日", "月").json()["added"], 0)
+        self.assertEqual(learn("金", "猫").status_code, 404)  # not one of the lists: nothing is added
         listed = {k["kanji"]: k["status"] for k in self.c.get("/api/kanji").json()["groups"]["N5"]}
-        self.assertEqual([ch for ch, status in listed.items() if status == "locked"], ["土"])
+        self.assertEqual([ch for ch, status in listed.items() if status == "locked"], ["金", "土"])
 
     def test_a_kanji_shows_its_record(self):
         self.assertEqual(self.detail("日")["status"], "locked")

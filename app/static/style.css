@@ -2313,6 +2313,8 @@ body.focus-mode { display: block; padding-bottom: 0; }
   margin: 0 -1.75rem; padding: 1.25rem 1.5rem 5.5rem; background: linear-gradient(var(--lan-sky-1), var(--lan-sky-2)); }
 .lan-sky, .lan-warm, .lan-hills { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
 .lan-sky i { position: absolute; border-radius: 50%; background: var(--moon); }
+/* stars only at the sides: behind words they read as dots and dakuten */
+.lan-sky { mask-image: linear-gradient(90deg, #000 5%, transparent 13%, transparent 87%, #000 95%); }
 :root[data-theme="daylight"] .lan-sky { display: none; }
 .lan-warm { background: radial-gradient(70% 46% at 40% 100%, var(--lan-warmth), transparent); opacity: var(--warm, .4); }
 .lan-hills { top: auto; height: 150px; }
@@ -2438,6 +2440,7 @@ button.lan-cell:hover small { color: var(--text); }
 .lantern-scene.room { scroll-margin-top: 4.6rem; display: grid; justify-items: center; align-content: start; gap: .5rem; min-height: 41rem; padding-top: 1.5rem; }
 .lan-string { width: min(100%, 31rem); }
 .lan-string.wide { width: min(100%, 60rem); display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.25rem; }
+.lan-string small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
 .lan-string .lan-cell .lantern { width: min(92%, 4.6rem); }
 .lan-string .empty { visibility: hidden; }
 .lan-string small { transition: opacity .3s var(--ease); }
@@ -2449,10 +2452,14 @@ button.lan-cell:hover small { color: var(--text); }
 .lan-say { justify-self: end; display: grid; justify-items: end; gap: .35rem; text-align: right; }
 .lan-say > .muted, .lan-word .muted, .lan-do .muted { color: var(--muted-page); }
 .lan-reading { font-family: var(--serif); font-weight: 600; font-size: 3.5rem; line-height: 1; }
+.lan-reading.long { font-size: 2.1rem; line-height: 1.15; }
+.lan-readings { display: grid; grid-template-columns: auto auto; justify-content: end; gap: .1rem .7rem; margin: .4rem 0 0; }
+.lan-readings dt { color: var(--muted-page); font-size: .88rem; }
+.lan-readings dd { margin: 0; font-family: var(--jp); }
 .lan-remember { margin: .3rem 0 0; max-width: 17rem; font-size: .92rem; }
 .lan-word { display: grid; grid-template-columns: auto auto; justify-content: end; align-items: center; gap: .1rem .6rem; margin-top: .5rem; }
 .lan-word[hidden] { display: none; }
-.lan-word a { font-family: var(--jp); font-weight: 600; font-size: 1.5rem; color: var(--text); text-decoration: none; }
+.lan-word a, .lan-word b { font-family: var(--jp); font-weight: 600; font-size: 1.5rem; color: var(--text); text-decoration: none; }
 .lan-word a:hover { color: var(--accent); }
 .lan-word .muted { grid-column: 1 / -1; }
 .lan-do { display: grid; justify-items: start; gap: .6rem; max-width: 16rem; }
@@ -2460,6 +2467,9 @@ button.lan-cell:hover small { color: var(--text); }
 .lan-do .kana-say.ok { color: var(--ok); }
 .lan-do .kana-say.bad { color: var(--bad); }
 :root[data-theme="daylight"] .lan-do .kana-say.ok { color: color-mix(in srgb, var(--ok) 86%, #000); }
+.lan-choices { display: grid; gap: .5rem; width: 15rem; max-width: 100%; }
+.lan-choices .quiz-choice { min-height: 2.75rem; padding: .5rem .8rem; color: var(--text); }
+.lan-choices .quiz-choice:disabled { cursor: default; opacity: 1; }
 .lan-do label { display: grid; gap: .5rem; }
 .lan-do .answer { width: 10rem; margin: 0; }
 .lan-do .answer.ok { background: color-mix(in srgb, var(--ok) 16%, var(--surface)); }
@@ -2478,12 +2488,20 @@ button.lan-cell:hover small { color: var(--text); }
   .lan-sides { grid-template-columns: minmax(0, 1fr); }
   .lan-side + .lan-side .lan-cols { display: none; }
   .lan-string.wide { grid-template-columns: minmax(0, 1fr); }
-  .lan-stage { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: .75rem; }
+  .lan-stage { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: .4rem; }
   .lan-big { width: 12rem; min-height: 15.5rem; }
-  .lan-say, .lan-do { justify-self: center; justify-items: center; text-align: center; }
-  .lan-say { order: -1; }
+  .lan-do { justify-self: center; justify-items: center; text-align: center; }
+  /* what it is over the lantern, its words (and in the check all of it) under the buttons */
+  .lan-say { display: contents; }
+  .lan-say > * { order: -1; text-align: center; }
+  .lan-say > .lan-word, .asking .lan-say > * { order: 3; }
   .lan-reading { font-size: 2.5rem; }
-  .lan-word { justify-content: center; margin-top: 0; }
+  .lan-reading.long { font-size: 1.7rem; }
+  .lan-readings { grid-template-columns: repeat(4, auto); justify-content: center; margin: 0; }
+  .lan-do { max-width: 100%; }
+  .lan-choices { width: 20rem; grid-template-columns: 1fr 1fr; }
+  .lan-choices > .muted { grid-column: 1 / -1; }
+  .lan-word { justify-content: center; margin-top: .4rem; }
   .lan-do .kana-say { min-height: 1.5em; }
   .lan-keys { display: none; }
 }

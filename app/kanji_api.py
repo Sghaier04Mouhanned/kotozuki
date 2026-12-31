@@ -154,23 +154,18 @@ def written(ch: str, body: Written):
     return {"counted": True, "rating": rating.name, "next_due": new["due_ts"]}
 
 
-class LearnNext(BaseModel):
-    group: str
-    count: int = Field(default=5, ge=1, le=20)
+class LearnSet(BaseModel):
+    kanji: list[str] = Field(min_length=1, max_length=20)
 
 
-@router.post("/learn-next")
-def learn_next(body: LearnNext):
-    """Add the next few not-yet-studied kanji of a group to the reviews."""
+@router.post("/learn")
+def learn_set(body: LearnSet):
+    """Add the kanji of a lesson to the reviews. Those already there are left as they are."""
     _require_data()
-    if body.group not in kanji.GROUPS:
-        raise HTTPException(404, "unknown group")
+    if any(kanji.get(ch) is None for ch in body.kanji):
+        raise HTTPException(404, "kanji not in the study set")
     with connect() as conn:
-        status = _statuses(conn)
-        todo = [e["kanji"] for e in _ordered(body.group) if e["kanji"] not in status][: body.count]
-        for ch in todo:
-            add_card(conn, ch)
-    return {"added": todo}
+        return {"added": sum(add_card(conn, ch) for ch in body.kanji)}
 
 
 @router.get("/writing-set")
