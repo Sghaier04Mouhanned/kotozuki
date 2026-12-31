@@ -64,8 +64,8 @@ function drawMoon(level, done, total, from, then = null) {
   });
   $("#side-level-name").textContent = `JLPT ${level}`;
   $("#side-level-sub").textContent = `${done} of ${total} lessons`;
-  $("#moon-caption").textContent = f >= 1 ? `Your ${level} moon is full: every lesson done`
-    : `Your ${level} moon · ${Math.round(f * 100)}% full. It grows with every lesson you finish.`;
+  $("#moon-caption").replaceChildren(...f >= 1 ? [`Your ${level} moon is full: every lesson done`]
+    : [`Your ${level} moon · ${Math.round(f * 100)}% full.`, el("span", { class: "moon-hint" }, " It grows with every lesson you finish.")]);
 }
 
 async function refreshLevel() { showLevel(await api.get("/api/progress")); }
@@ -117,14 +117,14 @@ function drawWeek(days) {
     const day = new Date(`${d.date}T12:00:00`);
     const label = `${day.toLocaleDateString(undefined, { weekday: "long" })}: ${totals[i]}`;
     return el("div", { class: `week-day${i === week.length - 1 ? " today" : ""}`, title: label, "aria-label": label, role: "img" },
-      el("div", { class: `week-bar${totals[i] ? "" : " empty"}`, style: totals[i] ? `height:${Math.max(8, totals[i] / max * 100)}%` : null }),
+      el("div", { class: `week-bar${totals[i] ? "" : " rest"}`, style: totals[i] ? `height:${Math.max(8, totals[i] / max * 100)}%` : null }),
       el("span", { "aria-hidden": "true", lang: "ja" }, WEEKDAYS_JA[day.getDay()]));
   }));
   const sum = totals.reduce((x, y) => x + y, 0);
   $("#week-sum").textContent = sum ? `${sum} reviews and answers this week` : "Nothing studied yet this week";
   // The first time Today is shown, the days fill one after another.
   if (homeAnimated) return;
-  $("#week-bars").querySelectorAll(".week-bar:not(.empty)").forEach((bar, i) => motionOK()
+  $("#week-bars").querySelectorAll(".week-bar:not(.rest)").forEach((bar, i) => motionOK()
     ? anim(bar, [{ transform: "scaleY(0)" }, { transform: "scaleY(1.06)", offset: .7 }, { transform: "none" }], { duration: 320, delay: 80 * i })
     : anim(bar, [{ opacity: 0 }, { opacity: .55 }], { duration: 160 }));
 }
@@ -147,7 +147,7 @@ async function renderHome() {
   $("#today-unit").textContent = due === 1 ? "review" : "reviews";
   $("#today-kicker").textContent = due ? "Waiting for you" : "All caught up";
   $("#stat-next").textContent = due
-    ? `About ${Math.max(1, Math.round(due / 5))} minute${due < 8 ? "" : "s"}`
+    ? `About ${Math.ceil(due / 6)} minute${due <= 6 ? "" : "s"}`  // 10 seconds a card, as in the plan (plan_api.py)
     : stats.next_due ? `Next review ${timeUntil(stats.next_due)}` : "Learn your first kana to start";
   $("#streak-chip").hidden = !stats.streak_days;
   $("#streak-text").textContent = `${stats.streak_days} day${stats.streak_days === 1 ? "" : "s"}`;
@@ -181,7 +181,7 @@ async function renderHome() {
 
 /* ================= progress ================= */
 
-// Each level as a moon lit as far as its building blocks go, the pace of the last four weeks and
+// Each level as a moon that fills with its lessons, the pace of the last four weeks and
 // when the level being studied is covered at that pace, one level's building blocks, the last 30
 // days, the quiz skills (a quiz on the weakest) and the quiz scores.
 async function renderProgressPage() {
@@ -203,14 +203,13 @@ async function renderProgressPage() {
     data.reading?.[level] && { name: "Reading", ...data.reading[level] },
     data.listening?.[level] && { name: "Listening", ...data.listening[level] },
   ].filter(b => b && b.total);
-  const covered = b => (b.done ?? known(b)) / b.total;
-  const share = level => { const bs = blocks(level); return bs.length ? bs.reduce((a, b) => a + covered(b), 0) / bs.length : 0; };
+  const share = level => data.lessons[level].done / (data.lessons[level].total || 1);  // the same moon as on Today
   const current = levels.find(lvl => data.lessons[lvl].done < data.lessons[lvl].total) || levels.at(-1);
   let shown = levels.includes(shownLevel.progress) ? shownLevel.progress : current;
 
   // ----- the five levels -----
   const moons = levels.map(level => el("button", { class: "progress-moon", type: "button", "data-level": level,
-    title: `${level}: the average of its building blocks`, onclick: () => showBlocks(level) },
+    title: `${level}: ${data.lessons[level].done} of ${data.lessons[level].total} lessons`, onclick: () => showBlocks(level) },
     miniMoon(share(level), 60), el("b", {}, level), el("span", { class: "muted" }, `${Math.round(share(level) * 100)}%`)));
 
   // ----- the building blocks of one level -----
@@ -320,7 +319,8 @@ function paceLine(data, level) {
   const lessonsAWeek = Math.round(perWeek.lessons);
   const lessonPace = lessonsAWeek ? `${lessonsAWeek} lesson${lessonsAWeek === 1 ? "" : "s"} a week`
     : `a lesson every ${Math.round(1 / perWeek.lessons)} weeks`;
-  const rate = `about ${Math.round(perWeek.words)} words and ${lessonPace}`;
+  const wordsAWeek = Math.round(perWeek.words);
+  const rate = `${wordsAWeek ? `about ${wordsAWeek} word${wordsAWeek === 1 ? "" : "s"}` : "less than a word"} and ${lessonPace}`;
   if (needed > 260) return `At this pace (${rate}), ${level} is more than five years away.`;
   const when = new Date(Date.now() + needed * 7 * 86400e3);
   const part = when.getDate() <= 10 ? "early " : when.getDate() <= 20 ? "mid-" : "late ";

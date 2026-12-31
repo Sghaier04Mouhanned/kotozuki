@@ -281,7 +281,7 @@ async function renderWelcome() {
   period.append(...[["month", "Monthly"], ["year", "Yearly"]].map(([key, label]) =>
     el("button", { type: "button", "data-period": key, onclick: () => { yearly = key === "year"; showPrice(); } }, label)));
   showPrice();
-  const list = items => el("ul", { class: "plan-list" }, items.map(item => el("li", {}, item)));
+  const list = items => el("ul", { class: "plan-perks" }, items.map(item => el("li", {}, item)));
   const pricing = el("section", { class: "welcome-section", id: "pricing" },
     head("Plans", "Start free. Upgrade only if you want more time with Sensei."),
     el("div", { class: "welcome-period fade-up" }, period),

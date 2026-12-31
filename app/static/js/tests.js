@@ -832,7 +832,7 @@ function runQuiz(body, questions, about = null, lesson = null) {
           el("div", { class: "lesson-part-head" }, el("h2", { id: "quiz-far-h" }, "So far"), rightLine),
           marksBox,
           el("div", { class: "legend" }, el("span", {}, el("i", { class: "dot ok" }), "right"),
-            el("span", {}, el("i", { class: "dot missed" }), "missed"))),
+            el("span", {}, el("i", { class: "dot miss" }), "missed"))),
         el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "quiz-kinds-h" },
           el("h2", { id: "quiz-kinds-h" }, "In this quiz"),
           kinds.map(([t, n]) => el("div", { class: "quiz-kind-count" }, el("span", {}, QUIZ_TYPES[t][1]), el("span", { class: "muted" }, n)))),
