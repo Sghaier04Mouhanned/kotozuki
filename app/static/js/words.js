@@ -674,28 +674,6 @@ async function kanaStrokes(text) {
   return Object.fromEntries([...text].map(c => [c, kanaStrokeCache.get(c)]).filter(([, p]) => p));
 }
 
-// The study card's "how to write it": stroke order for each character, then a pad to try it.
-function kanaWritingGuide(kanaText, found) {
-  const chars = [...kanaText];
-  if (!chars.every(c => found[c])) return [];
-  const diagrams = chars.map(c => strokeDiagram(found[c], { size: chars.length > 1 ? 130 : 170 }));
-  const replay = () => diagrams.forEach(d => d.play());
-  const area = el("div", { class: "kana-write-pad" });
-  const tryBtn = chars.length === 1 ? el("button", { class: "btn btn-ghost", type: "button", onclick: () => {
-    tryBtn.remove();
-    area.replaceChildren(kanaPracticePad(found[chars[0]]));
-  } }, icon("pen"), "Try writing it") : null;
-  requestAnimationFrame(replay);  // once the diagrams are on the page
-  return [
-    el("div", { class: "kana-write-head" }, "How to write it",
-      el("span", { class: "muted" }, ` · ${chars.map(c => found[c].length).join(" + ")} stroke${chars.length === 1 && found[chars[0]].length === 1 ? "" : "s"}`)),
-    el("div", { class: "kana-diagrams" }, diagrams.map(d => d.node)),
-    chars.length > 1 ? el("p", { class: "hint" }, "Write the first kana full size, then the small one in the lower left of its own square.") : "",
-    el("div", { class: "btn-row" }, el("button", { class: "btn btn-ghost", type: "button", onclick: replay }, icon("replay"), "Replay"), tryBtn),
-    area,
-  ];
-}
-
 // Trace over the guide or write from memory; kana writing doesn't change the review schedule.
 function kanaPracticePad(paths) {
   const mode = prefs.get("write.kanaMode", "trace");

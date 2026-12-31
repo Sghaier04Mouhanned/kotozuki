@@ -548,6 +548,7 @@ function lessonRange(list, withLevel = false) {
   return withLevel ? `${levels[0]} ${words}` : words;
 }
 
+const FEW = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
 
 // The quizzes offered ready-made: the last three lessons studied, everything studied at the learner's

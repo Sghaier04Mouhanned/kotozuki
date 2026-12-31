@@ -208,6 +208,27 @@ console.log(JSON.stringify(out));"""
         })""")
         self.assertEqual(days, [0, 1, 2, 0])
 
+    def lanterns(self, call: str):
+        """Run the kana page's own rules, which need no page."""
+        start, end = SCRIPT.index("function lanternStart"), SCRIPT.index("const kanaPercent")
+        ropes = SCRIPT[SCRIPT.index("const ropesOf"):SCRIPT.index("// The evening a set is learned in")]
+        return json.loads(node(SCRIPT[start:end] + ropes + f"\nconsole.log(JSON.stringify({call}));"))
+
+    def test_only_the_lanterns_that_changed_light_up_after_the_first_time_in_a_day(self):
+        now = '{ "あ": 3, "い": 2, "う": 1 }'
+        self.assertEqual(self.lanterns(f"lanternStart(null, {now}, 'today')"), {"あ": 0, "い": 0, "う": 0})
+        seen = '{ day: "%s", stages: { "あ": 3, "い": 1 } }'
+        self.assertEqual(self.lanterns(f"lanternStart({seen % 'yesterday'}, {now}, 'today')"), {"あ": 0, "い": 0, "う": 0})
+        # あ stays as it was, い was Learning and う wasn't on the chart yet
+        self.assertEqual(self.lanterns(f"lanternStart({seen % 'today'}, {now}, 'today')"), {"あ": 3, "い": 1, "う": 0})
+
+    def test_every_kana_has_its_place_on_a_cord(self):
+        row = self.lanterns("""kanaRows({ items: [["わ", "wa"], ["を", "wo"], ["ん", "n"]].map(([kana, romaji]) => ({ kana, romaji })) },
+            ["a", "i", "u", "e", "o"]).map(([head, cells]) => [head, cells.map(c => c && c.kana)])""")
+        self.assertEqual(row, [["わ", ["わ", None, "ん", None, "を"]]])
+        sizes = "[3, 5, 6, 9, 12].map(n => ropesOf(Array.from({ length: n }, (_, i) => i)).map(r => r.length))"
+        self.assertEqual(self.lanterns(sizes), [[3], [5], [6], [5, 4], [6, 6]])
+
     def practice(self, steps: str) -> dict:
         """Run free practice's picker over ten kana (a, i, … ko) with a fixed random sequence."""
         start, end = SCRIPT.index("const PRACTICE_WEIGHT"), SCRIPT.index("function runPractice")

@@ -277,14 +277,7 @@ async function renderReview() {
   room.classList.remove("ended");
   clear();
   if (!$("#due-badge").hidden) focusOn(true);  // cards are due: straight into the night, without a flash of the menus
-  if (!$("#review-sky").children.length) {  // the stars, always in the same places
-    let seed = 7;
-    const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-    $("#review-sky").append(...Array.from({ length: 60 }, () => {
-      const d = (1 + rnd() * 1.7).toFixed(1);
-      return el("i", { style: `left:${(rnd() * 100).toFixed(1)}%;top:${(rnd() * 64).toFixed(1)}%;width:${d}px;height:${d}px;opacity:${(.2 + rnd() * .55).toFixed(2)}` });
-    }));
-  }
+  if (!$("#review-sky").children.length) $("#review-sky").append(...stars(60, 64));
 
   /* ---- the session's settings, behind the sliders button ---- */
   const settingsBtn = $("#review-settings"), options = $("#review-options");

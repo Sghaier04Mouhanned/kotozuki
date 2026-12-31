@@ -141,6 +141,16 @@ function tween(ms, step) {
   requestAnimationFrame(frame);
 }
 
+// `n` stars over the top `down` percent of a night sky, always in the same places.
+function stars(n, down) {
+  let seed = 7;
+  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  return Array.from({ length: n }, () => {
+    const d = (1 + rnd() * 1.7).toFixed(1);
+    return el("i", { style: `left:${(rnd() * 100).toFixed(1)}%;top:${(rnd() * down).toFixed(1)}%;width:${d}px;height:${d}px;opacity:${(.2 + rnd() * .55).toFixed(2)}` });
+  });
+}
+
 // A number counts up to its value.
 function countUp(node, to, { from = 0, suffix = "", ms = 700 } = {}) {
   if (!node) return;
