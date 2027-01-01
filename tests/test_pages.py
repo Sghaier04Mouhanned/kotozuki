@@ -211,6 +211,11 @@ class Grammar(Base):
 
 
 class SearchEngines(Base):
+    def test_a_level_is_introduced_as_in_the_app(self):
+        script = (Path(pages.__file__).parent / "static" / "js" / "practice.js").read_text(encoding="utf-8")
+        for level, intro in pages.LEVEL_INTROS.items():
+            self.assertIn(f'{level}: "{intro}"', script)
+
     def test_the_sitemap_lists_every_page(self):
         with mock.patch.dict("os.environ", {"TUTOR_PUBLIC_URL": "https://kotozuki.com"}):
             r = self.visitor.get("/sitemap.xml")

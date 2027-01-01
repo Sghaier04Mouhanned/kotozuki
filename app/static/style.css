@@ -603,9 +603,6 @@ kbd {
 .lesson-card .jp { font-family: var(--jp); font-size: 1.1rem; }
 .lesson-card .title { font-family: var(--serif); font-weight: 500; font-size: 1.05rem; }
 .lesson-card .goal { color: var(--muted); font-size: .85rem; }
-.status-pill { font-size: .72rem; font-weight: 600; border-radius: 999px; padding: 0 .5rem; }
-.status-pill.done { color: var(--ok); background: var(--ok-soft); }
-.status-pill.started { color: var(--accent); background: var(--accent-soft); }
 
 .level-block + .level-block { margin-top: 2.25rem; }
 .level-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
@@ -2047,57 +2044,139 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .link-btn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-size: .9rem; cursor: pointer;
   text-decoration: underline; text-underline-offset: 3px; }
 
-/* ---------- Lessons, as drawn: the next one, the level's path, how far it has come ---------- */
-.lessons-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 1rem; margin-bottom: 1.4rem; }
-.lessons-top .page-head { margin: 0; flex: 1 1 24rem; }
-.lessons-layout { display: flex; flex-wrap: wrap; gap: 1.4rem; align-items: flex-start; }
-.lessons-main { flex: 999 1 28rem; min-width: 0; display: flex; flex-direction: column; gap: 1.25rem; }
-.lesson-next { display: flex; flex-wrap: wrap; gap: 1.4rem; align-items: center; padding: 1.5rem; border-radius: 20px;
-  background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); box-shadow: var(--shadow); }
-.lesson-next.done { border-color: var(--border); }
-.lesson-next-glyph { flex: none; width: 96px; height: 96px; border-radius: 18px; background: var(--surface-2); display: grid;
-  place-items: center; font-family: var(--jp); font-size: 3.2rem; color: var(--accent); }
-.lesson-next-main { flex: 1 1 18rem; min-width: 0; display: flex; flex-direction: column; gap: .35rem; }
-.lesson-next-main > .muted:first-child { font-size: .85rem; }
-.lesson-next h2 { margin: 0; font-family: var(--serif); font-size: 1.5rem; }
-.lesson-next-main p { margin: 0; }
-.lesson-next-jp { font-family: var(--jp); color: var(--muted); }
-.lesson-next-ex { font-family: var(--jp); font-size: 1.15rem; line-height: 2; }
-.lesson-next-counts { font-size: .85rem; }
-.lesson-next .btn-row { justify-content: flex-start; margin-top: .5rem; }
-.lessons-path { display: flex; flex-direction: column; gap: .6rem; }
-.lessons-path-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
-.lessons-path-head h2 { margin: 0; font-size: 1rem; font-family: var(--ui); font-weight: 700; }
-.lessons-path .level-intro { margin: 0; font-size: .9rem; }
-.lesson-path { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
-.lesson-row { display: flex; align-items: center; gap: .9rem; width: 100%; padding: .75rem .9rem; border-radius: 14px; text-align: left;
-  background: var(--surface); border: 1px solid var(--border); color: var(--text); text-decoration: none; font: inherit; cursor: pointer;
-  transition: border-color .15s; box-sizing: border-box; }
-.lesson-row:hover { border-color: var(--border-hover); }
-.lesson-row.new { background: transparent; border-style: dashed; border-color: var(--border-strong); }
-.lesson-row.new .lesson-row-title { color: var(--muted-page); }
-.lesson-row.next { border: 2px solid var(--accent); background: var(--accent-soft); padding: calc(.75rem - 1px) calc(.9rem - 1px); }
-.lesson-row-num { width: 2.4rem; flex: none; font-family: var(--serif); color: var(--muted); font-variant-numeric: tabular-nums; }
-.lesson-row.next .lesson-row-num { color: var(--accent); font-weight: 700; }
-.lesson-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.lesson-row-title { font-weight: 500; }
-.lesson-row-jp { font-size: .85rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lesson-row-jp:lang(ja) { font-family: var(--jp); }
-.lesson-row-tag { font-size: .82rem; color: var(--accent); flex: none; }
-.lesson-row .seal-mark { flex: none; }
-.lesson-side { flex: 1 1 16rem; min-width: 0; display: flex; flex-direction: column; gap: 1.25rem; }
+/* a card beside a page's main column */
 .lesson-side-card { display: flex; flex-direction: column; gap: .75rem; padding: 1.25rem; border-radius: 18px;
   background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); }
-.lesson-side-head { display: flex; align-items: center; gap: .85rem; }
-.lesson-side-head b { display: block; font-family: var(--serif); font-size: 1.2rem; }
-.lesson-side-head .muted { font-size: .82rem; }
-.lesson-meter { font-size: .9rem; }
-.lesson-meter-head { display: flex; justify-content: space-between; gap: .5rem; margin-bottom: .3rem; }
-.lesson-meter .progress { height: 6px; }
-.lesson-meter .progress-fill { background: var(--moon); }
-.lesson-side-link { display: flex; justify-content: space-between; gap: .5rem; padding: .6rem .8rem; border-radius: 10px; background: var(--deep);
-  color: var(--text); text-decoration: none; font-size: .9rem; }
-.lesson-side-link:hover { background: var(--surface-2); }
+
+/* ---------- Lessons: a level's lessons as stone lanterns along a trail over the hills, down to the next level's gate
+   (drawn by js/practice.js); the page's own ground is the nearest hill ---------- */
+.container:has(> #view-lessons:not([hidden]) > .trail) {
+  --sky-1: #0b0d1c; --sky-2: #3a3468; --hill-far: #3a3a72; --hill-near: #16172c; --tree: #0d0e1e; --moon: #f3e9cb; --moon-dark: #20244a;
+  --moon-rim: rgba(239, 228, 196, .2); --stone-1: #8d8ca8; --stone-2: #66668a; --stone-3: #43446a; --pane: #1b1c38; --torii-1: #b8452f; --torii-2: #7c2c26;
+  --flame: #f6cf8b; --flame-glow: 255, 205, 125; --dots: #8582ad; --note: #1d1f38; --track: #2a2c4a; --soft: #bab8d2; --next: #bcaaf0; --seal: #e8694f; --gutter: 2.5rem;
+  max-width: none; padding: 2.5rem 0 0; background: linear-gradient(var(--sky-1) 12rem, transparent 0);
+}
+:root[data-theme="daylight"] .container:has(> #view-lessons:not([hidden]) > .trail) {
+  --sky-1: #f6f0e3; --sky-2: #f0cfb4; --hill-far: #d9bfb2; --hill-near: #ebe2cf; --tree: #a79b83; --moon: #e6bd57; --moon-dark: #e9dcc6;
+  --moon-rim: rgba(150, 115, 40, .4); --stone-1: #aaa299; --stone-2: #8b837d; --stone-3: #6a6263; --pane: #55504f; --torii-1: #c8482f; --torii-2: #93321f;
+  --flame: #ffbe4a; --flame-glow: 245, 165, 45; --dots: #a08c7c; --note: #fffdf8; --track: #dcd2be; --soft: #57505f; --next: #4f3d93; --seal: #b73a25;
+}
+body:has(#view-lessons:not([hidden]) > .trail) { background: #16172c; }  /* --hill-near, down to the foot of the page */
+:root[data-theme="daylight"] body:has(#view-lessons:not([hidden]) > .trail) { background: #ebe2cf; }
+.container:has(> #view-lessons:not([hidden]) > .trail) > .subnav { width: calc(100% - 2 * var(--gutter)); max-width: calc(1180px - 2 * var(--gutter)); margin: 0 auto; }
+.trail { container: trail / inline-size; }
+.trail > .feedback { margin: 1rem var(--gutter); }
+.trail-scene { position: relative; isolation: isolate; overflow: hidden; background: linear-gradient(var(--sky-1), var(--sky-2) 560px); }
+.trail-stars { position: absolute; z-index: -1; inset: 0 0 auto; height: 330px; max-width: 1180px; margin: 0 auto; mask-image: linear-gradient(90deg, transparent 46%, #000 62%); }
+.trail-stars i { position: absolute; border-radius: 50%; background: var(--moon); }
+:root[data-theme="daylight"] .trail-stars { display: none; }
+
+/* the page's name, the level, the lesson to do next and the moon */
+.trail-top { position: relative; z-index: 4; display: grid; grid-template: "head sky" auto "next sky" 1fr / minmax(0, 1fr) auto; column-gap: 2rem;
+  max-width: 1180px; min-height: 318px; margin: 0 auto; padding: 1.6rem var(--gutter) 0; }
+.trail-head { grid-area: head; }
+.trail-head h1 { margin: 0; font-size: 2.15rem; line-height: 1.2; }
+.trail-head h1 span { margin-left: .15rem; font-family: var(--serif); font-size: 1.38rem; color: var(--accent); }
+.trail-tabs { display: flex; gap: .25rem; margin: .6rem 0 1.25rem -.75rem; }
+.trail-tabs button { position: relative; min-width: 48px; min-height: 44px; border: 0; border-radius: 12px; background: none; color: var(--soft); font: inherit; cursor: pointer; }
+.trail-tabs button:hover { color: var(--text); }
+.trail-tabs [aria-pressed="true"] { color: var(--text); font-weight: 700; }
+.trail-tabs [aria-pressed="true"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 5px; height: 2px; border-radius: 2px; background: var(--accent); }
+.trail-next { grid-area: next; }
+.trail-next p { margin: 0; color: var(--soft); }
+.trail-next h2 { font-size: 1.56rem; line-height: 1.2; text-wrap: balance; }
+.trail-next .trail-kicker { font-size: .94rem; color: var(--accent); }
+.trail-next .trail-example { margin-top: .35rem; color: var(--text); font-family: var(--jp); font-size: 1.25rem; line-height: 2; }
+.trail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-top: .9rem; }
+.trail-actions .btn:not(.btn-primary) { background: color-mix(in srgb, var(--sky-1) 40%, transparent); }
+.trail-actions small { font-size: .88rem; color: var(--soft); }
+.trail-sky { grid-area: sky; width: 230px; text-align: center; }
+.trail-sky svg { display: block; width: 190px; margin: 0 auto .25rem; overflow: visible; }
+.trail-sky b { display: block; font-family: var(--serif); font-size: 1.13rem; }
+.trail-sky span { font-size: .88rem; color: var(--soft); }
+.trail-sky .moon-dark { stroke: var(--moon-rim); stroke-width: 1.5; }
+.trail stop { stop-color: rgb(var(--flame-glow)); }
+
+/* the hills and the way over them */
+.trail-field { position: relative; max-width: 1180px; margin: 0 auto; }
+.trail-field ol { list-style: none; margin: 0; padding: 0; }
+.trail-hills { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.trail-hill { fill: var(--hill); }
+.trail-tree { fill: color-mix(in srgb, var(--tree) 62%, var(--hill)); }
+.trail-snow { fill: color-mix(in srgb, #fff 26%, var(--hill)); }
+.trail-way { fill: none; stroke: var(--dots); stroke-opacity: .5; stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 1 11; }
+.trail-lit { fill: none; stroke: var(--flame); stroke-width: 3.5; stroke-linecap: round; }
+.trail-lit.halo { stroke-width: 15; stroke-opacity: .16; }
+
+/* a lantern and its lesson */
+.trail-stone { position: absolute; z-index: 2; display: block; border-radius: 14px; color: inherit; text-align: center; text-decoration: none; }
+.trail-stone svg { display: block; margin: 0 auto; overflow: visible; transform-origin: 50% 100%; transition: scale .4s var(--ease); }
+.trail-stone:hover svg { scale: 1.07; }
+.trail .s1 { fill: var(--stone-1); }
+.trail .s2 { fill: var(--stone-2); }
+.trail .s3 { fill: var(--stone-3); }
+.trail .pane { fill: var(--pane); }
+.trail .bars { stroke: var(--stone-3); stroke-width: 1.3; }
+.trail .fire { fill: var(--flame); }
+.trail .flame { opacity: 0; }
+.trail-stone.low .flame { opacity: .42; }
+.trail-stone.done .flame { opacity: 1; }
+.trail-stone.unlit .flame { opacity: 0; }
+.trail-name { display: block; margin-top: 9px; padding: 0 5px; font-size: .88rem; line-height: 1.32; color: color-mix(in srgb, var(--text) 84%, transparent);
+  text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
+.trail-name b { font-family: var(--serif); font-weight: 600; }
+.trail-stone.now .trail-name { color: var(--next); font-weight: 700; }
+.trail-stone:hover .trail-name { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.trail-name .seal-mark { width: 19px; height: 19px; border-width: 1.5px; border-radius: 4px; font-size: 12px; vertical-align: -3px; background: none; }
+.trail-stone.fresh .seal-mark { visibility: hidden; }
+
+/* the traveller, the gate and what a lesson teaches */
+.trail-walker { position: absolute; z-index: 3; left: 0; top: 0; width: 46px; height: 58px; margin: -57px 0 0 -23px; pointer-events: none; }
+.trail-walker svg { display: block; width: 100%; height: 100%; overflow: visible; transform-origin: 50% 100%; }
+.trail-walker .lamp { transform-origin: 41px 18px; }
+.trail-gate { position: absolute; z-index: 1; transform: translate(-50%, -100%); font: 600 .88rem/1.2 var(--serif); text-align: center; white-space: nowrap; color: var(--soft); transition: color 1s; }
+.trail-gate svg { display: block; margin: 0 auto; overflow: visible; }
+.trail-gate .flame { transition: opacity 1.4s; }
+.trail-gate.open { color: var(--text); }
+.trail-gate.open .flame { opacity: 1; }
+.trail .t1 { fill: var(--torii-1); }
+.trail .t2 { fill: var(--torii-2); }
+.trail-note { position: absolute; z-index: 6; width: 250px; padding: .8rem .95rem; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--note);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .33); font-size: .88rem; line-height: 1.45; pointer-events: none; }
+.trail-note b { display: block; font-size: 1.13rem; font-weight: 600; }
+.trail-note span { color: var(--soft); }
+.trail-note small { display: block; margin-top: .2rem; font-size: inherit; color: var(--accent); }
+
+/* under the trail: how far the level has come, and what goes with it */
+.trail-ground { position: relative; z-index: 3; display: grid; grid-template-columns: 1.25fr 1fr; gap: 1.75rem 4rem; max-width: 1180px; margin: 0 auto; padding: .9rem var(--gutter) 2.5rem; }
+.trail-ground h2 { margin-bottom: .75rem; font-size: 1.19rem; }
+.trail-ground p { margin: -.4rem 0 .75rem; font-size: .94rem; color: var(--soft); }
+.trail-bar { display: grid; grid-template-columns: 74px minmax(0, 1fr) 96px; gap: .75rem; align-items: center; min-height: 32px; font-size: .94rem; }
+.trail-bar i { display: block; height: 7px; border-radius: 9px; background: var(--track); overflow: hidden; }
+.trail-bar i i { background: var(--accent); }
+.trail-bar span:last-child, .trail-go span { font-size: .88rem; color: var(--soft); text-align: right; }
+.trail-go { display: flex; justify-content: space-between; align-items: center; gap: .65rem; min-height: 38px; color: var(--text); font-size: .94rem; text-decoration: none; }
+.trail-go:hover { color: var(--accent); }
+
+@container trail (max-width: 760px) {
+  .trail-top { grid-template: "head sky" auto "next next" auto / minmax(0, 1fr) auto; column-gap: .75rem; min-height: 0; padding-top: 1.1rem; }
+  .trail-tabs { margin: .4rem 0 .9rem -.65rem; gap: 0; }
+  .trail-tabs button { min-width: 42px; }
+  .trail-tabs [aria-pressed="true"]::after { left: 8px; right: 8px; }
+  .trail-next { padding-bottom: .25rem; }
+  .trail-next h2 { font-size: 1.44rem; }
+  .trail-sky { width: 104px; }
+  .trail-sky svg { width: 84px; }
+  .trail-sky b { font-size: .94rem; }
+  .trail-sky span { display: none; }
+  .trail-name { font-size: .84rem; }
+  .trail-gate { font-size: .8rem; }
+  .trail-gate [lang="ja"] { display: block; width: 3em; margin: 0 auto; white-space: normal; }  /* おめで / とう */
+  .trail-ground { grid-template-columns: minmax(0, 1fr); padding-bottom: 2rem; }
+}
+@media (max-width: 900px) { .container:has(> #view-lessons:not([hidden]) > .trail) { --gutter: 1rem; padding-top: 1.25rem; } }
+@media (max-width: 640px) { .container:has(> #view-lessons:not([hidden]) > .trail) { --gutter: .75rem; padding-top: 1rem; } }
+@media (prefers-reduced-motion: reduce) { .trail-stone svg, .trail-gate, .trail-gate .flame { transition: none; } }
 
 /* ---------- Notebook, as drawn: tabs with counts, search, a status filter; words as cards, one open ---------- */
 .notebook-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem;

@@ -60,6 +60,9 @@ const ICONS = {
   crescent: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16a4 8 0 0 0 0-16z" fill="currentColor" stroke="none"/>',
 };
 
+// English with some Japanese in it (a lesson's title, say): the Japanese in its own font.
+const withJapanese = text => text.split(/([〜～々\u3040-\u30ff\u3400-\u9fff]+)/).map((bit, i) => i % 2 ? el("span", { lang: "ja" }, bit) : bit);
+
 // A page's heading: the Japanese name above it, the title, and a line under it.
 function pageHead(jp, title, sub) {
   return el("header", { class: "page-head" },

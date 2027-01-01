@@ -49,6 +49,8 @@ There are two ways to use it:
   adjective past, counting and prices, 〜ています, days and dates, から/が, て-form linking,
   comparisons, もう/まだ and frequency, できます/上手/分かります, 〜てもいい/〜てはいけない,
   〜ないでください, dictionary form, counters
+- A level's lessons are stone lanterns along a trail over the hills: one lights when you finish its
+  lesson, a traveller waits at the next, and the trail ends at the gate to the next level
 - Key points, example sentences with furigana and romaji, and vocabulary in each lesson
 - "Practice with Sensei" runs exercises grounded in the lesson's own content
 - Completing a lesson adds its vocabulary to your reviews

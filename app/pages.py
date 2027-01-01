@@ -511,7 +511,7 @@ def word_page(name: str, request: Request, page_no: str = Query("1", alias="page
 
 # --- Grammar (the lessons) ---------------------------------------------------------------------
 
-LEVEL_INTROS = {  # as on the app's lesson list (static/js/practice.js, renderLessons)
+LEVEL_INTROS = {  # as under the app's lesson trail (static/js/practice.js, LEVEL_INTRO)
     "N5": "The basics: polite sentences, particles, verbs, adjectives and counting.",
     "N4": "Builds on N5: plain forms, experience, ability, plans, obligations and conditions.",
     "N3": "Everyday intermediate grammar: timing, cause and effect, viewpoints, rules and decisions.",

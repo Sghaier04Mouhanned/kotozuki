@@ -319,133 +319,367 @@ function miniMoon(f, size = 56) {
   return svg;
 }
 
-// The lessons of a level as a path: the next lesson large at the top, then every lesson in order
-// (a run of finished ones folded into one row), and beside it how far the level has come.
-async function renderLessons() {
-  const body = $("#lessons-body");
-  body.classList.toggle("bare", !routeArg);  // the list sits on the page; a lesson on its panel
+/* ----- the lessons of a level: a trail over the hills ----- */
+
+// A level's lessons stand along a trail that runs down over the hills to the next level's gate: a stone lantern
+// for each, dark until its turn, a low flame at the one to do next, where a traveller waits, and lit when it's done.
+// How high each level's hills are, how many trees they carry, and whether there is snow:
+const TRAIL_LAND = { N5: [9, .35], N4: [13, .75], N3: [17, .55], N2: [22, .4], N1: [27, .25, true] };
+
+// Where everything stands on a trail `w` pixels wide with `out` more of the page on either side. Each row of lanterns
+// has its ridge, the farthest first: walked to the right, the next back to the left, and so on. A place is [x, y, its
+// ridge, how far along the trail]. `names` is how tall each lesson's name is: the ridges move apart to clear them.
+function trailPlan(n, w, level, out = 0, names = []) {
+  const small = w < 700, per = w >= 960 ? 6 : small ? 3 : 5, rows = Math.ceil(n / per), edge = small ? 20 : 64, col = (w - edge * 2) / per;
+  const [high] = TRAIL_LAND[level], swell = high * (small ? .5 : .8), first = small ? 84 : 96;
+  const wave = (r, x) => swell * (Math.sin(x / w * 5.2 + r * .6) + .45 * Math.sin(x / w * 11 + r * 1.1));
+  const near = r => rows > 1 ? r / (rows - 1) : 1;
+  const stone = r => { const wide = small ? 34 + 6 * near(r) : 36 + 9 * near(r); return [wide, wide * 92 / 60]; };
+  const column = i => { const r = Math.floor(i / per), c = i % per; return [r, edge + (r % 2 ? per - c - .5 : c + .5) * col]; };
+  let pitch = (w < 960 ? 150 : 134) + high * .35, under = small ? 92 : 84;
+  names.forEach((tall, i) => {
+    const [r, x] = column(i);
+    if (r < rows - 1) pitch = Math.max(pitch, tall + 15 + stone(r + 1)[1] + wave(r, x) - wave(r + 1, x));
+    else under = Math.max(under, tall + 24 + wave(r, x));
+  });
+  const crest = (r, x) => first + r * pitch + wave(r, x), points = [];
+  for (let r = 0; r < rows; r++) {
+    const from = r % 2 ? w - edge * .55 : edge * .55, to = w - from;
+    if (r === 0) {  // in from the side of the page
+      for (let x = -out - 30; x < from; x += 6) points.push([x, crest(0, x), 0]);
+    } else {  // round the end of the ridge above and down onto this one
+      const [, y0] = points.at(-1), y1 = crest(r, from), bend = from + (r % 2 ? 1 : -1) * edge * (small ? .45 : .6);
+      for (let i = 1; i <= 18; i++) {
+        const t = i / 18, u = 1 - t;
+        points.push([(u ** 3 + t ** 3) * from + 3 * u * t * bend, (u ** 3 + 3 * u * u * t) * y0 + (3 * u * t * t + t ** 3) * y1, r]);
+      }
+    }
+    const steps = Math.round(w / 12);
+    for (let i = 1; i <= steps; i++) { const x = from + (to - from) * i / steps; points.push([x, crest(r, x), r]); }
+  }
+  points.forEach((p, i) => { p[3] = i ? points[i - 1][3] + Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) : 0; });
+  const along = (r, x) => {  // how far it is to x on ridge r
+    const y = crest(r, x);
+    return points.reduce((best, p) => { const d = p[2] === r ? Math.hypot(p[0] - x, p[1] - y) : Infinity; return d < best[0] ? [d, p[3]] : best; }, [Infinity, 0])[1];
+  };
+  const spots = Array.from({ length: n }, (_, i) => { const [r, x] = column(i); return [x, crest(r, x), r, along(r, x)]; });
+  // The gate stands at the end of the last ridge, whole even where the page ends with the trail.
+  const last = rows - 1, side = last % 2 ? -1 : 1, wide = small ? Math.min(40, w * .105) : Math.min(92, 72 + out), inset = small ? Math.min(27, w * .078) : Math.max(edge / 2, wide / 2 + 6 - out);
+  const gateX = side > 0 ? w - inset : inset, end = along(last, gateX - side * 7);
+  return { w, h: Math.ceil(first + last * pitch + under), out, small, per, rows, edge, col, near, crest, stone, points, spots, gate: [gateX, crest(last, gateX) + 3, wide],
+    place: i => i < n ? Math.max(0, spots[i][3] - (small ? 32 : 50)) : end };  // where the traveller waits for lesson i
+}
+
+// What moves when a level's trail is shown, given how it was last `seen`: the first time in a day the light runs all
+// along it; after that only the lessons finished since (`done` is every finished one) and the traveller, `from` where
+// they were.
+function trailNews(seen, day, done, at) {
+  return { opening: seen?.day !== day, fresh: seen ? done.filter(id => !seen.done.includes(id)) : [], from: seen ? seen.at : at };
+}
+
+// The hills of a plan, a group for each ridge (its trees, the hill, its snow), and over them the trail, dotted.
+const TRAIL_TREES = {
+  pine: "M0 -2.3L.42 -1.45H.2L.62 -.7H.25L.75 0H-.75L-.25 -.7H-.62L-.2 -1.45H-.42Z",
+  round: "M-.1 0L-.05 -1H.07L.12 0ZM-.62 -1.6a.62 .62 0 1 1 1.24 0a.62 .62 0 1 1 -1.24 0M-.95 -1.15a.45 .45 0 1 1 .9 0a.45 .45 0 1 1 -.9 0M.02 -1.2a.48 .48 0 1 1 .96 0a.48 .48 0 1 1 -.96 0",
+};
+function trailHills(plan, level) {
+  const { w, h, out, small, per, rows, edge, col, near, crest, points } = plan, [, trees, snow] = TRAIL_LAND[level], across = [];
+  let seed = 11 + LEVELS.indexOf(level) * 5;
+  const chance = () => (seed = seed * 16807 % 2147483647) / 2147483647;  // the same trees every time
+  for (let x = -out - 10; x <= w + out + 20; x += 14) across.push(x);
+  const line = (xs, y) => xs.map((x, i) => `${x.toFixed(1)} ${y(x, i).toFixed(1)}`).join("L");
+  const ridges = Array.from({ length: rows }, (_, r) => {
+    const size = .62 + .38 * near(r), wood = [];
+    for (let g = 0; g <= per; g++) {
+      if (chance() >= trees || (r === rows - 1 && g === (r % 2 ? 0 : per))) continue;  // none where the gate stands
+      const x = edge + g * col + (chance() - .5) * 18;
+      if (small && (g === 0 || g === per)) continue;
+      wood.push(svg("path", { class: "trail-tree", d: level === "N3" ? TRAIL_TREES.round : TRAIL_TREES.pine,
+        transform: `translate(${x.toFixed(1)} ${(crest(r, x) + 2).toFixed(1)}) scale(${((small ? 17 : 25) * size * (.8 + chance() * .5)).toFixed(1)})` }));
+    }
+    return svg("g", { style: `--hill: color-mix(in srgb, var(--hill-near) ${Math.round(near(r) * 100)}%, var(--hill-far))` }, wood,
+      svg("path", { class: "trail-hill", d: `M${-out - 10} ${h + 40}L${line(across, x => crest(r, x) + 1)}V${h + 40}Z` }),
+      snow && svg("path", { class: "trail-snow", d: `M${line(across, x => crest(r, x))}L${line([...across].reverse(), (x, i) => crest(r, x) + 7 + i % 2 * 6 * size)}Z` }));
+  });
+  const d = `M${points.map(p => `${p[0].toFixed(1)} ${(p[1] + 4).toFixed(1)}`).join("L")}`;
+  return [...ridges, ...["trail-way", "trail-lit halo", "trail-lit"].map(cls => svg("path", { class: cls, d, pathLength: points.at(-1)[3] }))];
+}
+
+// The drawings: a stone lantern, the gate, the traveller and the moon. What can be lit is a `flame` (style.css).
+const TRAIL_STONE = `<circle class="flame" cx="30" cy="42" r="52" fill="url(#trail-light)"/>
+  <path class="s2" d="M30 1C25 6 25 10 30 13C35 10 35 6 30 1ZM18 31H42V53H18Z"/><path class="s3" d="M18 31H24V53H18Z"/>
+  <path class="pane" d="M23 35.5H37V49H23Z"/><path class="flame fire" d="M23 35.5H37V49H23Z"/><path class="flame" d="M30 37C26 42 26 47 30 47.5C34 47 34 42 30 37Z" fill="#fffbe6"/>
+  <path class="bars" d="M30 35.5V49M23 42H37"/>
+  <path class="s1" d="M30 11C34 19 45 23 58 25C57 29 56 31 54 32H6C4 31 3 29 2 25C15 23 26 19 30 11Z"/><path class="s2" d="M30 11C26 19 15 23 2 25C3 29 4 31 6 32H23C26 26 29 19 30 11Z"/>
+  <path class="s3" d="M6 32H54L50 34.5H10Z"/><path class="flame fire" d="M15 33H45L42 34.8H18Z"/>
+  <path class="s1" d="M9 53H51L45 60H15ZM24 60H36L38 80H22ZM14 80H46L52 91H8Z"/><path class="s3" d="M24 60H29L28 80H22Z"/><path class="s2" d="M9 53H24L23 60H15ZM22 68H38V71H22ZM14 80H27L24 91H8Z"/>`;
+const TRAIL_GATE = `<circle class="flame" cx="40" cy="42" r="62" fill="url(#trail-light)"/>
+  <path class="t1" d="M17 20L13 76H22L24 20ZM56 20L58 76H67L63 20Z"/><path class="t2" d="M17 20L13 76H17L20 20ZM56 20L58 76H62L59.5 20Z"/>
+  <path class="t1" d="M12 30H68V36H12Z"/><path class="t2" d="M37 17H43V31H37Z"/>
+  <path class="t1" d="M1 6C24 13 56 13 79 6L77 15C56 20 24 20 3 15Z"/><path class="t2" d="M1 6C24 13 56 13 79 6L78.3 9.5C56 16 24 16 1.7 9.5Z"/>`;
+const TRAIL_TRAVELLER = `<g stroke="#2a2233" stroke-width="3.4" stroke-linecap="round"><path class="leg" d="M17 45L15 56"/><path class="leg" d="M22 45L25 56"/></g>
+  <path d="M19 17C11 24 9 38 9 47C15 50 25 50 30 47C30 36 27 23 19 17Z" fill="#4b5a8c"/><path d="M19 17C11 24 9 38 9 47C12 48.5 15 49 18 49.2C16 38 16 26 19 17Z" fill="#35416c"/>
+  <path d="M12 35C18 37 25 37 29.5 35" fill="none" stroke="#c9a66b" stroke-width="2.2"/><circle cx="20" cy="17.5" r="5.5" fill="#e9c3a0"/>
+  <path d="M19 3C23 10 29 14 34 17C26 20 12 20 4 17C10 14 15 10 19 3Z" fill="#d6b477"/><path d="M19 3C15 10 10 14 4 17C8 18.6 12 19.2 16 19.3C16 13 17 8 19 3Z" fill="#a98752"/>
+  <path d="M25 31L41 18" stroke="#7a5d43" stroke-width="2" stroke-linecap="round"/>
+  <g class="lamp"><circle cx="41" cy="28" r="21" fill="url(#trail-light)"/><path d="M41 18V21" stroke="#3b2f2e"/><rect class="fire" x="36" y="21" width="10" height="14" rx="4.5"/>
+  <path d="M36.5 25H45.5M36 28H46M36.5 31H45.5" stroke="#9a5d2c" stroke-opacity=".45" stroke-width=".8"/><path d="M38 20.5H44M38 35.5H44" stroke="#3b2f2e" stroke-width="2"/></g>`;
+const TRAIL_MOON = `<defs><radialGradient id="trail-light"><stop offset=".12" stop-opacity=".62"/><stop offset=".5" stop-opacity=".17"/><stop offset="1" stop-opacity="0"/></radialGradient>
+  <radialGradient id="trail-shine"><stop offset=".45" stop-opacity=".34"/><stop offset="1" stop-opacity="0"/></radialGradient></defs>
+  <circle class="shine" cx="100" cy="100" r="160" fill="url(#trail-shine)"/><circle class="moon-dark" cx="100" cy="100" r="82"/><path class="moon-lit"/>`;
+function drawing(box, art) {
+  const node = svg("svg", { viewBox: box, "aria-hidden": "true" });
+  node.innerHTML = art;
+  return node;
+}
+
+// The trail of a level's lessons (`list`), the traveller at number `at` of them, or past the last at the gate. draw()
+// sets it out for the room there is, all still; open() runs the light along it; catchUp() shows what has changed.
+function lessonTrail(list, level, at) {
+  const after = LEVELS[LEVELS.indexOf(level) + 1];
+  const stones = list.map((l, i) => {
+    const done = l.status === "done", begun = l.status === "started";
+    return el("a", { class: `trail-stone${done ? " done" : begun || i === at ? " low" : ""}${i === at ? " now" : ""}`, href: `#lessons/${l.id}`, "aria-current": i === at ? "step" : null },
+      drawing("0 0 60 92", TRAIL_STONE),
+      el("span", { class: "trail-name" }, el("b", {}, l.number), " ", withJapanese(l.title), done ? ["\u00a0", sealMark("済", "Done")] : "",
+        begun ? el("span", { class: "visually-hidden" }, ", in progress") : ""));
+  });
+  const hills = svg("svg", { class: "trail-hills", "aria-hidden": "true" });
+  const gate = el("div", { class: "trail-gate" }, after ? `${after} gate` : el("span", { lang: "ja" }, "おめでとう"), drawing("0 0 80 76", TRAIL_GATE));
+  const figure = drawing("0 0 46 58", TRAIL_TRAVELLER), walker = el("div", { class: "trail-walker", "aria-hidden": "true" }, figure);
+  const note = el("div", { class: "trail-note", id: "trail-note", role: "tooltip", hidden: true });
+  const node = el("div", { class: "trail-field" }, hills, el("ol", { "aria-label": `${level} lessons` }, stones.map(s => el("li", {}, s))), gate, walker, note);
+  let plan = null, here = 0, walks = 0;
+
+  function draw() {
+    const w = node.clientWidth, out = Math.max(0, Math.ceil((node.parentNode.clientWidth - w) / 2));
+    if (!w || (plan?.w === w && plan.out === out)) return;
+    walks++;
+    hush();
+    plan = trailPlan(list.length, w, level, out);
+    const wide = plan.col - 4;
+    stones.forEach(s => { s.style.width = `${wide}px`; });
+    plan = trailPlan(list.length, w, level, out, stones.map(s => s.lastChild.offsetHeight));
+    node.style.height = `${plan.h}px`;
+    hills.setAttribute("viewBox", `0 0 ${w} ${plan.h}`);
+    hills.replaceChildren(...trailHills(plan, level));
+    stones.forEach((s, i) => {
+      const [x, y, r] = plan.spots[i], [sw, sh] = plan.stone(r);
+      Object.assign(s.style, { left: `${x - wide / 2}px`, top: `${y - sh + 5}px` });
+      Object.assign(s.firstChild.style, { width: `${sw}px`, height: `${sh}px` });
+    });
+    Object.assign(gate.style, { left: `${plan.gate[0]}px`, top: `${plan.gate[1]}px` });
+    gate.lastChild.style.width = `${plan.gate[2]}px`;
+    stand(plan.place(at));
+  }
+
+  // The traveller at s along the trail, facing the way they go, with the light behind them.
+  function stand(s, back = false) {
+    here = s;
+    const p = plan.points;
+    let lo = 0, hi = p.length - 1;
+    while (lo < hi - 1) { const mid = (lo + hi) >> 1; if (p[mid][3] <= s) lo = mid; else hi = mid; }
+    const a = p[lo], b = p[hi], t = clamp01((s - a[3]) / (b[3] - a[3] || 1)), y = a[1] + (b[1] - a[1]) * t;
+    const size = (plan.small ? .72 : .84) + (plan.small ? .1 : .16) * y / plan.h;
+    walker.style.transform = `translate(${a[0] + (b[0] - a[0]) * t}px, ${y + 5}px)`;
+    figure.style.transform = `scale(${(b[0] < a[0] - .01) === back ? size : -size}, ${size})`;
+    for (const light of hills.querySelectorAll(".trail-lit")) light.style.strokeDasharray = `${s} ${p.at(-1)[3] + 40}`;
+  }
+
+  // They walk to `to` in `ms`, legs and lantern swinging; when the trail is drawn again they're there at once.
+  const [left, right] = figure.querySelectorAll(".leg"), lamp = figure.querySelector(".lamp");
+  function walk(to, ms) {
+    const from = here, mine = ++walks, start = performance.now();
+    const stride = s => {
+      left.setAttribute("d", `M17 45L${15 + Math.sin(s / 7) * 3.2} 56`);
+      right.setAttribute("d", `M22 45L${25 - Math.sin(s / 7) * 3.2} 56`);
+      lamp.style.transform = `rotate(${Math.sin(s / 9) * 9}deg)`;
+    };
+    return new Promise(done => {
+      const frame = now => {
+        const t = mine === walks ? clamp01((now - start) / ms) : 1, s = from + (to - from) * (t < .5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2);
+        if (mine === walks) stand(s, to < from && t < 1);
+        stride(t < 1 ? s : 0);
+        if (t < 1) requestAnimationFrame(frame); else done();
+      };
+      requestAnimationFrame(frame);
+    });
+  }
+
+  // A lantern takes its flame after `wait`: it catches, flickers and holds; a lesson just finished gets its 済 too.
+  const kindle = (stone, wait, ms, fresh = false) => {
+    const full = stone.classList.contains("done") ? 1 : .42;
+    stone.classList.remove("fresh");
+    stone.classList.add("unlit");
+    if (fresh) stamp(stone.querySelector(".seal-mark"), wait + 650);
+    later(() => {
+      stone.classList.remove("unlit");
+      for (const flame of stone.querySelectorAll(".flame")) {
+        anim(flame, [[0, 0], [.8, .18], [.3, .3], [1, .5], [.62, .64], [1, 1]].map(([v, offset]) => ({ opacity: v * full, offset })), { duration: ms, easing: "linear" });
+      }
+    }, wait);
+  };
+  const pause = ms => new Promise(done => later(done, ms));
+  const arrive = () => gate.classList.toggle("open", at >= list.length);
+
+  function open(fresh) {
+    const goal = plan.place(at), ms = Math.min(3200, 900 + at * 260);
+    stones.forEach((stone, i) => {
+      if (!stone.matches(".done, .low")) return;
+      const e = clamp01(plan.spots[i][3] / goal);  // when the light comes by; those farther on take theirs at the end
+      kindle(stone, 300 + ms * (e < .5 ? Math.sqrt(e / 2) : 1 - Math.sqrt((1 - e) / 2)) + Math.max(0, i - at) * 60, 700, fresh.includes(i));
+    });
+    stand(0);
+    pause(300).then(() => walk(goal, ms)).then(arrive);
+  }
+
+  // `seen` is called once it's under way: far down the trail it waits until where it happens is scrolled to.
+  async function catchUp(fresh, from, seen) {
+    const moved = from !== at, next = moved ? stones[at] : null;
+    fresh.forEach(i => stones[i].classList.add("unlit", "fresh"));
+    next?.classList.add("unlit");
+    stand(plan.place(from));
+    await new Promise(done => {
+      const eye = new IntersectionObserver(all => { if (all.some(e => e.isIntersecting)) { eye.disconnect(); done(); } }, { threshold: .5 });
+      for (const place of [stones[fresh[0]], stones[at] || gate]) if (place) eye.observe(place);
+      onCleanup(() => eye.disconnect());
+    });
+    seen();
+    fresh.forEach((i, k) => kindle(stones[i], 400 + k * 350, 1300, true));
+    await pause(fresh.length ? 950 + fresh.length * 350 : 400);
+    if (moved) await walk(plan.place(at), Math.max(1300, Math.min(3200, Math.abs(plan.place(at) - here) * 8)));
+    if (next) kindle(next, 0, 800);
+    arrive();
+  }
+
+  // What a lesson teaches, over its lantern: under the mouse, or reached with the keyboard.
+  const hush = () => { note.hidden = true; for (const s of stones) s.removeAttribute("aria-describedby"); };
+  const tell = stone => {
+    hush();
+    const i = stones.indexOf(stone), [x, y] = plan.spots[i];
+    note.replaceChildren(el("b", { lang: "ja" }, list[i].jp_title), el("span", {}, list[i].goal, list[i].status === "started" && el("small", {}, "In progress")));
+    note.hidden = false;
+    stone.setAttribute("aria-describedby", note.id);
+    const wide = note.offsetWidth;
+    Object.assign(note.style, { left: `${Math.max(6, Math.min(plan.w - wide - 6, x - wide / 2))}px`, top: `${y - (plan.small ? 64 : 78) - note.offsetHeight}px` });
+  };
+  node.addEventListener("pointerover", e => { const stone = e.target.closest(".trail-stone"); if (stone && e.pointerType !== "touch") tell(stone); });
+  node.addEventListener("pointerout", e => { if (!e.relatedTarget?.closest?.(".trail-stone")) hush(); });
+  node.addEventListener("focusin", e => { if (e.target.matches(".trail-stone:focus-visible")) tell(e.target); });
+  node.addEventListener("focusout", hush);
+  node.addEventListener("keydown", e => { if (e.key === "Escape") hush(); });
+  return { node, draw, open, catchUp, arrive };
+}
+
+// A chat with Sensei about a lesson; its first message goes as it opens.
+async function practiseLesson(id, button) {
+  button.disabled = true;
+  const { chat_id } = await api.post(`/api/lessons/${id}/practice`, {});
+  tutor.chatId = chat_id;
+  prefs.set("chat.current", chat_id);
+  tutor.autoStart = "I've read the lesson. Let's practice!";
+  location.hash = "#tutor";
+}
+
+const LEVEL_INTRO = {
+  N5: "The basics: polite sentences, particles, verbs, adjectives and counting.",
+  N4: "Builds on N5: plain forms, experience, ability, plans, obligations and conditions.",
+  N3: "Everyday intermediate grammar: timing, cause and effect, viewpoints, rules and decisions.",
+  N2: "Upper-intermediate grammar for news, notices and essays: formal contrasts, reasons, trends and certainty.",
+  N1: "Advanced, mostly written grammar for speeches, editorials and literature: emphasis, formal purpose, strong feeling.",
+};
+
+let trailsShown = 0;  // the latest showing: a slower answer for another level, or a lesson opened since, leaves it alone
+
+// One level's lessons: the one to do next with its first example, the level's moon, the trail, and under it how far
+// the level has come and what goes with it. `picked`: with the level tabs.
+async function renderLessons(picked = false) {
+  const body = $("#lessons-body"), mine = ++trailsShown;
+  body.classList.add("bare");
   if (routeArg) return renderLesson(body, routeArg);
+  if (!body.firstChild) body.classList.add("trail");  // as wide as the page from the start
 
   const [{ lessons }, progress] = await Promise.all([api.get("/api/lessons"), api.get("/api/progress").catch(() => null)]);
-  const levels = [...new Set(lessons.map(l => l.level))];
-  const intro = {
-    N5: "The basics: polite sentences, particles, verbs, adjectives and counting.",
-    N4: "Builds on N5: plain forms, experience, ability, plans, obligations and conditions.",
-    N3: "Everyday intermediate grammar: timing, cause and effect, viewpoints, rules and decisions.",
-    N2: "Upper-intermediate grammar for news, notices and essays: formal contrasts, reasons, trends and certainty.",
-    N1: "Advanced, mostly written grammar for speeches, editorials and literature: emphasis, formal purpose, strong feeling.",
-  };
-  const level = shownLevel.lessons ||= learnerLevel(lessons);
-  const ofLevel = lessons.filter(l => l.level === level);
-  const done = ofLevel.filter(l => l.status === "done").length;
-  const next = ofLevel.find(l => l.status === "started") || ofLevel.find(l => l.status !== "done");
-  // A finished lesson carries a 済 seal, stamped on the first time it's shown finished.
-  const justDone = newSince("lessons.done", lessons.filter(l => l.status === "done").map(l => l.id));
+  const level = shownLevel.lessons ||= learnerLevel(lessons), list = lessons.filter(l => l.level === level);
+  const next = list.find(l => l.status === "started") || list.find(l => l.status !== "done");
+  const detail = next && await api.get(`/api/lessons/${next.id}`).catch(() => null);
+  if (mine !== trailsShown || $("#view-lessons").hidden) return;
+  if (progress) showLevel(progress);  // the sidebar's moon fills with this one
 
-  const tabs = el("div", { class: "segmented level-tabs lesson-levels", role: "group", "aria-label": "JLPT level" },
-    levels.map(lvl => {
-      const of = lessons.filter(l => l.level === lvl);
-      const n = of.filter(l => l.status === "done").length;
-      return el("button", { type: "button", class: lvl === level ? "active" : "", "aria-pressed": String(lvl === level),
-        onclick: () => { shownLevel.lessons = lvl; renderLessons(); } },
-        lvl, n ? el("span", { class: "tab-count" }, `${n}/${of.length}`) : "");
-    }));
+  const done = list.filter(l => l.status === "done"), at = next ? list.indexOf(next) : list.length, after = LEVELS[LEVELS.indexOf(level) + 1];
+  const go = lvl => { shownLevel.lessons = lvl; renderLessons(true); };
+  const tabs = el("div", { class: "trail-tabs", role: "group", "aria-label": "JLPT level" }, LEVELS.map(lvl => {
+    const of = lessons.filter(l => l.level === lvl);
+    return el("button", { type: "button", "aria-pressed": String(lvl === level), title: `${of.filter(l => l.status === "done").length} of ${of.length} lessons done`, onclick: () => go(lvl) }, lvl);
+  }));
 
-  // ----- the lesson to do next -----
-  let upNext = "";
-  if (next) {
-    const detail = await api.get(`/api/lessons/${next.id}`).catch(() => null);
-    const ex = detail?.examples?.[0];
-    const glyph = [...(next.jp_title || "")].find(ch => !/[〜～・\s（）()]/.test(ch)) || "課";
-    const practise = el("button", { class: "btn", type: "button", onclick: async () => {
-      practise.disabled = true;
-      const { chat_id } = await api.post(`/api/lessons/${next.id}/practice`, {});
-      tutor.chatId = chat_id;
-      prefs.set("chat.current", chat_id);
-      tutor.autoStart = "I've read the lesson. Let's practice!";
-      location.hash = "#tutor";
-    } }, "Try it with Sensei");
-    upNext = el("section", { class: "lesson-next", "aria-labelledby": "lesson-next-h" },
-      el("div", { class: "lesson-next-glyph", lang: "ja", "aria-hidden": "true" }, glyph),
-      el("div", { class: "lesson-next-main" },
-        el("span", { class: "muted" }, `${next.status === "started" ? "Carry on" : "Up next"} · ${level} lesson ${next.number}`),
-        el("h2", { id: "lesson-next-h" }, next.title),
-        el("p", { class: "lesson-next-jp", lang: "ja" }, next.jp_title),
-        ex ? richEl("p", { class: "lesson-next-ex", lang: "ja" }, ex.segments) : "",
-        el("p", { class: "muted" }, ex ? ex.en : next.goal),
-        detail ? el("p", { class: "muted lesson-next-counts" },
-          `${detail.points.length} points · ${detail.examples.length} examples · ${detail.vocab.length} words`) : "",
-        el("div", { class: "btn-row" },
-          el("a", { class: "btn btn-primary", href: `#lessons/${next.id}` },
-            next.status === "started" ? `Continue lesson ${next.number}` : `Start lesson ${next.number}`),
-          practise)));
-  }
+  // ----- the lesson to do next, and the moon -----
+  const ex = detail?.examples?.[0], begun = next?.status === "started";
+  const words = el("section", { class: "trail-next", "aria-label": next ? "The lesson to do next" : null }, ...next ? [
+    el("p", { class: "trail-kicker" }, `${begun ? "Carry on" : done.length ? "Next" : "First"}: lesson ${next.number}`),
+    el("h2", {}, withJapanese(next.title)),
+    ex ? richEl("p", { class: "trail-example", lang: "ja" }, ex.segments) : el("p", { class: "trail-example", lang: "ja" }, next.jp_title),
+    el("p", {}, ex ? ex.en : next.goal),
+    el("div", { class: "trail-actions" },
+      el("a", { class: "btn btn-lg btn-primary", href: `#lessons/${next.id}` }, `${begun ? "Continue" : "Start"} lesson ${next.number}`),
+      el("button", { class: "btn btn-lg", type: "button", onclick: e => practiseLesson(next.id, e.currentTarget) }, "Try it with Sensei"),
+      detail && el("small", {}, `${detail.points.length} points, ${detail.examples.length} examples, ${detail.vocab.length} words`)),
+  ] : [
+    el("p", { class: "trail-kicker" }, "Every lesson is done"),
+    el("h2", {}, `You've walked all of ${level}`),
+    el("p", {}, after ? `The gate to ${after} is open.` : ["That was the last level. ", el("span", { lang: "ja" }, "おめでとう！")]),
+    after && el("div", { class: "trail-actions" }, el("button", { class: "btn btn-lg btn-primary", type: "button", onclick: () => go(after) }, `Go on to ${after}`)),
+  ]);
+  const moon = drawing("0 0 200 200", TRAIL_MOON), share = done.length / list.length;
+  const fill = f => { moon.querySelector(".moon-lit").setAttribute("d", moonPath(100, 100, 82, f)); moon.querySelector(".shine").style.opacity = .18 + .82 * f; };
+  const trail = lessonTrail(list, level, at);
+  const scene = el("div", { class: "trail-scene" },
+    el("div", { class: "trail-stars", "aria-hidden": "true" }, stars(70, 100)),
+    el("div", { class: "trail-top" },
+      el("header", { class: "trail-head" }, el("h1", {}, "Lessons ", el("span", { lang: "ja" }, "課")), tabs), words,
+      el("div", { class: "trail-sky" }, moon, el("b", {}, `${done.length} of ${list.length} lessons`), el("span", {}, next ? `Your ${level} moon` : `${level} is full`))),
+    trail.node);
 
-  // ----- every lesson of the level, in order -----
-  const row = l => el("li", {}, el("a", { class: `lesson-row ${l.status}${l === next ? " next" : ""}`, href: `#lessons/${l.id}`, title: l.goal },
-    el("span", { class: "lesson-row-num" }, l.number),
-    el("span", { class: "lesson-row-main" }, el("span", { class: "lesson-row-title" }, l.title),
-      el("span", { class: "lesson-row-jp", lang: "ja" }, l.jp_title)),
-    l.status === "done" ? sealMark("済", "Done", justDone.has(l.id))
-      : l === next ? el("span", { class: "lesson-row-tag" }, next.status === "started" ? "in progress" : "up next")
-      : l.status === "started" ? el("span", { class: "status-pill started" }, "In progress") : ""));
-  const path = el("ol", { class: "lesson-path" });
-  for (let i = 0; i < ofLevel.length;) {
-    let j = i;
-    while (j < ofLevel.length && ofLevel[j].status === "done" && !justDone.has(ofLevel[j].id)) j++;
-    if (j - i >= 3) {  // three or more finished in a row: one row, opened on request
-      const run = ofLevel.slice(i, j);
-      const folded = el("li", { class: "lesson-run" }, el("button", { type: "button", class: "lesson-row done",
-        "aria-expanded": "false", onclick: () => folded.replaceWith(...run.map(row)) },
-        el("span", { class: "lesson-row-num" }, `${run[0].number}–${run.at(-1).number}`),
-        el("span", { class: "lesson-row-main" }, el("span", { class: "lesson-row-title" }, `${run.length} lessons done`),
-          el("span", { class: "lesson-row-jp" }, run.slice(0, 3).map(l => l.title).join(", ") + (run.length > 3 ? "…" : ""))),
-        el("span", { class: "lesson-row-tag" }, "Show")));
-      path.append(folded);
-      i = j;
-    } else {
-      path.append(row(ofLevel[i]));
-      i++;
-    }
-  }
-
-  // ----- how far this level has come, and what goes with it -----
-  const bar = (label, d, total) => total ? el("div", { class: "lesson-meter" },
-    el("div", { class: "lesson-meter-head" }, el("span", {}, label), el("span", { class: "muted" }, `${d} of ${total}`)),
-    el("div", { class: "progress" }, el("div", { class: "progress-fill", style: `width:${d / total * 100}%` }))) : "";
-  const known = c => c ? c.known + c.mastered : 0;
+  // ----- how far the level has come, and what goes with it -----
+  const bar = (label, n, total) => total ? el("div", { class: "trail-bar" }, el("span", {}, label),
+    el("i", { "aria-hidden": "true" }, el("i", { style: `width:${n / total * 100}%` })), el("span", {}, `${n} of ${total}`)) : "";
+  const known = (...counts) => counts.reduce((n, c) => n + (c ? c.known + c.mastered : 0), 0);
   const kana = level === "N5" && progress?.kana ? Object.values(progress.kana) : [];
   const read = progress?.reading?.[level], heard = progress?.listening?.[level];
-  const side = el("aside", { class: "lesson-side", "aria-label": `Your ${level}` },
-    el("section", { class: "lesson-side-card" },
-      el("div", { class: "lesson-side-head" }, miniMoon(ofLevel.length ? done / ofLevel.length : 0),
-        el("div", {}, el("b", {}, `Your ${level}`), el("span", { class: "muted" }, "The moon fills as you go"))),
-      bar("Lessons", done, ofLevel.length),
-      progress ? bar("Words", known(progress.words?.[level]), progress.words?.[level]?.total || 0) : "",
-      progress ? bar("Kanji", known(progress.kanji?.[level]), progress.kanji?.[level]?.total || 0) : "",
-      kana.length ? bar("Kana", kana.reduce((n, s) => n + s.known + s.mastered, 0), kana.reduce((n, s) => n + s.total, 0)) : ""),
-    el("section", { class: "lesson-side-card" },
-      el("b", {}, "With this level"),
-      read ? el("a", { class: "lesson-side-link", href: "#reading" }, el("span", {}, "Reading passages"), el("span", { class: "muted" }, `${read.done} of ${read.total}`)) : "",
-      heard ? el("a", { class: "lesson-side-link", href: "#listening" }, el("span", {}, "Listening items"), el("span", { class: "muted" }, `${heard.done} of ${heard.total}`)) : "",
-      el("a", { class: "lesson-side-link", href: "#words", onclick: () => prefs.set("words.level", level) }, el("span", {}, `${level} words`), el("span", { class: "muted" }, "the list")),
-      el("a", { class: "lesson-side-link", href: "#pitch" }, el("span", {}, "Shadowing"), el("span", { class: "muted" }, "pitch"))));
+  const link = (href, label, side, onclick = null) => el("a", { class: "trail-go", href, onclick }, label, el("span", {}, side));
+  const ground = el("div", { class: "trail-ground" },
+    el("section", { "aria-labelledby": "trail-yours" }, el("h2", { id: "trail-yours" }, `Your ${level}`), el("p", {}, LEVEL_INTRO[level]),
+      bar("Lessons", done.length, list.length), bar("Words", known(progress?.words?.[level]), progress?.words?.[level]?.total),
+      bar("Kanji", known(progress?.kanji?.[level]), progress?.kanji?.[level]?.total), bar("Kana", known(...kana), kana.reduce((n, s) => n + s.total, 0))),
+    el("section", { "aria-labelledby": "trail-with" }, el("h2", { id: "trail-with" }, "With this level"),
+      read && link("#reading", "Reading passages", `${read.done} of ${read.total}`), heard && link("#listening", "Listening items", `${heard.done} of ${heard.total}`),
+      link("#words", `${level} words`, "the list", () => prefs.set("words.level", level)), link("#pitch", "Shadowing", "pitch")));
 
-  body.replaceChildren(
-    el("div", { class: "lessons-top" },
-      pageHead("課", "Lessons", `${lessons.length} grammar lessons from N5 to N1, each with examples, its words, and a chat with Sensei to try it out.`),
-      tabs),
-    el("div", { class: "lessons-layout" },
-      el("div", { class: "lessons-main" },
-        upNext || el("section", { class: "lesson-next done" }, sealMark("済", "Done", false),
-          el("div", { class: "lesson-next-main" }, el("h2", {}, `Every ${level} lesson is done`),
-            el("p", { class: "muted" }, levels[levels.indexOf(level) + 1] ? `${levels[levels.indexOf(level) + 1]} comes next.` : "That's the last level. おめでとう！"))),
-        el("section", { class: "lessons-path", "aria-labelledby": "lesson-path-h" },
-          el("div", { class: "lessons-path-head" }, el("h2", { id: "lesson-path-h" }, `The ${level} path`),
-            el("span", { class: "muted" }, `${done} done · ${ofLevel.length - done} to go`)),
-          el("p", { class: "muted level-intro" }, intro[level]),
-          path)),
-      side));
+  body.classList.add("trail");
+  body.replaceChildren(scene, ground);
+  if (picked) tabs.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+  trail.draw();
+  const watch = new ResizeObserver(() => requestAnimationFrame(trail.draw));
+  watch.observe(scene);
+  onCleanup(() => watch.disconnect());
+
+  // ----- what moves: all of it the first time in a day, then only what has changed -----
+  const day = new Date().toDateString(), { opening, fresh, from } = trailNews(prefs.get("lessons.trail", {})[level], day, done.map(l => l.id), at);
+  const remember = () => prefs.set("lessons.trail", { ...prefs.get("lessons.trail", {}), [level]: { day, at, done: done.map(l => l.id) } });
+  const news = list.map((l, i) => i).filter(i => fresh.includes(list[i].id));
+  const before = motionOK() ? (done.length - fresh.length) / list.length : share;
+  fill(before);
+  if (before < share) tween(1100, e => fill(before + (share - before) * e));
+  if (fresh.length) rise(words);
+  if (!motionOK() || (!opening && !fresh.length && from === at)) {
+    remember();
+    trail.arrive();
+    if (picked) for (const part of [words, trail.node]) anim(part, [{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
+  } else if (opening) {
+    remember();
+    anim(moon, [{ opacity: 0, transform: "translateY(46px)" }, { opacity: 1, transform: "none" }], { duration: 1700 });
+    trail.open(news);
+  } else trail.catchUp(news, from, remember);
 }
 
 // Shows which sounds of the target sentence were heard (green) or missed (red).
@@ -464,7 +698,6 @@ function shadowFeedback(cmp, heardText) {
 // and beside them how far this visit has come, the words, pitch practice and the lessons either side.
 async function renderLesson(body, id) {
   const lesson = await api.get(`/api/lessons/${id}`);
-  body.classList.add("bare");
   prefetchSpeech(lesson.examples.map(e => e.jp));
   const showRomaji = prefs.get("lesson.romaji", true);
   const furiganaOn = prefs.get("lesson.furigana", true);
@@ -578,14 +811,7 @@ async function renderLesson(body, id) {
   });
   const checkNote = el("p", { class: "muted", role: "status" }, done ? "You've finished this lesson ✓. The check is still there to try again." : "");
   const practice = el("button", { class: "link-btn", type: "button" }, "or practise with Sensei");
-  practice.addEventListener("click", async () => {
-    practice.disabled = true;
-    const { chat_id } = await api.post(`/api/lessons/${id}/practice`, {});
-    tutor.chatId = chat_id;
-    prefs.set("chat.current", chat_id);
-    tutor.autoStart = "I've read the lesson. Let's practice!";
-    location.hash = "#tutor";
-  });
+  practice.addEventListener("click", () => practiseLesson(id, practice));
   sections.check = el("section", { class: "lesson-part lesson-check", "aria-labelledby": "lp-check" },
     el("div", { class: "lesson-check-text" },
       el("h2", { id: "lp-check" }, "4 · A quick check"),
@@ -621,6 +847,7 @@ async function renderLesson(body, id) {
           lesson.prev_id ? el("a", { href: `#lessons/${lesson.prev_id}` }, `← ${lesson.prev_title}`) : "",
           lesson.next_id ? el("a", { href: `#lessons/${lesson.next_id}` }, `${lesson.next_title} →`) : ""))),
   );
+  body.classList.remove("trail");
   body.replaceChildren(page);
   showSteps();
   // The key points count as read once the examples come into view.

@@ -579,7 +579,7 @@ async function renderAsk() {
           prefs.set("chat.current", null);
           tutor.autoStart = prompt;
           location.hash = "#tutor";
-        } }, title.split(/([぀-ヿ㐀-鿿]+)/).map((bit, i) => i % 2 ? el("span", { lang: "ja" }, bit) : bit)))));
+        } }, withJapanese(title)))));
 }
 
 /* ================= backups ================= */

@@ -252,6 +252,38 @@ console.log(JSON.stringify(out));"""
         sizes = self.lanterns(f"{[5, *counts]}.map(n => ropesOf(Array.from({{ length: n }}, (_, i) => i), 15).map(r => r.length))")
         self.assertEqual(sizes, [[5], [10], [15], [10, 10], [15, 15]])
 
+    def trail(self, code: str):
+        """Run the rules of the lessons' trail, which need no page."""
+        levels = re.search(r"const LEVELS = .*?;", SCRIPT)[0]
+        start, end = SCRIPT.index("const TRAIL_LAND"), SCRIPT.index("// The hills of a plan")
+        return json.loads(node(f"{levels}\n{SCRIPT[start:end]}\nconsole.log(JSON.stringify((() => {{ {code} }})()));"))
+
+    def test_a_levels_trail_passes_every_lesson_and_ends_at_the_gate_at_any_width(self):
+        self.assertEqual(self.trail("""
+            const wrong = [], tall = Array.from({ length: 30 }, (_, i) => 19 * (1 + i * 7 % 4));  // names of one to four lines
+            for (const level of LEVELS) for (const [w, out] of [[280, 0], [320, 0], [375, 0], [699, 0], [700, 0], [959, 0], [960, 0], [1017, 0], [1180, 0], [1180, 240]]) {
+              const plan = trailPlan(30, w, level, out, tall), { spots, gate: [gate, foot, wide], h, per, rows } = plan;
+              const no = what => wrong.push(`${level} ${w}+${out}: ${what}`), walk = Array.from({ length: 31 }, (_, i) => plan.place(i));
+              if (spots.length !== 30 || per * rows < 30) no("a lesson is missing");
+              spots.forEach(([x, y, r, s], i) => {
+                const [sw, sh] = plan.stone(r);
+                if (x - sw / 2 < 0 || x + sw / 2 > w || y - sh < 0 || y + tall[i] > h) no(`lantern ${i + 1} leaves the page`);
+                if (i && s <= spots[i - 1][3]) no(`lantern ${i + 1} comes too early`);
+                if (r < rows - 1 && y + tall[i] + 9 > plan.crest(r + 1, x) - plan.stone(r + 1)[1]) no(`name ${i + 1} reaches the ridge below`);
+              });
+              if (walk.some((s, i) => i && s <= walk[i - 1])) no("the traveller goes back");
+              if (gate - wide / 2 < -out || gate + wide / 2 > w + out || foot > h) no("the gate leaves the page");
+            }
+            return wrong;"""), [])
+
+    def test_only_what_changed_on_the_trail_moves_after_the_first_time_in_a_day(self):
+        news = lambda seen, done, at: self.trail(f"return trailNews({seen}, 'today', {json.dumps(done)}, {at});")
+        seen = "{ day: '%s', at: 1, done: ['n5-01'] }"
+        self.assertEqual(news("undefined", ["n5-01"], 1), {"opening": True, "fresh": [], "from": 1})
+        self.assertEqual(news(seen % "yesterday", ["n5-01", "n5-02"], 2), {"opening": True, "fresh": ["n5-02"], "from": 1})
+        self.assertEqual(news(seen % "today", ["n5-01", "n5-02"], 2), {"opening": False, "fresh": ["n5-02"], "from": 1})
+        self.assertEqual(news(seen % "today", ["n5-01"], 1), {"opening": False, "fresh": [], "from": 1})
+
     def test_the_kanji_check_never_offers_two_right_meanings_or_gives_the_kanji_away(self):
         start, end = SCRIPT.index("const plainMeaning"), SCRIPT.index("// #kanji/learn: the next five")
         code = "const shuffle = list => [...list].reverse();\n" + SCRIPT[start:end] + """
