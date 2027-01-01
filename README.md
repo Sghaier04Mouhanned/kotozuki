@@ -24,6 +24,8 @@ There are two ways to use it:
 ## Features
 
 **Today's plan (Home)**
+- An evening scene: each step of the day is a paper lantern on a cord, lit when it's done, and
+  the house at its end lights up when they all are
 - A short daily checklist built from your progress: due reviews, the next kana set, the next
   lesson, 10 new words, one reading passage and one listening item at your level, today's story
   (once stories unlock), and up to 5 missed questions to retry

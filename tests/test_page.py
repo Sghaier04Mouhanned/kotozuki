@@ -222,6 +222,24 @@ console.log(JSON.stringify(out));"""
         # あ stays as it was, い was Learning and う wasn't on the chart yet
         self.assertEqual(self.lanterns(f"lanternStart({seen % 'today'}, {now}, 'today')"), {"あ": 3, "い": 1, "う": 0})
 
+    def test_every_step_of_the_plan_has_its_lantern(self):
+        plan = (STATIC.parent / "plan_api.py").read_text(encoding="utf-8")
+        steps = set(re.findall(r'"id": "(\w+)", "title"', plan))
+        lamps = SCRIPT[SCRIPT.index("const PLAN_LAMPS"):SCRIPT.index("// Some steps open a page whose level")]
+        self.assertEqual(len(steps), 8)
+        self.assertEqual(steps, set(re.findall(r"^  (\w+): \[", lamps, re.M)))
+
+    def test_the_lanterns_of_the_day_fit_any_width_with_room_for_the_house(self):
+        start, end = SCRIPT.index("function cordsFor"), SCRIPT.index("let dayDrawn")
+        rows = json.loads(node(SCRIPT[start:end] + """
+            console.log(JSON.stringify([[8, 1017], [7, 760], [7, 640], [7, 375], [8, 375], [8, 320], [2, 375], [1, 320]].map(a => cordsFor(...a))));"""))
+        self.assertEqual(rows, [[8], [7], [7], [4, 3], [5, 3], [3, 3, 2], [2], [1]])
+        for n in range(1, 9):  # none left out, and the house always has a place at the end of the last cord
+            for width in (320, 360, 375, 414, 600, 759):
+                cords = json.loads(node(SCRIPT[start:end] + f"console.log(JSON.stringify(cordsFor({n}, {width})));"))
+                self.assertEqual(sum(cords), n)
+                self.assertTrue(len(cords) == 1 or cords[-1] < cords[0], (n, width, cords))
+
     def test_every_kana_has_its_place_on_a_cord(self):
         row = self.lanterns("""kanaRows({ items: [["わ", "wa"], ["を", "wo"], ["ん", "n"]].map(([kana, romaji]) => ({ kana, romaji })) },
             ["a", "i", "u", "e", "o"]).map(([head, cells]) => [head, cells.map(c => c && c.kana)])""")

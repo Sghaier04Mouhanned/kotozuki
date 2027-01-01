@@ -41,62 +41,52 @@
     <!-- The pages of a section (Learn, Practice), filled by js/shell.js -->
     <nav class="subnav" id="subnav" aria-label="Section" hidden></nav>
 
-    <!-- TODAY (home): what's waiting, the level's moon, today's plan, this week -->
-    <section class="view" id="view-home">
-      <header class="today-head">
-        <div>
+    <!-- TODAY (home): an evening. The level's moon over the hills, the day's plan as lanterns on a cord to a
+         house whose windows light when it's all done; on the ground below, the week and what is known
+         (js/home.js drawDay) -->
+    <section class="view today" id="view-home">
+      <div class="today-scene waiting" id="today-scene">
+        <div class="today-stars" id="today-stars" aria-hidden="true"></div>
+        <div class="today-warm" aria-hidden="true"></div>
+        <a class="today-moon" href="#progress" id="today-moon" tabindex="-1" aria-hidden="true">
+          <svg class="moon-big" viewBox="0 0 200 200">
+            <defs><radialGradient id="moonshine"><stop offset=".3" stop-color="var(--moon)" stop-opacity=".42"/><stop offset=".62" stop-color="var(--moon)" stop-opacity=".09"/><stop offset="1" stop-color="var(--moon)" stop-opacity="0"/></radialGradient></defs>
+            <circle class="moonshine" cx="100" cy="100" r="146"/><circle class="moon-dark" cx="100" cy="100" r="62"/><path class="moon-lit" id="moon-lit"/>
+          </svg>
+        </a>
+        <svg class="today-hills" id="today-hills" aria-hidden="true"></svg>
+        <svg class="today-cord" id="today-cord" aria-hidden="true"></svg>
+        <div class="today-words" id="today-words">
           <p class="today-date" id="today-date"></p>
           <h1 class="today-greeting"><span lang="ja" id="today-hello">こんにちは。</span> <span class="today-en" id="today-hello-en">Hello.</span></h1>
           <p class="today-sub" id="today-sub"></p>
+          <div class="today-next" id="today-next" aria-live="polite"></div>
         </div>
-        <p class="streak-chip" id="streak-chip" hidden>
-          <!-- a paper lantern (提灯): it swings and glows when the streak grows (home.js swingLantern) -->
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="lantern-light" cx="12" cy="12.5" r="10" fill="currentColor" stroke="none" opacity="0"/><path d="M12 1v2.5M8.5 3.5h7M8.5 20.5h7M12 20.5V23"/><ellipse cx="12" cy="12" rx="6.5" ry="8.5"/><path d="M5.8 9h12.4M5.5 12h13M5.8 15h12.4"/></svg>
-          <span class="streak-words"><strong id="streak-text"></strong><small id="streak-best"></small></span>
-        </p>
-      </header>
-
-      <section class="panel today-hero" aria-labelledby="today-kicker">
-        <div class="today-main">
-          <p class="today-kicker" id="today-kicker">Waiting for you</p>
-          <p class="today-count"><span class="today-num" id="stat-due">–</span> <span id="today-unit">reviews</span></p>
-          <p class="muted" id="stat-next"></p>
-          <div class="today-actions">
-            <a class="btn btn-primary btn-lg" href="#review" id="hero-primary"><span id="hero-primary-label">Start review</span>
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-            <a class="btn btn-lg" href="#tutor">Ask Sensei</a>
-          </div>
-        </div>
-        <a class="today-moon" href="#progress">
-          <svg class="moon-big" viewBox="0 0 200 200" aria-hidden="true">
-            <circle class="ring" cx="100" cy="100" r="96"/><circle class="ring dashed" cx="100" cy="100" r="84"/>
-            <circle class="moon-dark" cx="100" cy="100" r="62"/><path class="moon-lit" id="moon-lit"/>
-          </svg>
-          <span class="moon-caption" id="moon-caption"></span>
-        </a>
-      </section>
-
-      <!-- the plan, and beside it the week, today so far, and something to ask Sensei -->
-      <div class="today-pair">
-        <div class="panel today-plan" id="plan-panel" aria-live="polite"></div>
         <div class="today-side">
-          <section class="panel" aria-labelledby="week-h">
-            <div class="panel-head"><h2 id="week-h">This week</h2><a class="link" href="#progress">All progress</a></div>
-            <div class="week-bars" id="week-bars"></div>
-            <p class="muted week-sum" id="week-sum"></p>
-          </section>
-          <section class="panel" aria-labelledby="sofar-h">
-            <div class="panel-head"><h2 id="sofar-h">Today so far</h2></div>
-            <div class="sofar">
-              <div><strong id="stat-today">–</strong><span id="stat-accuracy">reviews</span></div>
-              <div><strong id="sofar-words">–</strong><span id="sofar-words-label">words known</span></div>
-              <div><strong id="sofar-kanji">–</strong><span id="sofar-kanji-label">kanji known</span></div>
-            </div>
-          </section>
-          <section class="panel today-ask" id="today-ask" aria-labelledby="ask-h" hidden></section>
+          <a class="moon-caption" id="moon-caption" href="#progress"></a>
+          <p class="streak-chip" id="streak-chip" hidden>
+            <!-- a paper lantern (提灯): it swings and glows when the streak grows (home.js swingLantern) -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="lantern-light" cx="12" cy="12.5" r="10" fill="currentColor" stroke="none" opacity="0"/><path d="M12 1v2.5M8.5 3.5h7M8.5 20.5h7M12 20.5V23"/><ellipse cx="12" cy="12" rx="6.5" ry="8.5"/><path d="M5.8 9h12.4M5.5 12h13M5.8 15h12.4"/></svg>
+            <span id="streak-text"></span> <small id="streak-best"></small>
+          </p>
         </div>
+        <ol class="today-steps" id="today-steps" aria-label="Today's plan"></ol>
+        <i class="today-spark" id="today-spark" aria-hidden="true"></i>
       </div>
 
+      <div class="today-ground">
+        <section aria-labelledby="week-h">
+          <h2 id="week-h">This week</h2>
+          <div class="week-moons" id="week-moons"></div>
+          <p class="muted" id="week-sum"></p>
+        </section>
+        <section aria-labelledby="sofar-h">
+          <h2 id="sofar-h">What you know</h2>
+          <div class="sofar" id="sofar"></div>
+          <a class="link" href="#progress">All progress</a>
+        </section>
+        <section id="today-ask" aria-labelledby="ask-h" hidden></section>
+      </div>
     </section>
 
     <!-- PROGRESS: the five levels as moons, the pace, a level's building blocks, the last 30 days,

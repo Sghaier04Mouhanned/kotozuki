@@ -282,54 +282,9 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1rem; height: 1rem;
 .chip input { margin: 0; }
 .chip:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 
-/* ---------- today (home) ---------- */
-.today-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; margin: 0 0 2rem; }
-.today-date { margin: 0 0 .35rem; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-page); }
-.today-greeting { margin: 0; font-size: clamp(2rem, 4vw, 2.75rem); line-height: 1.2; }
-.today-greeting [lang="ja"] { font-family: var(--serif); }
-.today-en { color: var(--muted-page); font-weight: 500; }
-.streak-chip { display: inline-flex; align-items: center; gap: .55rem; margin: 0; padding: .45rem 1rem;
-  border: 1px solid var(--border-strong); border-radius: 999px; font-size: .9rem; }
-.streak-chip svg { width: 18px; height: 18px; color: var(--seal); overflow: visible; transform-origin: 50% 1px; }
-.today-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2rem; align-items: center;
-  padding: 2.5rem 2.75rem; border-radius: 22px; }
-.today-kicker { margin: 0; color: var(--muted); font-size: .9rem; }
-.today-count { margin: .5rem 0 .4rem; display: flex; align-items: baseline; gap: .75rem; font-size: 1.15rem; }
-.today-num { font-family: var(--serif); font-weight: 600; font-size: 5rem; line-height: 1; }
-.today-hero .muted { margin: 0; }
-.today-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
 .btn-lg { min-height: 48px; padding: 0 1.5rem; border-radius: 12px; gap: .6rem; }
-.today-moon { display: flex; flex-direction: column; align-items: center; gap: .75rem; max-width: 220px;
-  text-decoration: none; color: var(--muted); font-size: .86rem; text-align: center; }
-.today-moon:hover .ring { stroke: var(--accent); }
-.moon-big { width: 200px; height: 200px; }
-.moon-big .ring { fill: none; stroke: var(--border-strong); transition: stroke .2s; }
-.moon-big .dashed { stroke-dasharray: 2 6; }
-.today-hero + .panel { margin-top: 1.25rem; }
-.today-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; margin: 1.25rem 0; }
-.today-grid .panel + .panel { margin-top: 0; }
 .link { color: var(--accent); font-size: .88rem; text-decoration: none; }
 .link:hover { text-decoration: underline; }
-.week-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .6rem; align-items: end; height: 120px; }
-.week-day { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: .45rem; height: 100%;
-  font-size: .8rem; color: var(--muted); }
-.week-bar { width: 100%; min-height: 6px; border-radius: 6px; background: var(--accent); opacity: .55; }
-.week-bar.rest, .week-day.today .week-bar.rest { min-height: 3px; height: 3px; background: var(--border-strong); opacity: 1; }  /* nothing that day: a line */
-.week-day.today { color: var(--text); font-weight: 700; }
-.week-day.today .week-bar { opacity: 1; }
-.week-sum { margin: 1rem 0 0; }
-.sofar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-.sofar div { display: flex; flex-direction: column; gap: .2rem; }
-.sofar strong { font-family: var(--serif); font-weight: 600; font-size: 2.1rem; line-height: 1.1; }
-.sofar span { color: var(--muted); font-size: .85rem; }
-@media (max-width: 760px) {
-  .today-hero { display: block; position: relative; padding: 1.4rem; }
-  .today-moon { position: absolute; top: 1.1rem; right: 1rem; width: 6.5rem; gap: .3rem; font-size: .78rem; }
-  .moon-big { width: 88px; height: 88px; }
-  .moon-hint { display: none; }
-  .today-num { font-size: 4rem; }
-  .today-grid { grid-template-columns: 1fr; }
-}
 
 /* ---------- the website's landing page: the hero ---------- */
 .welcome-hero {
@@ -788,8 +743,6 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .typing.brush path { stroke-dashoffset: 0; animation: ink-breathe 1.6s ease-in-out infinite; }
 }
-/* today's week: each bar fills up from the floor */
-.week-bar { transform-origin: bottom; }
 /* the Notebook: the tag of something just paused fades in */
 .paused-tag.fresh { animation: tag-in .22s cubic-bezier(.2,.7,.2,1); }
 @keyframes tag-in { from { opacity: 0; transform: scale(.8); } }
@@ -824,13 +777,6 @@ kbd {
   font-size: 1rem; line-height: 1; transform: rotate(-8deg); background: color-mix(in srgb, var(--seal) 8%, transparent); }
 .lesson-card .num:has(.seal-mark) { align-items: center; }
 .lesson-card .num .seal-mark { margin: -.2rem 0; width: 1.5rem; height: 1.5rem; font-size: .9rem; }
-.plan-done .seal-mark { width: 2.2rem; height: 2.2rem; font-size: 1.3rem; }
-/* today's plan: a step just done has its tick drawn in ink */
-.plan-check .icon { width: .95rem; height: .95rem; stroke-width: 2.6; }
-.plan-check.fresh { animation: tick-fill .3s ease-out both; }
-.plan-check.fresh path { stroke-dasharray: 1; animation: ink-tick .45s .25s cubic-bezier(.4,0,.2,1) both; }
-@keyframes tick-fill { from { background: transparent; border-color: var(--border-strong); } }
-@keyframes ink-tick { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 /* the moon of a finished level: a halo spreads from it once */
 .moon-halo { fill: none; stroke: var(--moon); stroke-width: 2; transform-box: fill-box; transform-origin: center; pointer-events: none; }
 /* a saved word on its way into the Notebook */
@@ -854,7 +800,6 @@ button.quiz-choice { transition: background-color .2s var(--ease), border-color 
 /* night and daylight: the new one spreads from the switch (shell.js); nothing else moves meanwhile */
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 @media (prefers-reduced-motion: reduce) {
-  .plan-check.fresh, .plan-check.fresh path { animation: none; }
   button.quiz-choice, .answer, .quiz-choices:has(> button.quiz-choice.bad) > button.quiz-choice.ok { transition: none; animation: none; }
   .quiz-choices:not(:has(> .quiz-choice.bad)) > button.quiz-choice.ok::after { animation: ink-breathe-in .16s both; }
 }
@@ -924,35 +869,6 @@ button.quiz-choice { transition: background-color .2s var(--ease), border-color 
 .word-level { font-size: .8rem; margin-top: .2rem; }
 
 /* mistakes page */
-
-/* today's plan (home) */
-.today-plan { display: flex; flex-direction: column; }
-.plan-list { list-style: none; margin: .9rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .35rem; }
-.plan-step {
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .85rem;
-  padding: .7rem .85rem; border-radius: 10px; border: 1px solid var(--border);
-  color: inherit; text-decoration: none; transition: background .15s, border-color .15s;
-}
-.plan-step:hover { background: var(--surface-2); }
-.plan-step.next { border-color: var(--btn-border); background: var(--accent-soft); }
-.plan-check {
-  width: 1.5rem; height: 1.5rem; border-radius: 50%; border: 2px solid var(--border-strong);
-  display: grid; place-items: center; font-size: .8rem; font-weight: 700; color: var(--accent-ink);
-}
-.plan-step.done .plan-check { background: var(--ok); border-color: var(--ok); }
-.plan-step.done .plan-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--border-strong); }
-.plan-title { font-weight: 600; }
-.plan-title .jp { font-family: var(--jp); font-weight: 500; margin-left: .4rem; }
-.plan-detail { color: var(--muted); font-size: .85rem; }
-.plan-time { font-family: var(--mono); font-size: .78rem; color: var(--muted); white-space: nowrap; }
-.plan-step.done .plan-time { color: var(--ok); }
-.plan-done { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-top: .9rem;
-  padding: .7rem .9rem; border-radius: 10px; background: var(--ok-soft); color: var(--ok); }
-@media (max-width: 640px) {
-  .plan-step { grid-template-columns: auto 1fr; }
-  .plan-time { grid-column: 2; }
-  .plan-title .jp { display: block; margin: 0; }
-}
 
 /* backups (home) */
 .backup-list { display: flex; flex-direction: column; }
@@ -2130,28 +2046,6 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .link-btn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-size: .9rem; cursor: pointer;
   text-decoration: underline; text-underline-offset: 3px; }
 
-/* ---------- Today, as drawn (the moon's box stays as it was) ---------- */
-.today-head { margin-bottom: 1.5rem; }
-.today-date { color: var(--accent); text-transform: none; letter-spacing: .06em; font-size: .85rem; }
-.today-sub { margin: .35rem 0 0; color: var(--muted-page); }
-.today-sub:empty { display: none; }
-.streak-chip { padding: .6rem 1.1rem .6rem .8rem; border-radius: 14px; gap: .75rem; }
-.streak-chip svg { width: 30px; height: 30px; }
-.streak-words { display: flex; flex-direction: column; line-height: 1.2; }
-.streak-words strong { font-family: var(--serif); font-size: 1.35rem; font-weight: 700; color: var(--text); }
-.streak-words small { font-size: .8rem; color: var(--muted); }
-.today-pair { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: flex-start; margin: 1.25rem 0; }
-.today-pair > .today-plan { flex: 3 1 24rem; min-width: 0; margin: 0; }
-.today-side { flex: 2 1 16rem; min-width: 0; display: flex; flex-direction: column; gap: 1.25rem; }
-.today-side .panel + .panel { margin-top: 0; }
-.today-side .week-bars { height: 96px; }
-.today-side .sofar strong { font-size: 1.6rem; }
-.today-ask p { margin: 0 0 .6rem; font-size: .9rem; }
-.today-ask-list { display: flex; flex-direction: column; gap: .5rem; }
-.today-ask-item { text-align: left; padding: .6rem .8rem; border-radius: 10px; border: 1px solid var(--border); background: var(--deep);
-  color: var(--text); font: inherit; font-size: .92rem; cursor: pointer; transition: border-color .15s; }
-.today-ask-item:hover { border-color: var(--border-hover); }
-
 /* ---------- Lessons, as drawn: the next one, the level's path, how far it has come ---------- */
 .lessons-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 1rem; margin-bottom: 1.4rem; }
 .lessons-top .page-head { margin: 0; flex: 1 1 24rem; }
@@ -2297,6 +2191,152 @@ body.focus-mode { display: block; padding-bottom: 0; }
 .card-surface, .words-next, .words-table-wrap,
 .rl-pick, .rl-all, .rl-side-link, .progress-levels, .progress-card, .talk-main, .talk-side-card {
   background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); }
+
+/* ---------- Today: an evening over the hills. The plan's steps are lanterns on a cord to the house (drawn and
+   hung by js/home.js), the page's own ground is the near hill ---------- */
+.today {
+  --sky-1: #0c0e1d; --sky-2: #2d2a58; --warm: rgba(240, 176, 120, .2); --hill-far: #20204a; --hill-mid: #181938;
+  --house: #080914; --window-dark: #23264a; --window-lit: #ffd98a; --moon: #f3e9cb; --moon-dark: #20244a; --moon-rim: rgba(239, 228, 196, .2);
+  --lan-string: #7d7090; container: today / inline-size;
+}
+.today:has([data-sky="morning"]) { --sky-1: #171b38; --sky-2: #7a5470; --hill-far: #3a2c55; --hill-mid: #231f3e; --warm: rgba(255, 190, 140, .34); }
+.today:has([data-sky="day"]) { --sky-1: #171c3c; --sky-2: #4a4a7c; --hill-far: #2b2d5c; --hill-mid: #1e2046; }
+:root[data-theme="daylight"] .today {
+  --sky-1: #f1eadc; --sky-2: #e9cbb6; --warm: rgba(240, 160, 80, .22); --hill-far: #d6c3ae; --hill-mid: #e4d8c5;
+  --house: #5d4b46; --window-dark: #8a776c; --moon: #e9c568; --moon-dark: #e3d8c4; --moon-rim: rgba(150, 115, 40, .4); --lan-string: #8b7a68;
+}
+:root[data-theme="daylight"] .today:has([data-sky="morning"]) { --sky-1: #f8f1e2; --sky-2: #f6ddc0; --hill-far: #dfcdb4; --hill-mid: #e4d8c5; --warm: rgba(255, 200, 110, .32); }
+:root[data-theme="daylight"] .today:has([data-sky="day"]) { --sky-1: #f4f1ea; --sky-2: #e3ddd3; --hill-far: #cfcbbb; --hill-mid: #e1dac9; --warm: rgba(255, 220, 150, .22); }
+
+.container:has(> #view-home:not([hidden])) { max-width: none; padding: 0; }
+.container:has(> #view-home:not([hidden])) > .feedback { margin: 1rem 2.5rem; }
+.today-scene { position: relative; isolation: isolate; overflow: hidden; min-height: 32rem; background: linear-gradient(var(--sky-1), var(--sky-2) 74%); }
+.today-stars { position: absolute; inset: 0 0 40%; mask-image: linear-gradient(90deg, transparent 52%, #000 62%); }
+.today-stars i { position: absolute; border-radius: 50%; background: var(--moon); }
+.today-side::before { content: ""; position: absolute; inset: -26px -24px -14px -30px; z-index: -1; background: radial-gradient(closest-side, var(--sky-1) 55%, transparent); }
+:root[data-theme="daylight"] .today-stars, .today-scene:not([data-sky="evening"]) .today-stars { display: none; }
+.today-warm { position: absolute; inset: 0; background: radial-gradient(60% 40% at 86% 78%, var(--warm), transparent); opacity: .5; transition: opacity 1.6s; }
+.today-scene.all-done .today-warm { opacity: 1; }
+.today-hills, .today-cord { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.today-hills { z-index: 2; }
+.today-hills .far { fill: var(--hill-far); }
+.today-hills .mid { fill: var(--hill-mid); }
+.today-hills .near { fill: var(--bg); }
+.today-hills .house { fill: var(--house); }
+.today-hills .pane { fill: var(--window-dark); }
+.today-hills .pane.on { fill: var(--window-lit); }
+.today-hills .bars { stroke: var(--house); stroke-width: 1.6; }
+.today-hills .home-light { opacity: 0; }
+.all-done .today-hills .home-light { opacity: 1; }
+.today-cord { z-index: 3; }
+.today-cord path { fill: none; stroke: var(--lan-string-low); stroke-width: 3; }
+.today-cord path + path { stroke: var(--lan-string); stroke-width: 1.3; }
+
+/* the moon, and what it says */
+.today-moon { position: absolute; z-index: 1; top: 44px; right: calc(var(--edge, 0px) + 140px); }
+.moon-big { display: block; width: 232px; height: 232px; overflow: visible; pointer-events: none; }
+.moon-big .moon-dark { stroke: var(--moon-rim); pointer-events: auto; }
+.moon-big .moon-lit { pointer-events: auto; }
+.moonshine { fill: url(#moonshine); opacity: .55; transition: opacity 1.6s; }
+.all-done .moonshine { opacity: 1; }
+.today-side { position: absolute; z-index: 5; top: 26px; right: calc(var(--edge, 0px) + 24px); display: grid; justify-items: end; gap: .15rem; font-size: .88rem; line-height: 1.45; text-align: right; color: var(--today-soft); }
+.moon-caption { color: inherit; text-decoration: none; }
+.moon-caption b { display: block; color: var(--text); font-family: var(--serif); font-size: 1.06rem; font-weight: 600; }
+.moon-caption:hover b { color: var(--accent); }
+.streak-chip { display: flex; align-items: center; gap: .3rem; margin: 0; }
+.streak-chip[hidden] { display: none; }
+.streak-chip svg { width: 17px; height: 17px; color: var(--seal); overflow: visible; transform-origin: 50% 1px; }
+.streak-chip small { font-size: inherit; }
+
+/* the greeting and the next step */
+.today { --today-soft: color-mix(in srgb, var(--text) 74%, transparent); }
+.today-words { position: absolute; z-index: 5; top: 34px; left: calc(var(--edge, 0px) + 40px); width: min(560px, calc(100% - 20rem)); }
+.today-words p { margin: 0; }
+.today-date { font-size: .94rem; color: var(--accent); }
+.today-greeting { margin: 0; font-size: 2.85rem; line-height: 1.2; white-space: nowrap; }
+.today-greeting [lang="ja"] { font-family: var(--serif); }
+.today-en { color: var(--today-soft); font-weight: 500; }
+.today-words .today-sub { margin-top: .25rem; color: var(--today-soft); }
+.today-next { margin-top: 1.6rem; }
+.today-next h2 { margin: 0; font-family: var(--serif); font-size: 1.7rem; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+.today-next h2 .seal-mark { width: 2.5rem; height: 2.5rem; margin-left: .75rem; border-width: 2.5px; border-radius: 8px; font-size: 1.5rem; vertical-align: .35rem; }
+.today-next p { margin: .15rem 0 1rem; color: var(--today-soft); }
+.today-next p [lang="ja"] { font-family: var(--jp); }
+.today-actions { display: flex; flex-wrap: wrap; gap: .65rem; }
+.today-actions .btn:not(.btn-primary) { background: color-mix(in srgb, var(--side) 55%, transparent); }
+
+/* a step: its lantern on the cord, its words on the hill */
+.today-steps { list-style: none; margin: 0; padding: 0; }
+.today-steps li { position: absolute; z-index: 4; left: 0; top: 0; }
+.today-step { display: block; border-radius: 14px; color: inherit; text-align: center; text-decoration: none; line-height: 1.35; }
+.today-step .lan-sway { width: 62px; margin: 0 auto; animation: lan-sway 5.4s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
+.today-step .lantern { transition: scale .45s var(--ease); }
+.today-step:hover .lantern { scale: 1.08; }
+.today-step b, .today-step small { display: block; padding: 0 .3rem; }
+.today-step b { margin-top: 1px; }
+.today-step small { font-size: .88rem; color: var(--today-soft); overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-wrap: balance; }
+.today-step .time { display: none; }
+.today-step.next b { color: var(--accent); }
+.today-spark { position: absolute; z-index: 6; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 50%; background: #fff6da; opacity: 0; pointer-events: none;
+  box-shadow: 0 0 10px 4px rgba(var(--lan-glow), .9), 0 0 34px 14px rgba(var(--lan-glow), .45); }
+
+/* until the day is known */
+.today-words > *, .today-side, .moon-big { transition: opacity .3s; }
+.waiting :is(.today-words > *, .today-side, .moon-big) { opacity: 0; }
+
+/* beside the sidebar on a small screen */
+@container today (max-width: 980px) {
+  .today-en { display: none; }
+  .today-moon { top: 76px; right: 36px; }
+  .moon-big { width: 190px; height: 190px; }
+  .today-ground section { padding-inline: 1.2rem; }
+}
+
+/* a small window or a phone: the lanterns on two cords or more */
+.narrow .today-words { left: 18px; top: 20px; width: calc(100% - 36px); }
+.narrow .today-greeting { font-size: 2.05rem; }
+.narrow .today-sub { max-width: calc(100% - 120px); }
+.narrow .today-next { margin-top: 1.25rem; }
+.narrow .today-next h2 { font-size: 1.45rem; }
+.narrow .today-moon { right: 4px; top: 0; }
+.narrow .moon-big { width: 135px; height: 135px; }
+.narrow .moon-caption, .narrow .streak-chip small { display: none; }
+.narrow .today-side { top: 116px; right: 18px; }
+.narrow .today-side::before { display: none; }
+.narrow .today-stars { inset: 0 0 80%; mask-image: linear-gradient(90deg, transparent 66%, #000 76%); }
+.narrow .today-step .lan-sway { width: 54px; }
+.narrow .today-step b { font-size: .94rem; }
+.narrow .today-step small { font-size: .82rem; }
+.tight .today-step .what { display: none; }
+.tight .today-step .time { display: block; }
+
+/* the ground */
+.today-ground { display: grid; grid-template-columns: 1.15fr 1fr 1.15fr; align-items: start; max-width: 1240px; margin: 0 auto; padding: .5rem 40px 2.1rem; }
+.today-ground section { min-width: 0; padding: .9rem 1.9rem; border-left: 1px solid var(--border); }
+.today-ground section:first-child { padding-left: 0; border: 0; }
+.today-ground section:last-child { padding-right: 0; }
+.today-ground h2 { margin: 0 0 .75rem; font-family: var(--serif); font-size: 1.25rem; font-weight: 600; }
+.today-ground .link { display: inline-block; margin-top: .6rem; }
+.today-ground p { margin: .65rem 0 0; font-size: .94rem; color: var(--muted-page); }
+.week-moons { display: flex; justify-content: space-between; text-align: center; font-size: .88rem; color: var(--muted-page); }
+.week-moons svg { display: block; margin-bottom: .3rem; }
+.week-moons .moon-dark { stroke: var(--moon-rim); stroke-width: 1.5; }
+.week-moons .today-day { color: var(--text); font-weight: 700; }
+.sofar { display: grid; grid-template-columns: auto 1fr; gap: .1rem .9rem; align-items: baseline; }
+.sofar strong { font-family: var(--serif); font-weight: 600; font-size: 1.56rem; line-height: 1.3; text-align: right; font-variant-numeric: tabular-nums; }
+.sofar span { color: var(--muted-page); font-size: .94rem; }
+.today-ask-item { display: block; width: 100%; padding: .65rem 0; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--text); font-size: 1rem; text-align: left; cursor: pointer; }
+.today-ask-item:last-child { border: 0; }
+.today-ask-item:hover { color: var(--accent); }
+@container today (max-width: 759px) {
+  .today-ground { grid-template-columns: minmax(0, 1fr); padding: 0 18px 1.25rem; }
+  .today-ground section { padding: 1.1rem 0; border: 0; border-top: 1px solid var(--border); }
+  .today-ground section:first-child { border: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .today-step .lan-sway { animation: none; }
+  .today-step .lantern, .today-warm, .moonshine { transition: none; }
+}
 
 /* Kana: every kana a paper lantern on its row's cord, in the evening; the set to learn, this week's
    misses and writing beside them (js/kana.js) */

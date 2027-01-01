@@ -64,8 +64,7 @@ function drawMoon(level, done, total, from, then = null) {
   });
   $("#side-level-name").textContent = `JLPT ${level}`;
   $("#side-level-sub").textContent = `${done} of ${total} lessons`;
-  $("#moon-caption").replaceChildren(...f >= 1 ? [`Your ${level} moon is full: every lesson done`]
-    : [`Your ${level} moon · ${Math.round(f * 100)}% full.`, el("span", { class: "moon-hint" }, " It grows with every lesson you finish.")]);
+  $("#moon-caption").replaceChildren(el("b", {}, `Your ${level} moon`), f >= 1 ? "full: every lesson done" : `${done} of ${total} lessons`);
 }
 
 async function refreshLevel() { showLevel(await api.get("/api/progress")); }
@@ -106,75 +105,74 @@ function greet() {
   $("#today-hello").textContent = ja;
   $("#today-hello-en").textContent = en;
   $("#today-date").textContent = `${WEEKDAYS_JA[now.getDay()]}曜日 · ${now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}`;
+  $("#today-scene").dataset.sky = h >= 5 && h < 11 ? "morning" : h >= 18 || h < 5 ? "evening" : "day";
 }
 
-// The last seven days of the activity chart, as small bars.
+// The last seven days of the activity chart as small moons: the more was studied, the fuller.
 function drawWeek(days) {
   const week = days.slice(-7);
   const totals = week.map(d => d.kana + d.deck + d.quiz);
-  const max = Math.max(1, ...totals);
-  $("#week-bars").replaceChildren(...week.map((d, i) => {
+  const most = Math.max(30, ...totals);  // a few cards alone don't fill a moon
+  const moons = week.map((d, i) => {
     const day = new Date(`${d.date}T12:00:00`);
-    const label = `${day.toLocaleDateString(undefined, { weekday: "long" })}: ${totals[i]}`;
-    return el("div", { class: `week-day${i === week.length - 1 ? " today" : ""}`, title: label, "aria-label": label, role: "img" },
-      el("div", { class: `week-bar${totals[i] ? "" : " rest"}`, style: totals[i] ? `height:${Math.max(8, totals[i] / max * 100)}%` : null }),
-      el("span", { "aria-hidden": "true", lang: "ja" }, WEEKDAYS_JA[day.getDay()]));
-  }));
-  const sum = totals.reduce((x, y) => x + y, 0);
-  $("#week-sum").textContent = sum ? `${sum} reviews and answers this week` : "Nothing studied yet this week";
+    const label = `${day.toLocaleDateString(undefined, { weekday: "long" })}: ${totals[i]} review${totals[i] === 1 ? "" : "s"} and answers`;
+    return el("div", { class: i === week.length - 1 ? "today-day" : null, title: label, "aria-label": label, role: "img" },
+      miniMoon(totals[i] / most, 32), el("span", { "aria-hidden": "true", lang: "ja" }, WEEKDAYS_JA[day.getDay()]));
+  });
+  $("#week-moons").replaceChildren(...moons);
+  const studied = totals.filter(Boolean).length;
+  $("#week-sum").textContent = studied ? `${studied} day${studied === 1 ? "" : "s"} of study. The fuller the moon, the more you did.` : "Nothing studied yet this week.";
   // The first time Today is shown, the days fill one after another.
-  if (homeAnimated) return;
-  $("#week-bars").querySelectorAll(".week-bar:not(.rest)").forEach((bar, i) => motionOK()
-    ? anim(bar, [{ transform: "scaleY(0)" }, { transform: "scaleY(1.06)", offset: .7 }, { transform: "none" }], { duration: 320, delay: 80 * i })
-    : anim(bar, [{ opacity: 0 }, { opacity: .55 }], { duration: 160 }));
+  if (homeAnimated || !motionOK()) return;
+  moons.forEach((node, i) => {
+    if (!totals[i]) return;
+    const lit = node.querySelector(".moon-lit");
+    lit.setAttribute("d", "");
+    later(() => tween(420, e => lit.setAttribute("d", moonPath(28, 28, 24, totals[i] / most * e))), 80 * i);
+  });
 }
 
 let homeAnimated = false;
 
 async function renderHome() {
   greet();
-  const [stats, progress] = await Promise.all([api.get("/api/kana/stats"), api.get("/api/progress")]);
-
-  // The main button leads to whatever is most useful right now (refined by the plan below).
-  const due = stats.due_count;
-  $("#hero-primary").href = due ? "#review" : "#lessons";
-  $("#hero-primary-label").textContent = due ? "Start review" : "Continue learning";
-  renderPlan().catch(showError);
   renderAsk().catch(() => {});
+  let stats, progress, plan;
+  try {
+    [stats, progress, plan] = await Promise.all([api.get("/api/kana/stats"), api.get("/api/progress"), api.get("/api/plan")]);
+  } catch (err) {
+    $("#today-scene").classList.remove("waiting");
+    throw err;
+  }
+  updateBadge(stats.due_count);
+  if ($("#view-home").hidden) return;  // another page was opened meanwhile
+  drawDay(plan, stats);
 
-  updateBadge(due);
-  $("#stat-due").textContent = due;
-  $("#today-unit").textContent = due === 1 ? "review" : "reviews";
-  $("#today-kicker").textContent = due ? "Waiting for you" : "All caught up";
-  $("#stat-next").textContent = due
-    ? `About ${Math.ceil(due / 6)} minute${due <= 6 ? "" : "s"}`  // 10 seconds a card, as in the plan (plan_api.py)
-    : stats.next_due ? `Next review ${timeUntil(stats.next_due)}` : "Learn your first kana to start";
+  const days = n => ` day${n === 1 ? "" : "s"} in a row`;
   $("#streak-chip").hidden = !stats.streak_days;
-  $("#streak-text").textContent = `${stats.streak_days} day${stats.streak_days === 1 ? "" : "s"}`;
-  $("#streak-best").textContent = stats.streak_best > stats.streak_days ? `in a row · longest ${stats.streak_best}` : "in a row · your longest";
+  $("#streak-text").textContent = `${stats.streak_days}${days(stats.streak_days)}`;
+  $("#streak-best").textContent = stats.streak_best > stats.streak_days ? `· longest ${stats.streak_best}` : "";
   // The streak's lantern swings once and glows when the streak has grown since Today was last shown.
   const streakSeen = prefs.get("streak.seen", null);
   prefs.set("streak.seen", stats.streak_days);
   if (streakSeen !== null && stats.streak_days > streakSeen) swingLantern();
-  $("#stat-today").textContent = stats.reviews_today;
-  $("#stat-accuracy").textContent = stats.accuracy_today === null
-    ? `review${stats.reviews_today === 1 ? "" : "s"} today`
-    : `reviews · ${Math.round(stats.accuracy_today * 100)}% right`;
 
+  // What is known of the level (and of the kana, until they're all known).
   const level = showLevel(progress);
-  const known = c => c ? c.known + c.mastered : 0;
-  const words = progress.words?.[level], kanji = progress.kanji?.[level];
-  $("#sofar-words").textContent = known(words);
-  $("#sofar-words-label").textContent = words ? `of ${words.total} ${level} words known` : "words known";
-  $("#sofar-kanji").textContent = known(kanji);
-  $("#sofar-kanji-label").textContent = kanji ? `of ${kanji.total} ${level} kanji known` : "kanji known";
+  const sum = (a, b) => ({ known: a.known + b.known, mastered: a.mastered + b.mastered, total: a.total + b.total });
+  const kana = sum(progress.kana.hiragana, progress.kana.katakana);
+  const known = c => c.known + c.mastered;
+  const rows = [[kana, "kana"], [progress.words?.[level], `${level} words`], [progress.kanji?.[level], `${level} kanji`]]
+    .filter(([c, name]) => c?.total && (name !== "kana" || known(c) < c.total));
+  const counts = rows.map(([c]) => el("strong", {}, String(known(c))));
+  $("#sofar").replaceChildren(...rows.flatMap(([c, name], i) => [counts[i], el("span", {}, `of ${c.total} ${name}`)]),
+    ...stats.reviews_today ? [el("strong", {}, String(stats.reviews_today)), el("span", {},
+      `review${stats.reviews_today === 1 ? "" : "s"} today${stats.accuracy_today === null ? "" : `, ${Math.round(stats.accuracy_today * 100)}% right`}`)] : []);
   drawWeek(progress.activity);
   // ...and the counts count up to theirs.
   if (!homeAnimated) {
-    countUp($("#stat-due"), due);
-    countUp($("#stat-today"), stats.reviews_today);
-    if (stats.streak_days) countUp($("#streak-text"), stats.streak_days,
-      { suffix: ` day${stats.streak_days === 1 ? "" : "s"}`, ms: 500 });
+    counts.forEach((node, i) => countUp(node, known(rows[i][0])));
+    if (stats.streak_days) countUp($("#streak-text"), stats.streak_days, { suffix: days(stats.streak_days), ms: 500 });
   }
   homeAnimated = true;
 }
@@ -329,68 +327,230 @@ function paceLine(data, level) {
   return `At this pace (${rate}), ${level} is covered around ${part}${month}${year}.`;
 }
 
-/* ================= today's plan ================= */
+/* ================= today: the evening ================= */
 
+// Today's plan is a cord of lanterns leading to a house: one a step, dark until its turn, an ember when it's
+// next, lit when it's done. What was done since Today was last shown lights as you come back, a spark runs
+// along the cord to the next step, and the last one lights the house. A step's kanji, its word, and what
+// it is in a few words (the whole of it is the link's name):
+const PLAN_LAMPS = {
+  reviews: ["復", "Review", s => s.title.replace(/^Review /, "")],
+  kana: ["仮", "Kana", s => s.detail.replace(/^\w+: /, "")],
+  lesson: ["課", "Lesson", s => s.title.replace(/^Lesson: /, "")],
+  words: ["語", "Words", s => s.detail.startsWith("0 ") ? `${s.title.match(/\d+/)} new` : s.detail.replace(" today", "")],
+  reading: ["読", "Read", s => s.title.replace(/^Read: /, "")],
+  listening: ["聴", "Listen", s => s.title.replace(/^Listen: /, "")],
+  story: ["話", "Story", () => "from Sensei"],
+  missed: ["直", "Retry", s => s.title.replace(/^Retry /, "").replace(/ questions?/, "")],
+};
 // Some steps open a page whose level or script is a saved preference.
 const PLAN_PREFS = { words: s => prefs.set("words.level", s.level), kana: s => s.script && prefs.set("script.learn", s.script) };
 
-async function renderPlan() {
-  const plan = await api.get("/api/plan");
-  const panel = $("#plan-panel");
-  const { steps } = plan;
-  const done = steps.filter(s => s.done).length;
-  const next = steps.find(s => !s.done);
-  // What was done since Today was last shown (today): its tick is drawn in ink, and the whole
-  // plan done gets a 済 seal stamped.
-  const fresh = newSince("plan.seen", [...steps.filter(s => s.done).map(s => s.id), ...(plan.complete ? ["complete"] : [])],
-    new Date().toDateString());
-  const tick = s => {
-    const node = el("span", { class: `plan-check${fresh.has(s.id) ? " fresh" : ""}`, "aria-hidden": "true" }, s.done ? icon("check") : "");
-    node.querySelector("path")?.setAttribute("pathLength", "1");
-    return node;
+// How `n` lanterns hang in a scene `w` pixels wide: how many to a cord, the house's place at the end of the
+// last one counted. All on one cord when there's room.
+function cordsFor(n, w) {
+  if (w >= 760) return [n];
+  let cords = 1;
+  while (cords < n && (w - 12) / Math.ceil((n + 1) / cords) < 68) cords++;
+  const each = Math.ceil((n + 1) / cords), rows = [];
+  for (let left = n; left > 0; left -= each) rows.push(Math.min(each, left));
+  return rows;
+}
+
+let dayDrawn = 0;  // the latest drawing: an older one's lights and sparks stop
+
+function drawDay(plan, stats) {
+  const mine = ++dayDrawn, scene = $("#today-scene"), { steps } = plan;
+  const next = steps.findIndex(s => !s.done), left = steps.filter(s => !s.done).length;
+  const day = new Date().toDateString();
+  const opening = prefs.get("today.opened", null) !== day;  // the first time today
+  prefs.set("today.opened", day);
+  const fresh = newSince("plan.seen", [...steps.filter(s => s.done).map(s => s.id), ...(plan.complete ? ["complete"] : [])], day);
+  const moving = motionOK() && (opening || fresh.size > 0);
+  if (!$("#today-stars").children.length) $("#today-stars").append(...stars(95, 100));
+
+  // ----- the words -----
+  const count = n => `${n} step${n === 1 ? "" : "s"}`;
+  $("#today-sub").textContent = plan.complete
+    ? `${count(steps.length)}, all done${stats.next_due ? `. Next review ${timeUntil(stats.next_due)}` : ""}`
+    : `${count(left)} ${left < steps.length ? "left" : "today"}, about ${plan.minutes_left} min`;
+  const step = steps[next];
+  const seal = step ? null : sealMark("済", "Done");
+  const button = (href, label, cls = "", onclick = null) => el("a", { class: `btn btn-lg ${cls}`, href, onclick }, label);
+  $("#today-next").replaceChildren(...step ? [
+    el("h2", {}, step.title),
+    el("p", {}, step.jp && el("span", { lang: "ja" }, step.jp), step.jp && " · ", step.detail, step.minutes ? `, about ${step.minutes} min` : ""),
+    el("div", { class: "today-actions" },
+      button(step.href, left < steps.length ? "Continue" : "Begin", "btn-primary", () => PLAN_PREFS[step.id]?.(step)),
+      button("#tutor", "Ask Sensei")),
+  ] : [
+    el("h2", {}, "Done for today.", seal),
+    el("p", {}, plan.streak > 1 ? `${plan.streak} days in a row with every step done. ` : "Anything more is a bonus. ", el("span", { lang: "ja" }, "お疲れさまでした。")),
+    el("div", { class: "today-actions" }, button("#talk", "Talk with Sensei", "btn-primary"), button("#tutor", "Ask Sensei")),
+  ]);
+
+  // ----- the lanterns, as they were when last seen -----
+  const light = steps.map((s, i) => s.done ? 2 : i === next ? 1 : 0);
+  const was = steps.findIndex(s => !s.done || fresh.has(s.id));  // the ember then
+  const before = !moving ? light : opening ? steps.map(() => 0) : steps.map((s, i) => fresh.has(s.id) || !s.done ? +(i === was) : 2);
+  const lamps = steps.map((s, i) => lantern(PLAN_LAMPS[s.id][0], before[i]));
+  const items = steps.map((s, i) => {
+    const [, name, what] = PLAN_LAMPS[s.id];
+    const time = s.done ? "done" : s.minutes ? `${s.minutes} min` : "";
+    return el("li", {}, el("a", { class: `today-step${i === next ? " next" : ""}`, href: s.href, onclick: () => PLAN_PREFS[s.id]?.(s),
+      "aria-label": `${s.title}, ${s.done ? "done" : `about ${s.minutes} minutes`}`, title: `${s.title} · ${s.detail}` },
+      el("span", { class: "lan-sway", style: `--d:${-i * 1.3}s` }, lamps[i].node),
+      el("b", {}, name), el("small", { class: "what" }, s.done ? "done" : what(s)), el("small", { class: "time" }, time)));
+  });
+  $("#today-steps").replaceChildren(...items);
+  scene.classList.toggle("all-done", plan.complete && !moving);
+  scene.classList.remove("waiting");
+
+  // ----- hung where there's room: measured again when the window or the words change -----
+  let at = null, size = "";
+  const words = $("#today-words");
+  const hang = () => {
+    const now = `${scene.clientWidth} ${words.offsetHeight}`;
+    if (mine !== dayDrawn || !scene.clientWidth || now === size) return;
+    at = hangDay(items);
+    size = `${scene.clientWidth} ${words.offsetHeight}`;  // a phone's words are set smaller
   };
+  hang();
+  const watch = new ResizeObserver(hang);
+  watch.observe(scene);
+  watch.observe(words);
+  onCleanup(() => watch.disconnect());
+  if (!moving) return;
 
-  if (next) {
-    $("#hero-primary").href = next.href;
-    $("#hero-primary").onclick = () => PLAN_PREFS[next.id]?.(next);
-    $("#hero-primary-label").textContent = done ? "Continue today's plan" : "Start today's plan";
+  // ----- the lights -----
+  const wait = ms => new Promise(done => later(done, ms));
+  const home = () => {
+    scene.classList.add("all-done");
+    for (const part of scene.querySelectorAll(".home-light")) {
+      anim(part, [{ opacity: 0 }, { opacity: .7, offset: .12 }, { opacity: .25, offset: .2 }, { opacity: 1 }], { duration: 1300 });
+    }
+  };
+  const lit = steps.map((s, i) => i).filter(i => steps[i].done);
+  if (seal) stamp(seal, 60000);  // kept off the page until the house is lit
+  const end = () => { if (seal) { seal.getAnimations().forEach(a => a.cancel()); home(); stamp(seal, 500); } };
+  if (opening) {
+    // The moon rises, the lanterns are let down, and those already done take their light in turn.
+    anim($(".moon-big"), [{ transform: `translateY(${at.top - 30}px)`, opacity: .4 }, { transform: "none", opacity: 1 }], { duration: 2100, easing: "cubic-bezier(.2,.7,.25,1)" });
+    [...words.children].forEach((node, i) => anim(node, [{ opacity: 0, filter: "blur(5px)" }, { opacity: 1, filter: "none" }], { duration: 620, delay: 150 + i * 130 }));
+    items.forEach((item, i) => anim(item.firstChild, [{ opacity: 0, transform: "translateY(-16px)" }, { opacity: 1, transform: "none" }], { duration: 560, delay: 500 + i * 110 }));
+    lit.forEach((i, n) => later(() => lamps[i].light(2), 950 + n * 110));
+    later(() => step ? lamps[next].light(1) : end(), 1500 + lit.length * 110);
+    return;
   }
+  (async () => {
+    const news = lit.filter(i => fresh.has(steps[i].id));
+    await wait(450);
+    for (const [n, i] of news.entries()) {
+      lamps[i].light(2);
+      await wait(news.length > 2 ? 350 : 650);
+      const to = news[n + 1] ?? (step ? next : -1);
+      if (to < 0 || to > i) await runSpark(at, i, to, () => mine === dayDrawn);
+    }
+    if (mine !== dayDrawn) return;
+    if (step) lamps[next].light(1); else end();
+  })();
+}
 
-  // Under the greeting: what is left of today, in a line.
-  const left = steps.length - done;
-  $("#today-sub").textContent = plan.complete ? "Today's plan is done. Anything more is a bonus."
-    : `${left} step${left === 1 ? "" : "s"} ${done ? "left" : "today"}, about ${plan.minutes_left} minutes. Each one ticks itself off when you do it.`;
+// The hills, the cord and the house drawn for the scene's width, and each step hung from the cord. Returns
+// where everything is, for the spark.
+function hangDay(items) {
+  const scene = $("#today-scene"), words = $("#today-words"), w = scene.clientWidth, wide = w >= 760;
+  scene.classList.toggle("narrow", !wide);
+  const inner = Math.min(w, 1240), edge = (w - inner) / 2;
+  scene.style.setProperty("--edge", `${edge}px`);
+  const under = words.offsetTop + words.offsetHeight;
+  const top = Math.max(wide ? 330 : 300, under + (wide ? 36 : 46));
+  const homeX = wide ? w - edge - 82 : w - 52;
 
-  const streak = plan.streak
-    ? `${plan.streak} day${plan.streak > 1 ? "s" : ""} in a row`
-    : plan.days_done ? "Finish today to start a new streak" : "";
-  panel.replaceChildren(
-    el("div", { class: "panel-head" },
-      el("h2", {}, "Today's plan"),
-      el("span", { class: "muted" },
-        plan.complete ? `${plan.level} · all done` : `${plan.level} · about ${plan.minutes_left} min left`)),
-    el("div", { class: "progress-line" },
-      el("div", { class: "progress" }, el("div", { class: "progress-fill",
-        style: `width:${steps.length ? done / steps.length * 100 : 0}%` })),
-      el("span", {}, `${done} / ${steps.length} done`)),
-    el("ol", { class: "plan-list" }, steps.map(s =>
-      el("li", {},
-        el("a", { class: `plan-step${s.done ? " done" : ""}${s === next ? " next" : ""}`, href: s.href,
-          onclick: () => PLAN_PREFS[s.id]?.(s) },
-          tick(s),
-          el("span", {},
-            el("div", { class: "plan-title" }, s.title, s.jp && el("span", { class: "jp", lang: "ja" }, s.jp)),
-            el("div", { class: "plan-detail" }, s.detail)),
-          el("span", { class: "plan-time" }, s.done ? "Done" : s.minutes ? `~${s.minutes} min` : ""))))),
-    plan.complete
-      ? el("div", { class: "plan-done", role: "status" },
-          sealMark("済", "Done", fresh.has("complete")),
-          el("strong", {}, "Done for today. お疲れさまでした！"),
-          streak && el("span", {}, streak))
-      : el("p", { class: "hint" },
-          "Steps tick themselves off as you study, and the plan starts fresh each day.",
-          streak && ` Plan streak: ${streak}.`),
-  );
+  // With little room under each lantern, its minutes only.
+  scene.classList.toggle("tight", !wide || (inner - 192) / items.length < 90);
+
+  let y = top, from = 0;
+  const rows = cordsFor(items.length, w).map((count, r, all) => {
+    const last = r === all.length - 1;
+    const row = { first: from, x0: wide ? edge + 26 : 6, x1: last ? (wide ? w - edge - 166 : w - 98) : w - 6, y0: y, y1: y, sag: wide ? 28 : 20 };
+    if (last) row.y1 += wide ? 24 : -6;
+    const slot = (row.x1 - row.x0) / count, width = Math.min(slot, 180);
+    const cells = items.slice(from, from += count);
+    cells.forEach((item, i) => {
+      const x = row.x0 + slot * (i + .5);
+      item.style.width = `${width}px`;
+      item.style.left = `${x - width / 2}px`;
+      item.style.top = `${cordAt(row, x)}px`;
+    });
+    row.last = from - 1;
+    row.bottom = Math.max(...cells.map(item => item.offsetTop + item.offsetHeight));
+    y = row.bottom + 26;
+    return row;
+  });
+  const end = rows.at(-1), homeY = end.y0 + (wide ? 64 : 33), h = Math.ceil(Math.max(end.bottom + 18, homeY + (wide ? 100 : 62)));
+  Object.assign(scene.style, { height: `${h}px`, minHeight: 0 });
+
+  for (const id of ["#today-hills", "#today-cord"]) $(id).setAttribute("viewBox", `0 0 ${w} ${h}`);
+  const hill = (cls, d, dy, width) => svg("path", { class: cls, d: `${d}V2000H0Z`, transform: `translate(0 ${dy}) scale(${w / width} 1)` });
+  const panes = "M-30 -25H-3V0H-30ZM5 -25H30V0H5Z";
+  const house = svg("g", { transform: `translate(${homeX} ${homeY}) scale(${wide ? 1.14 : .74})` },
+    svg("defs", {}, svg("radialGradient", { id: "home-glow" },
+      svg("stop", { style: "stop-color: rgb(var(--lan-glow)); stop-opacity: .75" }), svg("stop", { offset: 1, style: "stop-color: rgb(var(--lan-glow)); stop-opacity: 0" }))),
+    svg("ellipse", { class: "home-light", cx: 0, cy: -14, rx: 112, ry: 70, fill: "url(#home-glow)" }),
+    svg("path", { class: "house", d: "M-40 14V-34H40V14ZM-60 -31C-42 -38 -30 -54 -22 -70H22C30 -54 42 -38 60 -31ZM-26 -70L-22 -76H22L26 -70Z" }),
+    svg("path", { class: "pane", d: panes }), svg("path", { class: "pane on home-light", d: panes }),
+    svg("path", { class: "bars", d: "M-21 -25V0M-12 -25V0M-30 -12H-3M13 -25V0M22 -25V0M5 -12H30" }));
+  $("#today-hills").replaceChildren(...wide ? [
+    hill("far", "M0 42C130 -24 270 -12 430 36S720 0 840 -4 980 22 1032 8", top, 1032),
+    hill("mid", "M0 94C180 50 330 98 540 78S860 62 1032 70", top, 1032), house,
+    hill("near", "M0 116C190 88 380 126 590 110S880 94 1032 110", top, 1032),
+  ] : [
+    hill("far", "M0 8C80 -36 150 -22 220 8S330 -22 390 -6", top, 390),
+    hill("mid", "M0 66C110 34 220 86 390 44", top, 390),
+    hill("mid", "M0 134H170C230 58 300 40 390 38", end.y0, 390), house,
+    hill("near", "M0 92C120 64 250 82 390 64", end.y0, 390),
+  ]);
+
+  // Each cord runs in from the edge of the page; the last is tied under the house's eaves.
+  $("#today-cord").replaceChildren(...rows.flatMap(row => {
+    const last = row === end, stop = last ? homeX - (wide ? 70 : 46) : w + 6, points = [];
+    for (let x = -6; x < stop; x += 8) points.push(`${x} ${cordAt(row, x).toFixed(1)}`);
+    if (last) points.push(`${stop} ${cordAt(row, stop).toFixed(1)}`, `${homeX - (wide ? 66 : 43)} ${homeY - (wide ? 35 : 23)}`);
+    const d = `M${points.join("L")}`;
+    return [svg("path", { d }), svg("path", { d })];
+  }));
+  return { w, top, rows, wide, home: [homeX - (wide ? 34 : 22), homeY - (wide ? 34 : 22)],
+    x: i => { const row = rows.find(r => i <= r.last); return row.x0 + (row.x1 - row.x0) * (i - row.first + .5) / (row.last - row.first + 1); } };
+}
+
+// The height of a cord at x: it sags between its two ends.
+function cordAt(row, x) {
+  const t = (x - row.x0) / (row.x1 - row.x0);
+  return row.y0 + (row.y1 - row.y0) * t + 4 * row.sag * t * (1 - t);
+}
+
+// A spark runs along the cord from one lantern to another, or (to < 0) on into the house.
+function runSpark(at, from, to, still) {
+  const rowOf = i => at.rows.findIndex(r => i <= r.last);
+  const first = rowOf(from), last = to < 0 ? at.rows.length - 1 : rowOf(to), points = [];
+  for (let r = first; r <= last; r++) {
+    const a = r === first ? at.x(from) : -8, b = r < last ? at.w + 8 : to < 0 ? at.home[0] - (at.wide ? 36 : 24) : at.x(to);
+    for (let i = 0; i <= 24; i++) { const x = a + (b - a) * i / 24; points.push([x, cordAt(at.rows[r], x), r]); }
+  }
+  if (to < 0) points.push([...at.home, last]);
+  const long = points.reduce((sum, p, i) => i && p[2] === points[i - 1][2] ? sum + Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) : sum, 0);
+  const ms = Math.min(1500, 520 + long * 1.5), node = $("#today-spark"), start = performance.now();
+  return new Promise(done => {
+    const frame = now => {
+      const t = clamp01((now - start) / ms), e = (t < .5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2) * (points.length - 1);
+      const i = Math.floor(e), p = points[i], q = points[Math.min(i + 1, points.length - 1)], part = p[2] === q[2] ? e - i : 0;
+      node.style.transform = `translate(${p[0] + (q[0] - p[0]) * part}px, ${p[1] + (q[1] - p[1]) * part}px)`;
+      node.style.opacity = still() && t < 1 ? Math.min(1, t * 8, (1 - t) * 8 + .2) : 0;
+      if (t < 1 && still()) requestAnimationFrame(frame); else done();
+    };
+    requestAnimationFrame(frame);
+  });
 }
 
 /* ================= something to ask Sensei ================= */
@@ -407,21 +567,19 @@ async function renderAsk() {
     sentence: x => [`What does ${x.ask} say?`, `Explain this sentence part by part: ${x.ask}`],
   };
   const picks = missed.filter(x => ask[x.part]).slice(0, 2).map(x => ask[x.part](x));
-  const fromMisses = picks.length > 0;
   for (const [title, , prompt] of STARTERS) if (picks.length < 2) picks.push([title, prompt]);
   const panel = $("#today-ask");
   panel.hidden = false;
   panel.replaceChildren(
-    el("div", { class: "panel-head" }, el("h2", { id: "ask-h" }, "Ask Sensei"), el("span", { class: "muted", lang: "ja" }, "先生")),
-    el("p", { class: "muted" }, fromMisses ? "From your misses this week:" : "A place to start:"),
+    el("h2", { id: "ask-h" }, "Ask Sensei"),
     el("div", { class: "today-ask-list" }, picks.map(([title, prompt]) =>
-      el("button", { class: "today-ask-item", type: "button", lang: /[぀-ヿ㐀-鿿]/.test(title) ? "ja" : null,
+      el("button", { class: "today-ask-item", type: "button",
         onclick: () => {
           tutor.chatId = null;
           prefs.set("chat.current", null);
           tutor.autoStart = prompt;
           location.hash = "#tutor";
-        } }, title))));
+        } }, title.split(/([぀-ヿ㐀-鿿]+)/).map((bit, i) => i % 2 ? el("span", { lang: "ja" }, bit) : bit)))));
 }
 
 /* ================= backups ================= */
