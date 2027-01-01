@@ -284,6 +284,38 @@ console.log(JSON.stringify(out));"""
         self.assertEqual(news(seen % "today", ["n5-01", "n5-02"], 2), {"opening": False, "fresh": ["n5-02"], "from": 1})
         self.assertEqual(news(seen % "today", ["n5-01"], 1), {"opening": False, "fresh": [], "from": 1})
 
+    def lake(self, code: str):
+        """Run the rules of Talk's lake and its voices, which need no page."""
+        start, end = SCRIPT.index("function lakePlan"), SCRIPT.index("const TALK_MOON")
+        return json.loads(node(f"{SCRIPT[start:end]}\nconsole.log(JSON.stringify((() => {{ {code} }})()));"))
+
+    def test_talks_moon_water_and_lanterns_have_their_own_room_at_any_size(self):
+        self.assertEqual(self.lake("""
+            const wrong = [];
+            for (const n of [1, 2, 3, 4]) for (const [w, h, stacked] of [[320, 340, true], [375, 340, true], [885, 340, true], [425, 540, false], [435, 620, false], [611, 800, false], [1100, 800, false]]) {
+              const p = lakePlan(w, h, stacked, n), no = what => wrong.push(`${w}x${h} with ${n}: ${what}`);
+              if (p.lamps.length !== n) no("a lantern is missing");
+              if (p.cy - p.r < 0 || p.cx - p.r < 0 || p.cx + p.r > w) no("the moon leaves the lake");
+              if (p.cy + p.r + 17 > p.water || p.water + 40 > p.shore) no("the moon or the shore is in the water");
+              p.lamps.forEach(([x, y], i) => {
+                if (x - p.label / 2 < 0 || x + p.label / 2 > w) no(`label ${i + 1} leaves the lake`);
+                if (i && x - p.lamps[i - 1][0] < p.label) no(`labels ${i} and ${i + 1} touch`);
+                if (y - p.tall * 1.6 < p.water || y + 9 + 33 > h - (stacked ? 50 : 60)) no(`lantern ${i + 1} is not on the shore`);
+              });
+            }
+            return wrong;"""), [])
+
+    def test_a_replys_words_light_up_sentence_by_sentence_as_they_are_said(self):
+        said = self.lake('return whenSaid(["はい", "、", "ホット", "ですね", "。", "「", "ほか", "に", "？」", "いかが", "ですか"]);')
+        self.assertEqual([s for s, _ in said], [0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2])  # a closing bracket stays with its sentence
+        self.assertEqual([at for s, at in said if s == 0], [0, .2, .3, .6, .9])
+        self.assertEqual(said[-1], [2, .5])
+
+    def test_the_water_follows_how_loud_the_voice_is(self):
+        loud = self.lake("const rate = 1000; return loudnessOf(Array.from({ length: 3 * rate }, (_, i) => (i < rate || i >= 2 * rate ? 0 : i % 2 ? .5 : -.5)), rate);")
+        self.assertEqual((len(loud), loud[0], loud[40], loud[-1]), (75, 0, 1, 0))
+        self.assertEqual(self.lake("return loudnessOf([0, 0, 0, 0], 100);"), [0])  # silence, not a division by zero
+
     def test_the_kanji_check_never_offers_two_right_meanings_or_gives_the_kanji_away(self):
         start, end = SCRIPT.index("const plainMeaning"), SCRIPT.index("// #kanji/learn: the next five")
         code = "const shuffle = list => [...list].reverse();\n" + SCRIPT[start:end] + """

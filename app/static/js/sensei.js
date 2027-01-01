@@ -554,23 +554,20 @@ async function renderTalk() {
   const [{ scenarios }, { chats }] = await Promise.all([api.get("/api/talk/scenarios"), api.get("/api/chats"), ttsChecked]);
   const recent = chats.filter(c => c.scenario).slice(0, 6);
   const titles = Object.fromEntries(scenarios.map(sc => [sc.id, sc]));
-  body.replaceChildren(
-    talkHeader("Talk with Sensei", "Speak Japanese out loud; Sensei answers with a voice. Choose a scene."),
+  const lake = talkLake();
+  body.replaceChildren(talkPage(
+    talkHead("Talk", "会話", "Speak Japanese out loud; Sensei answers."), lake,
     talkReadiness(),
-    el("div", { class: "lesson-grid" }, scenarios.map(sc =>
-      el("button", { class: "lesson-card talk-scene", type: "button", onclick: e => { e.currentTarget.disabled = true; startTalk(sc.id); } },
-        el("div", { class: "jp", lang: "ja" }, sc.jp),
-        el("div", { class: "title" }, sc.title),
-        el("div", { class: "goal" }, sc.goal)))),
-    recent.length ? el("div", { class: "lesson-section" },
-      el("h3", {}, "Continue a conversation"),
-      el("div", { class: "list" }, recent.map(c =>
-        el("a", { class: "list-row talk-recent", href: `#talk/${c.id}` },
-          el("div", { class: "list-main" },
-            el("div", { class: "list-title" }, icon("talk"), " ", c.title),
-            el("div", { class: "list-sub" }, `${titles[c.scenario]?.jp || ""} · ${new Date(c.updated_at * 1000).toLocaleDateString()}`)),
-          el("span", { class: "arrow muted" }, "Continue"))))) : "",
-  );
+    el("ul", { class: "talk-scenes" }, scenarios.map(sc => el("li", {},
+      el("button", { type: "button", onclick: e => { const pick = e.currentTarget; pick.disabled = true; startTalk(sc.id).catch(err => { pick.disabled = false; lake.fail(err); }); } },
+        el("b", {}, sc.title), el("span", { lang: "ja" }, sc.jp), el("small", {}, sc.goal))))),
+    recent.length ? el("section", { class: "talk-recent" },
+      el("h2", {}, "Continue a conversation"),
+      el("ul", { class: "talk-scenes" }, recent.map(c => el("li", {}, el("a", { href: `#talk/${c.id}` },
+        el("b", {}, c.title), el("span", { lang: "ja" }, titles[c.scenario]?.jp || ""),
+        el("small", {}, new Date(c.updated_at * 1000).toLocaleDateString())))))) : ""));
+  lake.draw();
+  lake.be("pick", { title: "Talk with Sensei", sub: "Choose a scene to begin." });
 }
 
 async function startTalk(scenario) {
@@ -578,32 +575,19 @@ async function startTalk(scenario) {
   location.hash = `#talk/${chat.id}`;
 }
 
-// Talk's heading: Sensei, the scene, and the switch between the three ways to talk with Sensei.
-function talkHeader(title, sub) {
-  return el("header", { class: "talk-top" },
-    el("span", { class: "chat-avatar", lang: "ja", "aria-hidden": "true" }, "先"),
-    el("div", { class: "talk-heading" }, el("h1", {}, title), el("span", { class: "muted" }, sub)),
-    el("nav", { class: "segmented chat-modes", "aria-label": "How to talk with Sensei" },
-      el("a", { href: "#tutor" }, "Chat"),
-      el("a", { class: "active", href: "#talk", "aria-current": "page" }, "Talk"),
-      el("a", { href: "#board" }, "Whiteboard")));
+// Talk's page: its name over the lake, and beside them (above the lake on a phone) what is said.
+function talkPage(head, lake, ...said) {
+  return el("div", { class: "talk-page" }, head, lake.node,
+    el("section", { class: "talk-said", "aria-label": "The conversation" },
+      el("nav", { class: "talk-modes", "aria-label": "How to talk with Sensei" },
+        el("a", { href: "#tutor" }, "Chat"),
+        el("a", { href: "#talk", "aria-current": "page" }, "Talk"),
+        el("a", { href: "#board" }, "Whiteboard")),
+      ...said));
 }
 
-// The scenes as chips: the first five, the rest behind "N more". Choosing one starts a new talk in it.
-function sceneChips(scenarios, current) {
-  const SHOWN = 5;
-  const chips = scenarios.map((sc, i) => el("button", { type: "button", class: `scene-chip${sc.id === current ? " active" : ""}`,
-    "aria-pressed": String(sc.id === current), hidden: i >= SHOWN && sc.id !== current,
-    title: sc.id === current ? "This conversation's scene" : `A new conversation: ${sc.goal}`,
-    onclick: e => { if (sc.id === current) return; e.currentTarget.disabled = true; startTalk(sc.id).catch(showError); } },
-    sc.title, " ", el("span", { lang: "ja" }, sc.jp)));
-  const hidden = chips.filter(c => c.hidden);
-  const more = hidden.length ? el("button", { type: "button", class: "scene-chip scene-more", onclick: () => {
-    hidden.forEach(c => { c.hidden = false; });
-    more.remove();
-  } }, `${hidden.length} more`) : "";
-  return el("div", { class: "scene-chips", role: "group", "aria-label": "Scenes" }, chips, more);
-}
+const talkHead = (title, jp, sub, more = "") => el("header", { class: "talk-head" },
+  el("h1", {}, title, " ", el("span", { lang: "ja" }, jp)), el("p", {}, sub, " ", more));
 
 // Whether Talk can write down what the learner says: Gemini on the website, Whisper in the local app.
 const talkHears = () => speechStatus?.talk === "gemini" || !!speechStatus?.model_ready;
@@ -626,13 +610,232 @@ function talkReadiness() {
   return box;
 }
 
+/* ----- the lake: the moon is the microphone, the water carries Sensei's voice ----- */
+
+// Where everything stands on a lake `w` by `h` pixels with `n` lanterns on its near shore: the moon's centre and
+// radius, where the water begins and ends, each lantern's [x, the ground under it] and the room for its label.
+function lakePlan(w, h, stacked, n) {
+  const r = stacked ? 49 : Math.min(h * .128, w * .19), cx = stacked ? w / 2 : (w - 70) / 2, cy = stacked ? r + 10 : h * .31;
+  const water = h * (stacked ? .535 : .585), shore = h * (stacked ? .712 : .8), swell = stacked ? 3 : 6, tall = stacked ? 24 : 40;
+  const from = stacked ? 0 : 30, room = stacked ? w : w - 130, step = Math.min(stacked ? .32 : .3, .9 / Math.max(1, n));
+  const lamps = Array.from({ length: n }, (_, i) => { const x = from + room * (.5 + (i - (n - 1) / 2) * step); return [x, shore + swell * Math.sin(x / w * 6)]; });
+  return { w, h, stacked, r, cx, cy, water, shore, swell, tall, lamps, label: Math.min(120, room * step - 6) };
+}
+
+// How loud a recording is, 25 times a second, against its loudest moment.
+function loudnessOf(samples, rate) {
+  const step = Math.max(1, Math.round(rate / 25)), out = [];
+  for (let i = 0; i < samples.length; i += step) {
+    let sum = 0;
+    const end = Math.min(samples.length, i + step);
+    for (let j = i; j < end; j++) sum += samples[j] * samples[j];
+    out.push(Math.sqrt(sum / (end - i)));
+  }
+  const top = Math.max(...out, 1e-4);
+  return out.map(v => v / top);
+}
+
+// The browser's own voice can't be measured: the water keeps a speaking rhythm instead.
+const murmur = t => Math.abs(Math.sin(t * 8.5)) ** .6 * (.62 + .38 * Math.sin(t * 2.7 + 1)) * (Math.sin(t * 1.9) > -.93 ? 1 : .1);
+
+// When each piece of a reply is said, as [its sentence, how far into the sentence it begins (0 to 1)].
+function whenSaid(pieces) {
+  const out = [], sizes = [0];
+  let ended = false;
+  for (const piece of pieces) {
+    const stop = /^[\s。！？!?」』）)]+$/.test(piece);
+    if (ended && !stop) { sizes.push(0); ended = false; }
+    out.push([sizes.length - 1, sizes.at(-1)]);
+    sizes[sizes.length - 1] += piece.length;
+    if (/[。！？!?][」』）)]*\s*$/.test(piece)) ended = true;
+  }
+  return out.map(([s, at]) => [s, sizes[s] ? at / sizes[s] : 0]);
+}
+
+const TALK_MOON = `<defs><radialGradient id="talk-halo"><stop offset=".48" stop-color="rgb(var(--moonlight))" stop-opacity=".5"/>
+    <stop offset="1" stop-color="rgb(var(--moonlight))" stop-opacity="0"/></radialGradient></defs>
+  <circle class="talk-shine" cx="100" cy="100" r="170" fill="url(#talk-halo)"/><circle class="talk-dark" cx="100" cy="100" r="98"/><path class="talk-lit"/>
+  <g class="talk-seas"><circle cx="74" cy="72" r="19"/><circle cx="106" cy="58" r="10"/><circle cx="126" cy="112" r="24"/><circle cx="80" cy="132" r="11"/></g>
+  <circle class="talk-pause" cx="100" cy="100" r="110" pathLength="100" transform="rotate(-90 100 100)"/>
+  <g class="talk-cloud"><path d="M-22 128a20 20 0 0 1 8-38a34 34 0 0 1 62-13a30 30 0 0 1 50 7a25 25 0 0 1 41 18a14 14 0 0 1 2 26z" opacity=".94"/>
+    <path d="M78 166a15 15 0 0 1 4-29a26 26 0 0 1 48-8a23 23 0 0 1 40 6a19 19 0 0 1 28 15a9 9 0 0 1 0 16z" opacity=".8"/></g>`;
+const TALK_LAMP = `<path class="post" d="M-9 0V-58H11M9-58V-53"/><circle class="flame" cx="9" cy="-38" r="36" fill="url(#talk-light)"/>
+  <ellipse class="paper" cx="9" cy="-38" rx="11" ry="14"/><ellipse class="flame fire" cx="9" cy="-38" rx="11" ry="14"/>
+  <path class="ribs" d="M-1-43H19M-2-38H20M-1-33H19"/><path class="post" d="M4-52H14M4-24H14"/>`;
+const TALK_PINE = "M0-3.2L.9-1.9H.45L1.25-.85H.6L1.5 0H-1.5L-.6-.85H-1.25L-.45-1.9H-.9Z";
+
+// The lake and what can be done there. be(mode, what) is whose turn it is: "idle" (the learner's: a dark moon, still
+// water), "listening" (the moon fills with their voice), "thinking" (a cloud over it), "speaking" (a full moon, rings
+// on the water), "done" or "pick". voice() is how loud it is just now, from 0 to 1. `goals` are the scene's steps, a
+// lantern on the shore for each; without them the lanterns are only there.
+function talkLake(goals = null) {
+  const land = svg("svg", { class: "talk-land", "aria-hidden": "true" });
+  const face = drawing("0 0 200 200", TALK_MOON), badge = el("span", { class: "talk-badge" });
+  const moon = el("button", { class: "talk-moon", type: "button", "aria-describedby": "talk-status" }, face, badge);
+  const title = el("b"), sub = el("span"), status = el("div", { class: "talk-status", id: "talk-status", role: "status" }, title, sub);
+  const names = (goals || []).map(g => el("li", {}, g)), list = goals?.length ? el("ol", { class: "talk-goals", "aria-label": "Your goal" }, names) : "";
+  const controls = el("div", { class: "talk-controls" }), seal = sealMark("済", "Done");
+  seal.hidden = true;
+  const node = el("section", { class: "talk-lake", "aria-label": "Your turn and Sensei's" }, land, moon, status, list, controls, seal);
+  const part = Object.fromEntries(["shine", "lit", "seas", "pause", "cloud"].map(k => [k, face.querySelector(`.talk-${k}`)]));
+  const lit = Array.from({ length: goals ? names.length : 3 }, () => false);
+  let plan = null, glade = [], rings = null, mode = "", light = 0, aim = 0, stir = 0, clock = 0, last = 0, frame = 0, nextRing = 0, voice = null, each = null;
+
+  function draw() {
+    const w = node.clientWidth, h = node.clientHeight, stacked = w >= node.parentNode?.clientWidth - 2;
+    if (!w || (plan?.w === w && plan.h === h && plan.stacked === stacked)) return;
+    plan = lakePlan(w, h, stacked, lit.length);
+    const { r, cx, cy, water, shore, swell, tall, lamps, label } = plan, n = v => v.toFixed(1);
+    const wave = (y, a, k, p) => { let d = ""; for (let x = -10; x <= w + 20; x += 18) d += `L${n(x)} ${n(y + a * Math.sin(x / w * k + p) + a * .5 * Math.sin(x / w * k * 2.3 + p))}`; return d; };
+    let seed = 9;
+    const chance = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    const sky = Array.from({ length: stacked ? 26 : 70 }, () => `<circle cx="${n(chance() * w)}" cy="${n(chance() * water * .72)}" r="${n(.5 + chance() * .8)}" opacity="${n(.2 + chance() * .5)}"/>`).join("");
+    const town = [[.07, 1], [.1, .6], [.13, 1], [.2, .7], [.71, .8], [.74, 1], [.77, .6]].map(([k, o]) =>
+      `<path d="M${n(w * k)} ${n(water - 5)}h3" opacity="${o}"/><path d="M${n(w * k)} ${n(water + 10)}h3" stroke-width="13" opacity="${n(o * .22)}"/>`).join("");
+    const edge = `M${w + 2} 0H${w - 34}C${w - 74} ${h * .14} ${w - 30} ${h * .27} ${w - 50} ${h * .42}C${w - 66} ${h * .55} ${w - 104} ${h * .62} ${w - 112} ${h * .72}C${w - 118} ${h * .78} ${w - 150} ${h * .8} ${w - 190} ${h * .83}H${w + 2}Z`;
+    land.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    land.innerHTML = `<defs><linearGradient id="talk-sky" x2="0" y2="1"><stop class="sky-1"/><stop class="sky-2" offset="1"/></linearGradient>
+        <linearGradient id="talk-water" x2="0" y2="1"><stop class="lake-1"/><stop class="lake-2" offset="1"/></linearGradient>
+        <radialGradient id="talk-light"><stop stop-color="rgb(var(--moonlight))" stop-opacity=".55"/><stop offset="1" stop-color="rgb(var(--moonlight))" stop-opacity="0"/></radialGradient>
+        <clipPath id="talk-wet"><rect y="${n(water)}" width="${w}" height="${n(shore - water + 14)}"/></clipPath></defs>
+      <rect width="${w}" height="${n(water + 2)}" fill="url(#talk-sky)"/><g class="talk-stars">${sky}</g>
+      <path class="hill-far" d="M0 ${n(water)}${wave(water - (stacked ? 26 : 58), stacked ? 9 : 20, 7, .4)}V${n(water)}Z"/><path class="hill-mid" d="M0 ${n(water)}${wave(water - (stacked ? 10 : 22), stacked ? 5 : 10, 9, 2.6)}V${n(water)}Z"/>
+      <rect y="${n(water)}" width="${w}" height="${n(shore - water + 30)}" fill="url(#talk-water)"/><g class="talk-town">${town}</g>
+      <g clip-path="url(#talk-wet)"><g class="talk-rings"></g><g class="talk-glade">${"<path/>".repeat(stacked ? 6 : 9)}</g></g>
+      <path class="talk-near" d="M-10 ${h + 5}${wave(shore, swell, 6, 0)}V${h + 5}Z"/>
+      ${lamps.map(([x, y]) => `<g class="talk-lamp" transform="translate(${n(x)} ${n(y + 4)}) scale(${n(tall / 42 * 10) / 10})">${TALK_LAMP}</g>`).join("")}
+      ${stacked ? "" : `<path class="talk-near" d="${edge}"/>${[[50, .45, 17], [84, .61, 22]].map(([x, y, s]) => `<path class="talk-pine" d="${TALK_PINE}" transform="translate(${w - x} ${n(h * y)}) scale(${s})"/>`).join("")}`}`;
+    glade = [...land.querySelectorAll(".talk-glade path")];
+    rings = land.querySelector(".talk-rings");
+    Object.assign(moon.style, { width: `${2 * r}px`, height: `${2 * r}px`, left: `${cx - r}px`, top: `${cy - r}px` });
+    Object.assign(status.style, { left: `${cx}px`, top: `${cy + r + (stacked ? 17 : 27)}px` });
+    Object.assign(seal.style, { left: `${cx + r * .62}px`, top: `${cy + r * .34}px` });
+    names.forEach((li, i) => Object.assign(li.style, { left: `${lamps[i][0]}px`, top: `${lamps[i][1] + 9}px`, width: `${label}px` }));
+    lit.forEach((on, i) => show(i));
+    paint();
+  }
+
+  // The moon as full as `light`, and its path over the water, shaken by the voice.
+  function paint() {
+    if (!plan) return;
+    const { r, cx, water, shore, stacked } = plan, glow = mode === "listening" ? stir : 0;
+    part.lit.setAttribute("d", light < .01 ? "" : moonPath(100, 100, 97, light > .99 ? 1 : light));
+    part.seas.style.opacity = .2 * Math.max(0, light - .5);
+    part.shine.style.opacity = Math.min(1, .1 + light * .6 + glow * .5);
+    part.shine.setAttribute("r", 170 + glow * 55);
+    glade.forEach((path, i) => {
+      const k = (i + .5) / glade.length, y = water + 4 + k * (shore - water - (stacked ? 36 : 64));
+      const half = r * (.62 - .34 * Math.sin(k * 3)) * (1 + .1 * Math.sin(i * 2.4)) * (1 + stir * .45 * Math.sin(clock * 7 + i * 2.3));
+      const x = cx + Math.sin(i * 1.9) * 3 + stir * (4 + 10 * k) * Math.sin(clock * 5 + i * 1.4);
+      path.setAttribute("d", `M${(x - half).toFixed(1)} ${y.toFixed(1)}H${(x + half).toFixed(1)}`);
+      path.setAttribute("stroke-width", (2 + k * 2.5) * (stacked ? .7 : 1));
+      path.setAttribute("stroke-opacity", ((.07 + .6 * light) * (1 - .45 * k)).toFixed(2));
+    });
+  }
+
+  // A ring spreads from under the moon: a small one for a sound of Sensei's, a wide one for the learner's words.
+  function ring(wide = false) {
+    if (!motionOK() || !rings) return;
+    const { w, cx, water, shore } = plan, rx = wide ? w * .75 : w * (.26 + .3 * stir);
+    const one = svg("ellipse", { cx, cy: water + (shore - water) * .34, rx, ry: rx * .2, "vector-effect": "non-scaling-stroke" });
+    rings.append(one);
+    anim(one, [{ transform: "scale(.05)", opacity: wide ? .7 : .3 + .5 * stir }, { transform: "scale(1)", opacity: 0 }],
+      { duration: wide ? 2600 : 2100, easing: "cubic-bezier(.2,.5,.5,1)", fill: "both" }).finished.then(() => one.remove(), () => {});
+  }
+
+  // Frames are drawn only while there is a voice or the light is still changing. With reduced motion the water stays
+  // still and the moon changes at once, but it still fills while the learner speaks: it says they are heard.
+  function tick(now) {
+    const dt = Math.min(.05, (now - last) / 1000), loud = voice ? voice() : 0;
+    last = now;
+    clock += dt;
+    if (motionOK()) stir += (loud - stir) * Math.min(1, dt * (loud > stir ? 16 : 5));
+    if (mode === "listening") aim = Math.min(1, aim + loud * dt * .52);
+    light += (aim - light) * (motionOK() ? Math.min(1, dt * (mode === "listening" ? 9 : 3.2)) : 1);
+    if (mode === "speaking" && loud > .5 && clock > nextRing) { ring(); nextRing = clock + .3; }
+    each?.();
+    if (!voice && stir < .004 && Math.abs(aim - light) < .004) { frame = 0; stir = 0; light = aim; }
+    else if (node.isConnected) frame = requestAnimationFrame(tick);
+    else frame = 0;
+    paint();
+  }
+  const wake = () => { if (!frame) { last = performance.now(); frame = requestAnimationFrame(tick); } };
+
+  const LABEL = { listening: "Stop: I've finished speaking", thinking: "Stop Sensei" };
+  function be(next, { title: t, sub: s = "", hear = null, stop = next === "listening" || next === "thinking", off = false } = {}) {
+    const was = mode;
+    mode = next;
+    node.dataset.turn = next;
+    if (t) title.replaceChildren(t);
+    sub.textContent = s;
+    voice = hear;
+    badge.hidden = next === "done" || next === "pick";
+    badge.replaceChildren(icon(stop ? "stop" : "mic"));
+    moon.disabled = off || badge.hidden;
+    moon.setAttribute("aria-label", LABEL[next] || (stop ? "Stop Sensei" : "Speak"));
+    controls.hidden = badge.hidden;
+    seal.hidden = true;
+    pause(0);
+    if (next !== was) {
+      aim = next === "idle" || next === "listening" ? 0 : next === "thinking" ? Math.max(aim, .35) : 1;
+      for (const a of part.cloud.getAnimations()) a.cancel();
+      part.cloud.style.opacity = next === "thinking" ? 1 : 0;
+      if (motionOK() && next === "thinking") {
+        anim(part.cloud, [{ opacity: 0, transform: "translateX(-90px)" }, { opacity: 1, transform: "none" }], { duration: 900 });
+        part.cloud.animate([{ transform: "none" }, { transform: "translateX(26px)" }], { duration: 4200, delay: 900, direction: "alternate", iterations: Infinity, easing: "ease-in-out" });
+      } else if (motionOK() && was === "thinking") {
+        anim(part.cloud, [{ opacity: 1, transform: "translateX(8px)" }, { opacity: 0, transform: "translateX(120px)" }], { duration: 900, easing: "ease-out" });
+      }
+    }
+    wake();
+  }
+  // Hands-free, a pause closes this ring around the moon (1: closed, and the turn is over).
+  function pause(share) {
+    part.pause.style.strokeDasharray = `${share * 100} 100`;
+    part.pause.style.opacity = share > .06 ? 1 : 0;
+  }
+
+  function show(i, fresh = false) {
+    const lamp = land.querySelectorAll(".talk-lamp")[i];
+    lamp?.classList.toggle("lit", lit[i]);
+    if (names[i]) {
+      names[i].classList.toggle("done", lit[i]);
+      names[i].replaceChildren(goals[i], lit[i] ? el("span", { role: "img", "aria-label": "done" }, " ✓") : "");
+    }
+    if (!fresh || !lit[i] || !lamp) return;
+    for (const flame of lamp.querySelectorAll(".flame")) {
+      anim(flame, (motionOK() ? [[0, 0], [.8, .18], [.3, .3], [1, .5], [.62, .64], [1, 1]] : [[0, 0], [1, 1]]).map(([opacity, offset]) => ({ opacity, offset })),
+        { duration: motionOK() ? 1300 : 160, delay: 300, easing: "linear" });
+    }
+  }
+  function goal(i, on, fresh) { if (lit[i] !== on) { lit[i] = on; show(i, fresh); } }
+  function finish() { seal.hidden = false; stamp(seal, motionOK() ? 900 : 0); }
+
+  const watch = new ResizeObserver(() => requestAnimationFrame(draw));
+  watch.observe(node);
+  onCleanup(() => { watch.disconnect(); cancelAnimationFrame(frame); });
+  return { node, moon, controls, draw, be, pause, ring, goal, finish, say: s => { sub.textContent = s; },
+    fail: err => { if (!err.signedOut) sub.textContent = err.status === 429 ? err.message : `Something went wrong: ${err.message}`; },
+    whileDrawn: fn => { each = fn; }, allLit: () => lit.length > 0 && lit.every(Boolean) };
+}
+
 // Plays Sensei's reply sentence by sentence as it streams in; audio is fetched ahead in order.
 // Japanese in VOICEVOX's voice, English (the translation, a tip) in the app's English voice, the
-// browser's voices without them.
+// browser's voices without them. level() is how loud the voice is now, and said() how far the Japanese
+// has come: [the sentence, how much of it (0 to 1)], past the last one once the Japanese is over.
 function speechQueue() {
   let chain = Promise.resolve();
   let stopped = false;
   let audio = null;
+  let sentence = -1, now = null;
+  // The loudness is read from a copy of the recording, so the sound itself plays as it always has.
+  const loudness = async blob => {
+    try {
+      const sound = await new OfflineAudioContext(1, 1, 22050).decodeAudioData(await blob.arrayBuffer());
+      return loudnessOf(sound.getChannelData(0), sound.sampleRate);
+    } catch { return null; }
+  };
+  const rhythm = () => murmur(performance.now() / 1000);
   const browser = (text, lang) => new Promise(resolve => {
     const voice = lang === "en" ? enVoice : jaVoice;
     if (!voice) return resolve();
@@ -640,14 +843,21 @@ function speechQueue() {
     u.voice = voice;
     u.lang = lang === "en" ? voice.lang : "ja-JP";
     u.rate = lang === "en" ? 1 : 0.9;
+    now = { level: () => 0, at: () => 0 };
+    u.onstart = () => {  // about seven characters a second: this voice doesn't say how far it has come
+      const began = performance.now();
+      now = { level: rhythm, at: () => Math.min(1, (performance.now() - began) * .007 / text.length) };
+    };
     u.onend = u.onerror = () => resolve();
     speechSynthesis.speak(u);
   });
-  const play = (text, lang, blob) => new Promise(resolve => {
+  const play = (text, lang, { blob, loud }) => new Promise(resolve => {
     if (stopped) return resolve();
     if (!blob) return browser(text, lang).then(resolve);
     const url = URL.createObjectURL(blob);
-    audio = new Audio(url);
+    const sound = audio = new Audio(url);
+    now = { level: () => sound.paused ? 0 : loud ? loud[Math.floor(sound.currentTime * 25)] || 0 : rhythm(),
+      at: () => sound.duration ? sound.currentTime / sound.duration : 0 };
     const end = () => { URL.revokeObjectURL(url); resolve(); };
     audio.addEventListener("ended", end);
     audio.addEventListener("error", end);
@@ -657,32 +867,35 @@ function speechQueue() {
     text = text.trim();
     if (!text || stopped) return;
     const server = lang === "en" ? serverEnglish() : tts.running;
-    const blob = server && text.length <= 300
+    const recording = server && text.length <= 300
       ? apiFetch(`/api/tts${lang === "en" ? "/en" : ""}?text=${encodeURIComponent(text)}`)
-        .then(r => r.ok ? r.blob() : null).catch(() => null)
-      : Promise.resolve(null);
+        .then(r => r.ok ? r.blob() : null).then(async blob => ({ blob, loud: blob && await loudness(blob) })).catch(() => ({}))
+      : Promise.resolve({});
     chain = chain.then(async () => {
-      const sound = await blob;
+      const sound = await recording;
       if (!stopped) onStart?.();
-      return play(text, lang, sound);
+      return play(text, lang, sound).then(() => { now = null; });
     });
   };
   return {
-    add(text) { queue(text, "ja"); },
+    add(text) { queue(text, "ja", () => { sentence++; }); },
     // English that may hold Japanese: a voice per sentence, as on the whiteboard. onStart runs as it begins.
     addMixed(text, onStart) {
       let runs = speechRuns(text);
       if (serverEnglish()) runs = voiceRuns(runs);
-      runs.forEach((r, i) => queue(r.text, r.lang, i === 0 ? onStart : null));
+      runs.forEach((r, i) => queue(r.text, r.lang, () => { sentence = Infinity; if (i === 0) onStart?.(); }));
     },
+    level: () => now ? now.level() : 0,
+    said: () => [sentence, now ? now.at() : sentence < 0 ? 0 : 1],
     finished: () => chain,
-    stop() { stopped = true; audio?.pause(); if ("speechSynthesis" in window) speechSynthesis.cancel(); },
+    stop() { stopped = true; now = null; audio?.pause(); if ("speechSynthesis" in window) speechSynthesis.cancel(); },
   };
 }
 
 // Records one turn. Hands-free: stops by itself after a pause once the learner has spoken
-// (or after 10 s of silence: `heard` is then false). onLevel(0..1) drives the mic animation.
-async function recordTurn({ handsFree, onLevel }) {
+// (or after 10 s of silence: `heard` is then false). onLevel(0..1) is how loud they are, and
+// onPause(0..1) how near their pause is to ending the turn.
+async function recordTurn({ handsFree, onLevel, onPause }) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   const type = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"]
     .find(t => window.MediaRecorder?.isTypeSupported(t)) || "";
@@ -712,7 +925,8 @@ async function recordTurn({ handsFree, onLevel }) {
     if (now - began < 300) { floor = Math.max(floor ?? 0, rms); return; }  // the room's own noise
     const loud = rms > Math.max((floor ?? 0) * 2.5, 0.012);
     if (loud) { heard = true; lastLoud = now; }
-    onLevel?.(Math.min(1, rms * 12));
+    onLevel?.(loud ? Math.min(1, rms * 12) : 0);
+    if (handsFree && heard) onPause?.(Math.min(1, (now - lastLoud) / 1300));
     if (now - began > 25000) stop();                                   // a turn, not a speech
     else if (handsFree && heard && now - lastLoud > 1300) stop();      // they paused: their turn is over
     else if (handsFree && !heard && now - began > 10000) stop();       // nobody spoke
@@ -721,38 +935,59 @@ async function recordTurn({ handsFree, onLevel }) {
   return { stop, finished, heard: () => heard };
 }
 
+/* ----- what is said ----- */
+
 function talkMessageEl(msg) {
-  if (msg.role === "user") {
-    return el("div", { class: "msg msg-user" }, el("div", {}, richEl("div", { class: "bubble" }, msg.segments || [{ t: msg.content }])));
-  }
+  if (msg.role === "user") return el("li", { class: "talk-you" }, richEl("div", { class: "jp-line", lang: "ja" }, msg.segments || [{ t: msg.content }]));
   const t = msg.talk;
   const english = el("div", { class: "talk-en", title: "Show the English", onclick: e => e.currentTarget.classList.add("shown") }, t.en);
   const hint = el("div", { class: "talk-say", hidden: true },
     el("span", { class: "talk-say-label" }, "You could say"),
     richEl("div", { class: "jp-line", lang: "ja" }, t.say_segments),
     el("div", { class: "talk-romaji" }, t.say_romaji),
-    el("button", { class: "speak", type: "button", title: "Hear it", onclick: () => speak(t.say) }, icon("sound")));
-  const node = el("div", { class: "msg msg-assistant talk-msg" },
-    el("div", { class: "avatar", lang: "ja", title: msg.model || "" }, "先"),
-    el("div", {},
-      el("div", { class: "bubble" },
-        richEl("div", { class: "jp-line", lang: "ja" }, t.segments),
-        el("div", { class: "talk-romaji" }, t.romaji),
-        t.en ? english : ""),
-      t.tip ? el("div", { class: "talk-tip" }, el("strong", {}, "Tip: "), t.tip) : "",
-      t.say ? hint : "",
-      el("div", { class: "msg-actions" },
-        el("button", { type: "button", onclick: () => speak(t.ja) }, icon("sound"), "Again"),
-        t.say ? el("button", { type: "button", onclick: () => { hint.hidden = !hint.hidden; } }, icon("hint"), "Hint") : ""),
-      msg.mistakes?.length ? correctionCard(msg.mistakes, msg.mistakes.length) : null));
+    el("button", { class: "speak", type: "button", title: "Hear it", "aria-label": "Hear it", onclick: () => speak(t.say) }, icon("sound")));
+  const node = el("li", { class: "talk-sensei", title: msg.model || null },
+    richEl("div", { class: "jp-line", lang: "ja" }, t.segments),
+    el("div", { class: "talk-romaji" }, t.romaji),
+    t.en ? english : "",
+    t.tip ? el("p", { class: "talk-tip" }, el("strong", {}, "Tip: "), withJapanese(t.tip)) : "",
+    t.say ? hint : "",
+    el("div", { class: "msg-actions" },
+      el("button", { type: "button", onclick: () => speak(t.ja) }, icon("sound"), "Again"),
+      t.say ? el("button", { type: "button", onclick: () => { hint.hidden = !hint.hidden; } }, icon("hint"), "Hint") : ""),
+    msg.mistakes?.length ? correctionCard(msg.mistakes, msg.mistakes.length) : null);
   node.talk = t;
+  node.fixes = msg.mistakes || [];
   return node;
 }
 
 // A tick under the learner's line when Sensei's reply to it had no tip and no correction.
 function markClean(userNode, reply) {
   if (reply.talk?.tip || reply.mistakes?.length || userNode.querySelector(".talk-ok")) return;
-  userNode.firstChild.append(el("p", { class: "talk-ok" }, "✓ Nothing to fix"));
+  userNode.append(el("p", { class: "talk-ok" }, "✓ Nothing to fix"));
+}
+
+// A reply's words wait, dim, until the voice comes to them: returns light(said), for what the queue has said.
+function wordsAsSaid(line) {
+  const bare = n => n.nodeType === Node.TEXT_NODE ? n.data : n.tagName === "RT" ? "" : [...n.childNodes].map(bare).join("");
+  const words = [];
+  const gather = node => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        if (!child.data.trim()) continue;
+        const piece = el("span", {}, child.data);
+        child.replaceWith(piece);
+        words.push(piece);
+      } else if (child.matches(".w, ruby")) words.push(child);
+      else gather(child);
+    }
+  };
+  gather(line);
+  const when = whenSaid(words.map(bare));
+  words.forEach(w => w.classList.add("unsaid"));
+  return ([sentence, at]) => words.forEach((w, i) => {
+    if (when[i][0] < sentence || (when[i][0] === sentence && when[i][1] <= at)) w.classList.remove("unsaid");
+  });
 }
 
 async function renderTalkChat(body, id) {
@@ -760,31 +995,30 @@ async function renderTalkChat(body, id) {
   try { chat = await api.get(`/api/chats/${id}`); } catch { location.hash = "#talk"; return; }
   if (!chat.scenario) { location.hash = "#tutor"; return; }
   await ttsChecked;
-  const state = { busy: false, recording: null, queue: null, abort: null, gone: false };
+  const state = { busy: false, writing: false, recording: null, queue: null, abort: null, gone: false };
   const opt = (key, fallback) => prefs.get(`talk.${key}`, fallback);
 
   const { scenarios } = await api.get("/api/talk/scenarios");
-  const scene = scenarios.find(sc => sc.id === chat.scenario) || { title: chat.title, goal: chat.goal, role: "", steps: [], phrases: [] };
+  const scene = scenarios.find(sc => sc.id === chat.scenario) || { title: chat.title, jp: "", goal: chat.goal, role: "", steps: [], phrases: [] };
   const shown = chat.messages.map(talkMessageEl);
   chat.messages.forEach((m, i) => { if (m.role === "user" && chat.messages[i + 1]?.talk) markClean(shown[i], chat.messages[i + 1]); });
-  const log = el("div", { class: "messages talk-log" }, shown);
-  // The goal as steps, each ticked once the learner has said one of its words.
-  const steps = scene.steps.map(s => el("li", {}, s.label));
-  const tickSteps = () => {
-    const said = [...log.querySelectorAll(".msg-user .bubble")].map(b => b.textContent.toLowerCase()).join("\n");
-    scene.steps.forEach((s, i) => {
-      const done = s.words.some(w => said.includes(w.toLowerCase()));
-      if (done === steps[i].classList.contains("done")) return;
-      steps[i].classList.toggle("done", done);
-      steps[i].replaceChildren(s.label, done ? el("span", { class: "talk-step-done" }, " ✓", el("span", { class: "visually-hidden" }, " done")) : "");
-    });
+  const log = el("ol", { class: "talk-log", "aria-label": "What was said" }, shown);
+  const lake = talkLake(scene.steps.map(s => s.label));
+  const finish = el("button", { class: "btn", type: "button" }, el("span", {}, "Finish", el("span", { class: "more" }, " and see the tips")));
+  // The goal's steps, a lantern lit for each once the learner has said one of its words.
+  const tickSteps = (fresh = true) => {
+    const said = [...log.querySelectorAll(".talk-you .jp-line")].map(b => b.textContent.toLowerCase()).join("\n");
+    scene.steps.forEach((s, i) => lake.goal(i, s.words.some(w => said.includes(w.toLowerCase())), fresh));
+    finish.classList.toggle("btn-primary", lake.allLit());
   };
-  const status = el("div", { class: "talk-status", "aria-live": "polite" });
-  const mic = el("button", { class: "talk-mic", type: "button", "aria-label": "Speak" }, icon("mic"));
-  const typed = el("input", { type: "text", class: "talk-type", placeholder: "Type in Japanese or English…", maxlength: 500, hidden: true });
-  const keyboard = el("button", { class: "btn btn-ghost", type: "button", title: "Type instead" }, icon("keyboard"), "Type");
-  const hintBtn = el("button", { class: "btn btn-ghost", type: "button", title: "What could I say?" }, icon("hint"), "Hint");
-  const finish = el("button", { class: "btn", type: "button" }, "Finish and see the tips");
+  const typed = el("input", { type: "text", class: "talk-type", "aria-label": "Your answer", placeholder: "Type in Japanese or English…", maxlength: 500 });
+  const send = el("button", { class: "btn btn-primary", type: "submit" }, "Send");
+  const shut = el("button", { class: "btn", type: "button", "aria-label": "Close typing", title: "Close typing" }, icon("close"));
+  const typing = el("form", { class: "talk-typing", hidden: true }, typed, send, shut);
+  const keyboard = el("button", { class: "btn", type: "button", title: "Type instead" }, icon("keyboard"), "Type");
+  const hintBtn = el("button", { class: "btn", type: "button", title: "What could I say?" }, icon("hint"), "Hint");
+  const buttons = el("div", {}, keyboard, hintBtn, finish);
+  lake.controls.append(buttons, typing);
   const toggle = (key, label, fallback, apply) => {
     const box = el("input", { type: "checkbox", checked: opt(key, fallback) });
     box.addEventListener("change", () => { prefs.set(`talk.${key}`, box.checked); apply?.(box.checked); });
@@ -792,71 +1026,76 @@ async function renderTalkChat(body, id) {
     return el("label", { class: "toggle" }, box, label);
   };
   const handsFree = toggle("handsfree", "Hands-free", false);
+  const hands = () => handsFree.querySelector("input").checked;
   const shownWithClass = (cls, on) => body.classList.toggle(cls, on);
 
-  const say = text => { status.textContent = text; };
-  const idle = () => {
-    mic.className = "talk-mic";
-    mic.replaceChildren(icon("mic"));
-    mic.setAttribute("aria-label", "Speak");
-    if (allowanceUsedUp("sensei")) return say("Sensei has no more replies for you today.");
-    say(talkHears() ? "Tap the mic and speak Japanese. Tap again when you're done."
-      : "Speech recognition isn't ready yet: type your answer with Type.");
+  const idle = (sub = null, title = "Your turn") => {
+    if (allowanceUsedUp("sensei")) { title = "That's all for today"; sub = "Sensei has no more replies for you today."; }
+    lake.be("idle", { title, sub: sub || (talkHears() ? lake.allLit() ? "All the steps are done. Keep talking, or finish." : "Tap the moon and speak Japanese."
+      : "Speech recognition isn't ready yet: answer with Type.") });
   };
-  // the transcript grows with the page; the controls stay pinned at the bottom
-  const scroll = () => window.scrollTo({ top: document.documentElement.scrollHeight });
+  // the conversation grows down the page; the lake stays in view
+  const reveal = node => node.scrollIntoView({ block: "nearest", behavior: motionOK() ? "smooth" : "auto" });
+  const append = node => { log.append(node); rise(node); reveal(node); return node; };
+
+  // While a turn is being written down or answered, the conversation can't be finished.
+  const busy = (what, on) => { state[what] = on; finish.disabled = state.busy || state.writing; };
 
   async function listen() {
-    if (state.busy || state.recording || state.gone) return;
+    if (state.busy || state.writing || state.recording || state.gone) return;
     if (allowanceUsedUp("sensei")) { showUpgradeInTalk(); return; }  // don't record what can't be answered
     if (!talkHears()) { await refreshSpeechStatus(); if (!talkHears()) return idle(); }
+    let loud = 0;
+    busy("writing", true);  // the browser may be asking for the microphone
     try {
-      state.recording = await recordTurn({
-        handsFree: handsFree.querySelector("input").checked,
-        onLevel: v => mic.style.setProperty("--level", v.toFixed(2)),
-      });
+      state.recording = await recordTurn({ handsFree: hands(), onLevel: v => { loud = v; }, onPause: lake.pause });
+      busy("writing", false);
+      if (state.gone) { state.recording.stop(); return; }
     } catch (err) {
-      say(err.name === "NotAllowedError" ? "Microphone access was blocked. Allow it in the browser's address bar." : err.message);
+      busy("writing", false);
+      if (state.gone) return;
+      idle(err.name === "NotAllowedError" ? "Microphone access was blocked. Allow it in the browser's address bar." : err.message);
       return;
     }
-    mic.className = "talk-mic listening";
-    mic.replaceChildren(icon("stop"));
-    say(handsFree.querySelector("input").checked ? "Listening… I'll stop when you pause." : "Listening… tap the button again when you're done.");
+    lake.be("listening", { title: "Listening…", hear: () => loud, sub: hands() ? "I'll stop when you pause." : "Tap the moon again when you're done." });
     const { blob, heard } = await state.recording.finished;
     state.recording = null;
-    if (state.gone) return;
-    if (!heard) { idle(); say("I didn't hear anything. Tap the mic when you're ready."); return; }
-    mic.className = "talk-mic busy";
-    mic.textContent = "…";
-    say("Writing down what you said…");
+    if (state.gone || ending.isConnected) return;
+    if (!heard) { idle("I didn't hear anything. Tap the moon when you're ready."); return; }
+    busy("writing", true);
+    lake.be("thinking", { title: "Writing down what you said…", stop: false, off: true });
     try {
       const { text } = await transcribeBlob(blob, speechStatus.talk === "gemini" ? "/api/speech/hear" : undefined);
-      if (!text) { idle(); say("I couldn't make out any words. Try again, a little closer to the mic."); return; }
+      busy("writing", false);
+      if (state.gone) return;
+      if (!text) { idle("I couldn't make out any words. Try again, a little closer to the mic."); return; }
       await turn({ content: text });
     } catch (err) {
-      idle();
+      busy("writing", false);
+      if (state.gone) return;
+      idle(err.upgrade ? null : err.message);
       if (err.upgrade) showUpgradeInTalk(err.message);
-      else say(err.message);
     }
   }
 
   // One exchange: the learner's line (or none, when Sensei opens or retries), then Sensei's reply.
   async function turn(payload) {
-    state.busy = true;
-    // the mic stops Sensei while the reply is being written
-    mic.className = "talk-mic stopping";
-    mic.replaceChildren(icon("stop"));
-    mic.setAttribute("aria-label", "Stop Sensei");
-    say("Sensei is thinking… tap to stop.");
+    busy("busy", true);
     let userEl = null;
-    if (payload.content) { userEl = talkMessageEl({ role: "user", content: payload.content }); log.append(userEl); tickSteps(); }
-    const bubble = el("div", { class: "bubble" }, writingMark());
-    const pending = el("div", { class: "msg msg-assistant" }, el("div", { class: "avatar", lang: "ja" }, "先"), el("div", {}, bubble));
-    log.append(pending);
-    scroll();
+    if (payload.content) {
+      userEl = append(talkMessageEl({ role: "user", content: payload.content }));
+      lake.ring(true);
+      tickSteps();
+    }
+    lake.be("thinking", { title: "Sensei is thinking…", sub: "Tap to stop." });  // the moon stops Sensei while the reply is being written
     const queue = state.queue = speechQueue();
-    let text = "", spokenUpTo = 0, failed = null;
-    // The Japanese part streams first ("JA: …"); each finished sentence goes to the voice.
+    const line = el("div", { class: "jp-line", lang: "ja" }), pending = el("li", { class: "talk-sensei" }, line);
+    const wait = motionOK() && hasVoice(), pieces = [];  // the reply's words light up as they are said
+    let text = "", spokenUpTo = 0, failed = null, speaking = false;
+    lake.whileDrawn(() => { const [at] = queue.said(); pieces.forEach((p, i) => p.classList.toggle("unsaid", i > at)); });
+    const speakingNow = () => lake.be("speaking", { title: "Sensei is speaking…", hear: queue.level, stop: state.busy,
+      sub: state.busy ? "Tap to stop." : "Tap the moon to answer right away." });
+    // The Japanese part streams first ("JA: …"); each finished sentence goes to the voice, and onto the page.
     const feed = final => {
       const m = text.match(/(?:^|\n)\s*[*_]*\s*JA\s*[*_]*\s*[:：]\s*[*_]*([\s\S]*?)(?=\n\s*[*_]*\s*(?:EN|SAY|TIP)\s*[*_]*\s*[:：]|$)/i);
       if (!m) return;
@@ -868,13 +1107,19 @@ async function renderTalkChat(body, id) {
       while ((s = re.exec(ja))) {
         const complete = /[。！？!?]$/.test(s[0]) || closed;
         if (!complete) break;
-        queue.add(s[0].replace(/\s*[（(][\x00-\x7F]*[)）]/g, "").replace(/[*_`]/g, ""));
+        const say = s[0].replace(/\s*[（(][\x00-\x7F]*[)）]/g, "").replace(/[*_`]/g, "");
+        queue.add(say);
+        if (say.trim()) {
+          pieces.push(el("span", { class: wait ? "unsaid" : null }, say.trim()));
+          line.append(pieces.at(-1));
+        }
         end = re.lastIndex;
       }
       spokenUpTo = end;
-      if (!state.speaking && spokenUpTo) {
-        state.speaking = true;
-        say("Sensei is speaking…");
+      if (!speaking && spokenUpTo) {
+        speaking = true;
+        append(pending);
+        speakingNow();
       }
     };
     try {
@@ -884,12 +1129,13 @@ async function renderTalkChat(body, id) {
       if (res.status === 429 && res.headers.get(UPGRADE_HEADER) === "plus") {  // nothing was saved
         const { detail } = await res.json().catch(() => ({}));
         userEl?.remove();
-        pending.remove();
+        tickSteps(false);
         queue.stop();
         await refreshAllowance();
-        showUpgradeInTalk(detail);
-        state.busy = false;
+        busy("busy", false);
+        if (state.gone) return;
         idle();
+        showUpgradeInTalk(detail);
         return;
       }
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
@@ -908,28 +1154,37 @@ async function renderTalkChat(body, id) {
           const ev = JSON.parse(chunk.slice(6));
           if (ev.type === "user" && userEl) { const fresh = talkMessageEl(ev.message); userEl.replaceWith(fresh); userEl = fresh; tickSteps(); }
           else if (ev.type === "delta") { text += ev.text; feed(false); }
-          else if (ev.type === "notice") pending.before(el("div", { class: "notice" }, ev.message));
+          else if (ev.type === "notice") append(el("li", { class: "notice" }, ev.message));
           else if (ev.type === "error") failed = ev.message;
           else if (ev.type === "done") {
             feed(true);
             // A reply without the JA label: speak what the app made of it.
             if (!spokenUpTo) queue.add(ev.message.talk.ja);
-            const done = talkMessageEl(ev.message);
+            const reply = talkMessageEl({ ...ev.message, mistakes: null });
+            lake.whileDrawn(null);
+            if (wait) {
+              const light = wordsAsSaid(reply.querySelector(".jp-line"));
+              light(queue.said());
+              lake.whileDrawn(() => light(queue.said()));
+              queue.finished().then(() => light([Infinity, 1]));
+              queue.lit = () => light([Infinity, 1]);
+            }
             // then the translation (shown as it's said) and the tip, when the learner wants them said
             if (opt("sayEnglish", true)) {
               const t = ev.message.talk;
-              if (t.en) queue.addMixed(t.en, () => done.querySelector(".talk-en")?.classList.add("shown"));
+              if (t.en) queue.addMixed(t.en, () => reply.querySelector(".talk-en")?.classList.add("shown"));
               if (t.tip) queue.addMixed(t.tip);
             }
             if (ev.mistakes_saved) {
-              done.lastChild.append(correctionCard(ev.mistakes || [], ev.mistakes_saved));
+              reply.fixes = ev.mistakes || [];
+              reply.append(correctionCard(reply.fixes, ev.mistakes_saved));
               refreshBadge();
             }
-            pending.replaceWith(done);
+            if (pending.isConnected) pending.replaceWith(reply); else append(reply);
             if (userEl) markClean(userEl, { talk: ev.message.talk, mistakes: ev.mistakes || ev.message.mistakes });
-            const fixes = done.querySelector(".correction-card");
-            if (fixes) unfold(fixes);
-            scroll();
+            const fixes = reply.querySelector(".correction-card");
+            if (fixes) { unfold(fixes); later(() => { if (log.lastElementChild === reply) reveal(reply); }, 320); }
+            reveal(reply);
           }
         }
       }
@@ -937,125 +1192,107 @@ async function renderTalkChat(body, id) {
       if (state.gone) return;
       failed = err.name === "AbortError" ? "You stopped Sensei." : `Couldn't reach Sensei: ${err.message}`;
     }
+    busy("busy", false);
+    if (state.gone) return;
     if (failed) {
       queue.stop();
-      pending.replaceWith(el("div", { class: "msg msg-assistant msg-error" },
-        el("div", { class: "avatar", lang: "ja" }, "先"),
-        el("div", {}, el("div", { class: "bubble" }, failed),
-          el("div", { class: "msg-actions" }, el("button", { type: "button", onclick: e => {
-            e.target.closest(".msg").remove();
-            turn(log.querySelector(".msg") ? { content: null } : { start: true });
-          } }, icon("replay"), "Try again")))));
-      state.busy = false;
-      state.speaking = false;
+      pending.remove();
+      append(el("li", { class: "talk-failed" }, el("p", {}, failed),
+        el("button", { class: "btn", type: "button", onclick: e => {
+          if (state.busy || state.recording || state.writing) return;
+          e.target.closest("li").remove();
+          turn(log.querySelector(".talk-you, .talk-sensei") ? { content: null } : { start: true });
+        } }, icon("replay"), "Try again")));
       idle();
-      scroll();
       return;
     }
-    state.busy = false;
-    state.speaking = true;
-    mic.className = "talk-mic";
-    mic.replaceChildren(icon("mic"));
-    mic.setAttribute("aria-label", "Speak");
-    say("Sensei is speaking… tap the mic to answer right away.");
+    speakingNow();
     refreshAllowance().then(() => showAllowance(allowanceSlot, "sensei"));
     await queue.finished();
-    state.speaking = false;
     if (state.gone || state.queue !== queue) return;
+    state.queue = null;
     idle();
-    if (handsFree.querySelector("input").checked && !state.recording) listen();
+    if (hands() && !state.recording && !ending.isConnected) listen();
   }
 
-  mic.addEventListener("click", () => {
+  // Answering while Sensei talks interrupts the voice.
+  const hushSensei = () => { state.queue?.stop(); state.queue?.lit?.(); state.queue = null; };
+  lake.moon.addEventListener("click", () => {
     if (state.recording) { state.recording.stop(); return; }
     if (state.busy) { state.abort?.abort(); return; }
-    state.queue?.stop();   // answering while Sensei talks interrupts the voice
-    state.queue = null;
-    state.speaking = false;
+    hushSensei();
     listen();
   });
   const allowanceSlot = el("p", { class: "allowance", hidden: true });
   const showUpgradeInTalk = detail => {
-    log.querySelector(".upgrade-card")?.remove();
-    log.append(upgradeCard(detail || allowanceUsedUp("sensei")));
+    log.querySelector(".upgrade-card")?.parentNode.remove();
+    append(el("li", {}, upgradeCard(detail || allowanceUsedUp("sensei"))));
     showAllowance(allowanceSlot, "sensei");
-    scroll();
   };
-  keyboard.addEventListener("click", () => { typed.hidden = !typed.hidden; if (!typed.hidden) typed.focus(); });
-  typed.addEventListener("keydown", e => {
-    if (e.key !== "Enter" || e.isComposing || !typed.value.trim() || state.busy) return;
-    if (allowanceUsedUp("sensei")) { showUpgradeInTalk(); return; }
+  const type = on => { typing.hidden = !on; buttons.hidden = on; (on ? typed : keyboard).focus(); };
+  keyboard.addEventListener("click", () => type(true));
+  shut.addEventListener("click", () => type(false));
+  typed.addEventListener("keydown", e => { if (e.key === "Escape") type(false); });
+  typing.addEventListener("submit", e => {
+    e.preventDefault();
     const text = typed.value.trim();
+    if (!text || state.busy || state.writing || state.recording) return;
+    if (allowanceUsedUp("sensei")) { showUpgradeInTalk(); return; }
     typed.value = "";
-    state.queue?.stop();
-    state.queue = null;
-    state.speaking = false;
+    hushSensei();
     turn({ content: text });
   });
   hintBtn.addEventListener("click", () => {
-    const last = [...log.querySelectorAll(".talk-msg")].at(-1);
+    const last = [...log.querySelectorAll(".talk-sensei")].filter(n => n.talk).at(-1);
     const hint = last?.querySelector(".talk-say");
-    if (!hint) { say("No hint for this line. Try answering in English and Sensei will help."); return; }
-    hint.hidden = false;
+    if (!hint) { lake.say("No hint for this line. Try answering in English and Sensei will help."); return; }
+    if (hint.hidden) { hint.hidden = false; rise(hint); }
     speak(last.talk.say);
-    scroll();
+    reveal(last);
   });
-  finish.addEventListener("click", () => {
-    state.recording?.stop();
-    state.queue?.stop();
-    const tips = [...log.querySelectorAll(".talk-msg")].map(m => m.talk.tip).filter(Boolean);
-    const said = log.querySelectorAll(".msg-user").length;
-    summary.replaceChildren(
-      el("h3", {}, "Nice work! お疲れさまでした。"),
-      el("p", {}, `You spoke ${said} time${said === 1 ? "" : "s"} in this conversation.`),
-      tips.length ? el("div", {}, el("strong", {}, "Sensei's tips"), el("ul", {}, tips.map(t => el("li", {}, t))))
-        : el("p", { class: "muted" }, "No corrections this time."),
-      el("p", { class: "muted" }, "Mistakes Sensei corrected are in your reviews. You can come back to this conversation any time."),
-      el("div", { class: "btn-row" },
-        el("a", { class: "btn btn-primary", href: "#talk" }, "New conversation"),
-        el("button", { class: "btn", type: "button", onclick: () => { summary.hidden = true; } }, "Keep talking")));
-    summary.hidden = false;
-    summary.scrollIntoView({ block: "nearest" });
-  });
-  const summary = el("div", { class: "talk-summary", hidden: true });
 
-  body.replaceChildren(
-    talkHeader(scene.title, chat.scenario === "free" ? "A spoken chat. Sensei is your teacher." : `A spoken role-play. ${scene.role}`),
-    sceneChips(scenarios, chat.scenario),
-    el("div", { class: "talk-layout" },
-      el("section", { class: "talk-main", "aria-label": "The conversation" },
-        log,
-        summary,
-        el("div", { class: "talk-bar" },
-          status,
-          allowanceSlot,
-          el("div", { class: "talk-controls" }, keyboard, mic, hintBtn),
-          typed,
-          el("div", { class: "talk-options" },
-            handsFree,
-            toggle("romaji", "Show romaji", true, on => shownWithClass("hide-talk-romaji", !on)),
-            toggle("english", "Show English", false, on => shownWithClass("show-talk-en", on)),
-            toggle("sayEnglish", "Say the English", true),
-            el("span", { class: "muted" }, "Stuck? Say it in English.")))),
-      el("aside", { class: "talk-side", "aria-label": "About this scene" },
-        el("section", { class: "talk-side-card" },
-          el("h3", {}, "Your goal"),
-          el("p", { class: "muted" }, scene.goal),
-          steps.length ? el("ol", { class: "talk-steps" }, steps) : ""),
-        scene.phrases.length ? el("section", { class: "talk-side-card" },
-          el("h3", {}, "Useful here"),
-          el("div", { class: "talk-phrases" }, scene.phrases.map(([ja, en]) => el("div", { class: "talk-phrase" },
-            el("div", {}, el("span", { lang: "ja" }, ja), el("small", { class: "muted" }, en)),
-            speakButton(ja.replace(/〜/g, "")))))) : "",
-        el("section", { class: "talk-side-card" },
-          el("h3", {}, "After the talk"),
-          el("p", { class: "muted" }, "Each correction goes to your reviews as Sensei makes it. When you finish, you see all of Sensei's tips together."),
-          finish,
-          el("a", { href: "#talk" }, "Earlier conversations")))),
-  );
-  tickSteps();
+  const options = el("div", { class: "talk-options" }, handsFree, toggle("sayEnglish", "Say the English", true),
+    toggle("romaji", "Romaji", true, on => shownWithClass("hide-talk-romaji", !on)), toggle("english", "English", false, on => shownWithClass("show-talk-en", on)));
+  const useful = el("section", { class: "talk-useful", "aria-label": "Useful in this scene" },
+    scene.phrases.length ? [el("h2", {}, "Useful in this scene"), el("ul", {}, scene.phrases.map(([ja, en]) => el("li", {},
+      el("div", {}, el("span", { lang: "ja" }, ja), el("small", {}, en)), speakButton(ja.replace(/〜/g, "")))))] : "",
+    el("p", {}, "Stuck? Say it in English. Each correction goes to your reviews as Sensei makes it."));
+  const ending = el("section", { class: "talk-end", "aria-label": "How it went" });
+  const room = el("div", { class: "talk-room" }, options, allowanceSlot, log, useful);
+
+  // The end of a conversation: how it went, what to remember, and the seal when every step was done.
+  finish.addEventListener("click", () => {
+    if (state.busy || state.writing) return;
+    state.recording?.stop();
+    hushSensei();
+    const replies = [...log.querySelectorAll(".talk-sensei")].filter(n => n.talk);
+    const tips = replies.map(n => n.talk.tip).filter(Boolean), fixes = replies.flatMap(n => n.fixes);
+    const said = log.querySelectorAll(".talk-you").length, clean = log.querySelectorAll(".talk-ok").length, steps = scene.steps.length;
+    const times = n => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
+    const all = lake.allLit(), lit = lake.node.querySelectorAll(".talk-goals .done").length;
+    ending.replaceChildren(
+      el("h2", {}, said ? "A good conversation" : "Ready when you are"),
+      el("p", {}, said ? `You spoke ${times(said)}${clean ? `, ${clean === said ? "always" : times(clean)} with nothing to fix` : ""}.` : "You haven't said anything in this conversation yet."),
+      fixes.length ? el("div", { class: "talk-remember" }, correctionCard(fixes, fixes.length)) : "",
+      tips.length ? el("div", { class: "talk-tips" }, el("h3", {}, "Sensei's tips"), el("ul", {}, tips.map(t => el("li", {}, withJapanese(t))))) : "",
+      said && !fixes.length && !tips.length ? el("p", { class: "muted" }, "No corrections this time.") : "",
+      el("div", { class: "talk-end-actions" },
+        el("button", { class: "btn btn-primary", type: "button", onclick: e => { const again = e.currentTarget; again.disabled = true; startTalk(chat.scenario).catch(err => { again.disabled = false; lake.fail(err); }); } }, "Talk again"),
+        el("a", { class: "btn", href: "#talk" }, "Another scene"),
+        el("button", { class: "btn", type: "button", onclick: () => { ending.replaceWith(room); idle(); log.lastElementChild && reveal(log.lastElementChild); } }, "Keep talking")));
+    room.replaceWith(ending);
+    rise(ending);
+    lake.be("done", { title: el("span", { lang: "ja" }, "お疲れさまでした"), sub: all ? "The scene is done." : steps ? `${lit} of ${steps} steps done.` : "" });
+    if (all) lake.finish();
+    window.scrollTo({ top: 0, behavior: motionOK() ? "smooth" : "auto" });
+  });
+
+  body.replaceChildren(talkPage(
+    talkHead(scene.title, scene.jp, scene.role, el("a", { href: "#talk" }, "Change scene")), lake, room));
+  lake.draw();
+  tickSteps(false);
   idle();
-  scroll();
+  if (log.lastElementChild) log.lastElementChild.scrollIntoView({ block: "nearest" });
   onCleanup(() => {
     state.gone = true;
     state.recording?.stop();
@@ -1063,8 +1300,9 @@ async function renderTalkChat(body, id) {
     state.abort?.abort();
   });
   await Promise.all([refreshSpeechStatus(), refreshAllowance()]);
+  if (state.gone) return;
   showAllowance(allowanceSlot, "sensei");
-  if (!state.busy) idle();
+  if (!state.busy && !state.recording && !state.writing && !ending.isConnected) idle();
   if (!chat.messages.length) turn({ start: true });
 }
 

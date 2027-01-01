@@ -236,14 +236,16 @@ There are two ways to use it:
 - Chats are saved; "Listen" reads the Japanese aloud
 
 **Talk with Sensei (Sensei → 🎙 Talk)**
-- A spoken conversation: tap the mic and speak Japanese, local Whisper writes it down, Sensei answers
+- A spoken conversation: tap the moon and speak Japanese, local Whisper writes it down, Sensei answers
   in one or two short sentences and VOICEVOX says them, sentence by sentence as the reply streams in
+- A lake at night: the moon is the microphone and fills as you speak, Sensei's voice ripples over
+  the water while the words light up, and a lantern on the shore lights for each step of the scene
 - Free talk or a role-play: introduce yourself, order at a café, a restaurant, shopping for clothes,
   asking the way, hotel check-in, weekend plans. Sensei plays the other person and stays at your level
 - Each reply shows furigana, romaji (toggle) and a blurred English translation (tap or toggle); 💡 Hint
   suggests something you could say next, and a tip corrects your Japanese without stopping the scene.
   Corrections go to your reviews like in the text chat
-- Hands-free: listens again after Sensei speaks and stops when you pause; tap the mic while Sensei
+- Hands-free: listens again after Sensei speaks and stops when you pause; tap the moon while Sensei
   talks to answer right away; ⌨ Type to write instead (English works when you're stuck)
 - Talk conversations are saved with your chats (🎙) and can be continued; Finish shows the tips
 - Replies take as long as the model: a few seconds with Gemini when it isn't overloaded, longer with
