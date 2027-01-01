@@ -757,15 +757,16 @@ kbd {
 /* Sensei's newest words come out of a soft blur */
 .ink-in { animation: ink-in .52s ease-out both; }
 @keyframes ink-in { from { opacity: 0; filter: blur(4px); } }
-/* a score drawn as an ensō (円相), with a seal for a pass */
-.enso-score { position: relative; width: 150px; height: 150px; margin: .25rem auto .5rem; }
-.enso-score svg { width: 100%; height: 100%; overflow: visible; }
-.enso-track { fill: none; stroke: var(--surface-2); stroke-width: 5; }
-.enso { fill: none; stroke: var(--text); stroke-linecap: round; stroke-dasharray: 1; }
-.enso-text { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: .1rem; }
-.enso-text b { font-family: var(--serif); font-size: 2.2rem; line-height: 1; font-variant-numeric: tabular-nums; }
-.enso-text span { font-size: .75rem; color: var(--muted); }
-.enso-seal { position: absolute; right: -16px; bottom: 4px; width: 2.9rem; height: 2.9rem; font-size: .95rem; letter-spacing: -.05em; }
+/* a score painted as an ensō (円相), with a seal for a pass */
+.enso-score { position: relative; flex: none; margin-inline: auto; width: 11.5rem; aspect-ratio: 1; }
+.enso-score svg { width: 100%; height: 100%; overflow: visible; fill: none; }
+.enso-score .track { stroke: var(--surface-2); stroke-width: 3; }
+.enso-score .ink { stroke: var(--text); stroke-linecap: round; }
+.enso-text { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: .2rem; }
+.enso-text b { font: 700 3.2rem/1 var(--serif); font-variant-numeric: tabular-nums; }
+.enso-text span { font-size: .85rem; color: var(--muted); }
+.enso-seal { position: absolute; right: -.3rem; bottom: .2rem; width: 2.9rem; height: 2.9rem; border-radius: 8px; font-size: 1.6rem;
+  background: color-mix(in srgb, var(--seal) 8%, var(--surface)); }
 @media (prefers-reduced-motion: reduce) {
   .ink-in { animation: none; }
 }
@@ -3202,8 +3203,12 @@ button.lan-cell:hover small { color: var(--text); }
 .quiz-run-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
 .quiz-run-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; font-size: .92rem; }
 .quiz-run-line .muted { color: var(--muted-page); }
-.quiz-run-bar { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-.quiz-run-fill { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--accent); transition: width .7s var(--ease); }
+/* its questions as lanterns (js/tests.js quizCord) */
+.quiz-cord { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); gap: .2rem 1.25rem; }
+.quiz-cord .lan-cell .lantern { width: min(100%, 2.7rem); }
+.lan-miss { fill: none; stroke: var(--warn); stroke-width: 9; stroke-linecap: round; }
+.lan-miss path { stroke-dasharray: 1; }
+.mock-result > .quiz-cord { flex: 1 0 100%; }
 .quiz-run-card { flex: 999 1 30rem; min-width: 0; overflow: hidden; }
 .quiz-run-q { display: flex; flex-direction: column; align-items: flex-start; gap: .75rem; }
 .quiz-run-kind { font-size: .82rem; color: var(--muted); }
@@ -3229,21 +3234,11 @@ button.lan-cell:hover small { color: var(--text); }
 .quiz-why-text { flex: 1 1 16rem; margin: 0; font-size: .95rem; }
 .quiz-why-text b.ok { color: var(--ok); }
 .quiz-why-text b.warn { color: var(--warn); }
-.quiz-marks { display: grid; grid-template-columns: repeat(5, 1fr); gap: .35rem; }
-.quiz-marks span { height: 2rem; border-radius: 8px; border: 1px solid var(--border); display: grid; place-items: center; font-size: .75rem; color: var(--muted);
-  transition: background-color .2s var(--ease), border-color .2s var(--ease); }
-.quiz-marks span.ok { background: color-mix(in srgb, var(--ok) 20%, transparent); border-color: color-mix(in srgb, var(--ok) 60%, transparent); color: var(--text); }
-.quiz-marks span.bad { background: color-mix(in srgb, var(--warn) 18%, transparent); border-color: color-mix(in srgb, var(--warn) 60%, transparent); color: var(--text); }
-.quiz-marks span.here { border-color: var(--accent); }
-.dot.ok { background: var(--ok); }
-.dot.miss { background: var(--warn); }
 .quiz-kind-count { display: flex; justify-content: space-between; gap: .5rem; font-size: .92rem; }
-@media (prefers-reduced-motion: reduce) { .quiz-why, .quiz-why-body, .quiz-run-fill { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .quiz-why, .quiz-why-body { transition: none; } }
 
 /* a quiz's result */
-.quiz-ring-wrap { position: relative; flex: none; }
 .quiz-report .mock-result-sections { gap: .6rem; }
-.quiz-ring-wrap .seal-mark { position: absolute; right: -.4rem; bottom: .3rem; }
 .quiz-misses { display: flex; flex-direction: column; }
 .quiz-miss { display: flex; gap: 1rem; padding: .85rem 0; border-top: 1px solid var(--border); }
 .quiz-miss-kind { flex: none; width: 7.5rem; font-size: .82rem; padding-top: .2rem; }

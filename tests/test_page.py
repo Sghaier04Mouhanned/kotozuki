@@ -247,6 +247,11 @@ console.log(JSON.stringify(out));"""
         sizes = "[3, 5, 6, 9, 12].map(n => ropesOf(Array.from({ length: n }, (_, i) => i)).map(r => r.length))"
         self.assertEqual(self.lanterns(sizes), [[3], [5], [6], [5, 4], [6, 6]])
 
+    def test_every_question_of_a_quiz_has_its_lantern_on_one_cord_or_two(self):
+        counts = json.loads(re.search(r"const QUIZ_COUNTS = (\[.*?\]);", SCRIPT)[1])
+        sizes = self.lanterns(f"{[5, *counts]}.map(n => ropesOf(Array.from({{ length: n }}, (_, i) => i), 15).map(r => r.length))")
+        self.assertEqual(sizes, [[5], [10], [15], [10, 10], [15, 15]])
+
     def test_the_kanji_check_never_offers_two_right_meanings_or_gives_the_kanji_away(self):
         start, end = SCRIPT.index("const plainMeaning"), SCRIPT.index("// #kanji/learn: the next five")
         code = "const shuffle = list => [...list].reverse();\n" + SCRIPT[start:end] + """

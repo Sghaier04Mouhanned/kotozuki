@@ -249,21 +249,10 @@ function fitOrb(card) {
   }
 }
 
-// The session's score as an ensō painted with a dry brush: three bristles and a stray one.
+// The session's score as an ensō; the end of the session paints it.
 function sessionEnso(known, total) {
-  const turn = known / total * Math.PI * 1.95;
-  const bristle = (off, len, width) => {
-    const pts = [];
-    for (let a = 0; a <= turn * len; a += .03) {
-      const r = 92 + off * Math.min(1, a * 1.4) + 1.4 * Math.sin(a + .6), t = a + .1;
-      pts.push(`${(110 + r * Math.sin(t)).toFixed(1)} ${(110 - r * Math.cos(t)).toFixed(1)}`);
-    }
-    return svg("path", { class: "ink", pathLength: 1, d: `M${pts.join("L")}`, "stroke-width": width });
-  };
   return el("div", { class: "review-enso", role: "img", "aria-label": `${known} of ${total} known` },
-    svg("svg", { viewBox: "0 0 220 220", "aria-hidden": "true" },
-      [svg("circle", { class: "track", cx: 110, cy: 110, r: 92 }),
-        ...(known ? [[0, 1, 9], [5.5, .93, 4], [-5.5, .86, 3], [8.5, .7, 1.6]].map(b => bristle(...b)) : [])]),
+    svg("svg", { viewBox: "0 0 220 220", "aria-hidden": "true" }, ensoStrokes(known / total)),
     el("b", { "aria-hidden": "true" }, String(known)), el("span", { "aria-hidden": "true" }, `of ${total} known`));
 }
 

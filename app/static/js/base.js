@@ -278,31 +278,34 @@ function inkWords(box, fresh) {
   }
 }
 
-// A score drawn as an ensō (円相), the circle a calligrapher paints in one stroke, as far round
-// as the score goes, with the number in it; `sealChar` (合格 for a pass) is stamped when it's done.
-function ensoScore(score, max, caption, sealChar = null) {
-  const c = 70, turn = Math.max(0.02, Math.min(1, score / max)) * Math.PI * 2;
-  const path = (wobble, phase) => {
+// An ensō (円相), the circle a calligrapher paints in one stroke, as far round as `share` (0 to 1) goes:
+// three bristles of a dry brush and a stray one, around the middle of a 220 by 220 picture.
+function ensoStrokes(share) {
+  const turn = clamp01(share) * Math.PI * 1.95;
+  const bristle = (off, len, width) => {
     const pts = [];
-    for (let a = 0; a <= turn; a += 0.04) {
-      const r = 56 + wobble * Math.sin(a * 3 + phase) + wobble * .6 * Math.sin(a * 7);
-      pts.push([c + r * Math.sin(a), c - r * Math.cos(a)]);
+    for (let a = 0; a <= turn * len; a += .03) {
+      const r = 92 + off * Math.min(1, a * 1.4) + 1.4 * Math.sin(a + .6), t = a + .1;
+      pts.push(`${(110 + r * Math.sin(t)).toFixed(1)} ${(110 - r * Math.cos(t)).toFixed(1)}`);
     }
-    return "M" + pts.map(p => p.map(n => n.toFixed(1)).join(" ")).join(" L");
+    return svg("path", { class: "ink", pathLength: 1, d: `M${pts.join("L")}`, "stroke-width": width });
   };
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 140 140");
-  svg.setAttribute("aria-hidden", "true");
-  svg.innerHTML = `<circle class="enso-track" cx="${c}" cy="${c}" r="56"/>`
-    + `<path class="enso" pathLength="1" stroke-width="8" d="${path(1.4, 0)}"/>`
-    + `<path class="enso" pathLength="1" stroke-width="2.5" opacity=".45" d="${path(2.2, 1.3)}"/>`;
+  return [svg("circle", { class: "track", cx: 110, cy: 110, r: 92 }),
+    ...(share > 0 ? [[0, 1, 9], [5.5, .93, 4], [-5.5, .86, 3], [8.5, .7, 1.6]].map(b => bristle(...b)) : [])];
+}
+
+// A score as an ensō that paints itself while the number in it counts up; `sealChar` (良 for a good
+// quiz) is stamped when it's done.
+function ensoScore(score, max, caption, sealChar = null) {
+  const picture = svg("svg", { viewBox: "0 0 220 220", "aria-hidden": "true" }, ensoStrokes(score / max));
   const number = el("b", {}, String(score));
-  const seal = sealChar ? el("span", { class: "seal-mark enso-seal", lang: "ja" }, sealChar) : null;
-  const node = el("div", { class: "enso-score", role: "img", "aria-label": `${score} of ${max}${sealChar ? ", passed" : ""}` },
-    svg, el("div", { class: "enso-text", "aria-hidden": "true" }, number, el("span", {}, caption)), seal);
+  const seal = sealChar ? el("span", { class: "seal-mark enso-seal", lang: "ja", "aria-hidden": "true" }, sealChar) : null;
+  const node = el("div", { class: "enso-score", role: "img", "aria-label": `${score} ${caption}${sealChar ? ", passed" : ""}` },
+    picture, el("div", { class: "enso-text", "aria-hidden": "true" }, number, el("span", {}, caption)), seal);
   if (motionOK()) {
-    svg.querySelectorAll(".enso").forEach((p, i) => anim(p, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }],
+    picture.querySelectorAll(".ink").forEach((p, i) => anim(p, [{ strokeDasharray: "1 1", strokeDashoffset: 1 }, { strokeDasharray: "1 1", strokeDashoffset: 0 }],
       { duration: 1100 + i * 50, delay: 200 + i * 40, easing: "cubic-bezier(.5,.05,.3,1)" }));
+    if (score) number.textContent = "0";
     setTimeout(() => countUp(number, score, { ms: 1100 }), 200);
   }
   if (seal) stamp(seal, motionOK() ? 1350 : 0);

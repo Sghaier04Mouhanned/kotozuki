@@ -60,6 +60,8 @@ There are two ways to use it:
   stroke counts), and the reading of a kanji word; drawn from your studied kanji or the N5-N1 lists
 - Generated from verified lesson content and your saved words, never by the AI
 - Reading distractors are near misses like on the real test (がっこう / がこう / かっこう)
+- Every question is a small lantern over the quiz, lit when you get it right; the score is a brush
+  circle that paints itself as it counts up
 - Per-type scores, explanations, and one click to add missed words to your reviews
 
 **Timed mock tests (Quiz → Mock test)**

@@ -797,9 +797,33 @@ function quizAsked(q) {
   return richEl("span", { class: "jp-line", lang: "ja" }, q.item.segments);  // listening: the sentence that was spoken
 }
 
-// A quiz on the page: the question in a card, its choices marked as soon as one is picked (the
-// answer outlined a moment after a wrong pick) and why folding open under them; beside it a mark
-// for every question so far and the kinds in this quiz.
+// A quiz's questions as lanterns on a cord, two cords from 16 up: an ember for the one being asked,
+// lit by a right answer, and out with a cross on it after a miss.
+function quizCord(total) {
+  const lamps = Array.from({ length: total }, () => lantern(""));
+  const cells = lamps.map((lamp, n) => el("span", { class: "lan-cell", title: `Question ${n + 1}` }, lamp.node));
+  const node = el("div", { class: "quiz-cord", role: "img" }, ropesOf(cells, 15).map(part => lanternRope(part)));
+  return {
+    node, lamps,
+    say(results) { node.setAttribute("aria-label", `${results.filter(r => r.ok).length} right of ${results.length} answered, ${total} questions in all`); },
+    turn(n) { lamps[n].light(1, 700); },
+    mark(n, ok) {
+      cells[n].title = `Question ${n + 1}: ${ok ? "right" : "missed"}`;
+      if (ok) return lamps[n].light(2);
+      lamps[n].light(0, 700);
+      const cross = svg("g", { class: "lan-miss" }, ["M34 43L66 75", "M66 43L34 75"].map(d => svg("path", { pathLength: 1, d })));
+      lamps[n].node.querySelector("svg").append(cross);
+      if (motionOK()) cross.childNodes.forEach((p, i) => anim(p, [{ strokeDashoffset: 1, opacity: 0 }, { strokeDashoffset: .9, opacity: 1, offset: .1 }, { strokeDashoffset: 0, opacity: 1 }],
+        { duration: 240, delay: 380 + i * 200 }));
+    },
+    // Every answer right: they all burn at their brightest, one after another.
+    full() { lightUp(lamps, lamp => lamp, () => 3); },
+  };
+}
+
+// A quiz on the page: its cord of lanterns along the top, the question in a card, its choices marked
+// as soon as one is picked (the answer outlined a moment after a wrong pick) and why folding open
+// under them; beside it the kinds in this quiz.
 // `lesson` ({id, title}): the lesson page's quick check, which finishes the lesson at 80% or more.
 function runQuiz(body, questions, about = null, lesson = null) {
   body.classList.add("bare");
@@ -809,11 +833,8 @@ function runQuiz(body, questions, about = null, lesson = null) {
   prefetchSpeech(questions.filter(q => q.type === "listening").map(q => q.prompt.audio));
 
   const count = el("span", { class: "muted" });
-  const fill = el("i", { class: "quiz-run-fill" });
   const card = el("section", { class: "lesson-part quiz-run-card", "aria-label": "The question" });
-  const marks = questions.map((_, n) => el("span", {}, n + 1));
-  const marksBox = el("div", { class: "quiz-marks", role: "img" }, marks);
-  const rightLine = el("span", { class: "muted" });
+  const cord = quizCord(questions.length);
   const kinds = Object.entries(questions.reduce((m, q) => ({ ...m, [q.type]: (m[q.type] || 0) + 1 }), {}));
   const quit = () => { if (!results.length || confirm("Stop this quiz? Your answers so far won't be saved.")) route(); };
 
@@ -822,30 +843,20 @@ function runQuiz(body, questions, about = null, lesson = null) {
       el("div", { class: "quiz-run-title" },
         el("div", { class: "quiz-run-line" },
           el("span", {}, el("b", {}, lesson ? "Quick check" : "Quiz"), about ? el("span", { class: "muted" }, ` · ${about}`) : ""),
-          count),
-        el("div", { class: "quiz-run-bar" }, fill)),
+          count)),
       el("button", { class: "btn btn-ghost", type: "button", onclick: quit }, "Stop")),
+    cord.node,
     el("div", { class: "lesson-page-layout" },
       card,
       el("aside", { class: "lesson-page-side" },
-        el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "quiz-far-h" },
-          el("div", { class: "lesson-part-head" }, el("h2", { id: "quiz-far-h" }, "So far"), rightLine),
-          marksBox,
-          el("div", { class: "legend" }, el("span", {}, el("i", { class: "dot ok" }), "right"),
-            el("span", {}, el("i", { class: "dot miss" }), "missed"))),
         el("section", { class: "lesson-part lesson-side-card", "aria-labelledby": "quiz-kinds-h" },
           el("h2", { id: "quiz-kinds-h" }, "In this quiz"),
           kinds.map(([t, n]) => el("div", { class: "quiz-kind-count" }, el("span", {}, QUIZ_TYPES[t][1]), el("span", { class: "muted" }, n)))),
         el("p", { class: "hint" }, "Keys: 1 to 4 to answer, Enter for the next question.")))));
 
   function tally() {
-    const right = results.filter(r => r.ok).length;
-    rightLine.textContent = `${right} of ${results.length}`;
-    marksBox.setAttribute("aria-label", `${right} right of ${results.length} answered`);
-    marks.forEach((m, n) => {
-      m.className = n < results.length ? (results[n].ok ? "ok" : "bad") : n === results.length ? "here" : "";
-    });
-    fill.style.width = `${results.length / questions.length * 100}%`;
+    count.textContent = `Question ${index + 1} of ${questions.length}${results.length ? ` · ${results.filter(r => r.ok).length} right` : ""}`;
+    cord.say(results);
   }
 
   function show() {
@@ -856,8 +867,8 @@ function runQuiz(body, questions, about = null, lesson = null) {
     const [jp, en] = QUIZ_TYPES[q.type];
     const jpChoices = ["reading", "writing", "particle", "kanji_pick", "kanji_word"].includes(q.type);
     let answered = false;
-    count.textContent = `Question ${index + 1} of ${questions.length}`;
     tally();
+    cord.turn(index);
 
     const prompt = [];
     if (q.type === "reading" || q.type === "kanji_word") prompt.push(el("div", { class: "quiz-word", lang: "ja" }, q.prompt.word));
@@ -906,6 +917,7 @@ function runQuiz(body, questions, about = null, lesson = null) {
       if (q.type === "listening" && hasVoice()) reveal.replaceChildren(richEl("div", { class: "quiz-sentence", lang: "ja" }, q.item.segments));
       if (q.type !== "listening") speak(q.item.example || q.item.reading || q.item.word || "");
       tally();
+      cord.mark(index, ok);
       next.focus({ preventScroll: true });
     }
 
@@ -980,11 +992,8 @@ function runQuiz(body, questions, about = null, lesson = null) {
 
     body.replaceChildren(el("div", { class: "quiz-report" },
       el("section", { class: "mock-last mock-result", "aria-labelledby": "quiz-result-h" },
-        el("div", { class: "quiz-ring-wrap" },
-          el("div", { class: `mock-ring fills${pct >= 80 ? " passed" : ""}`, style: `--f:${pct}%`, role: "img",
-            "aria-label": `${summary.correct} of ${summary.total} right` },
-            el("div", {}, el("b", {}, summary.correct), el("span", { class: "muted" }, `of ${summary.total} right`))),
-          pct >= 80 ? sealMark("良", "Good: 80% or more", true) : ""),
+        cord.node,
+        ensoScore(summary.correct, summary.total, `of ${summary.total} right`, pct >= 80 ? "良" : null),
         el("div", { class: "mock-last-main" },
           el("span", { class: "page-kicker" }, [lesson ? `Quick check · ${lesson.title}` : "Quiz", lesson ? null : about,
             `${minutes} minute${minutes === 1 ? "" : "s"}`].filter(Boolean).join(" · ")),
@@ -1016,7 +1025,9 @@ function runQuiz(body, questions, about = null, lesson = null) {
             el("button", { class: "link-btn", type: "button", onclick: () => { quizLaunch = { types: [weakest.t] }; route(); } },
               `A quiz on ${QUIZ_TYPES[weakest.t][1].toLowerCase()} only →`)) : ""))));
     window.scrollTo(0, 0);
+    if (!left) cord.full();
   }
 
+  letDown(cord.node.children);
   show();
 }

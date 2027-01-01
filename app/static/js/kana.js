@@ -589,9 +589,9 @@ function kanaWriting(pen, lamp, { pref = "write.kanaMode", onWritten } = {}) {
 
 /* ---------- a lesson: each kana or kanji written on its lantern, then every lantern lit ---------- */
 
-// A lesson's items, at most six to a cord.
-const ropesOf = items => {
-  const per = items.length <= 6 ? items.length : Math.ceil(items.length / Math.ceil(items.length / 6));
+// Items shared out over cords, at most `most` to each: six in a lesson.
+const ropesOf = (items, most = 6) => {
+  const per = items.length <= most ? items.length : Math.ceil(items.length / Math.ceil(items.length / most));
   return Array.from({ length: Math.ceil(items.length / per) }, (_, i) => items.slice(i * per, (i + 1) * per));
 };
 
